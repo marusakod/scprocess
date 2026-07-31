@@ -24,6 +24,7 @@
         "probe_set":            { "type": "string" },
         "tenx_assay_type":      { "type": "string", "enum": ["flex", "poly_a"], "default": "poly_a" },
         "tenx_chemistry":       { "type": "string", "enum": ["none", "3v2", "3v3", "3v4", "5v1", "5v2", "5v3", "multiome", "flexv1", "flexv2"],  "default": "none"},
+        "flex_sample_barcode_read": { "type": "string", "enum": ["read1", "read2"], "default": "read1" },
         "metadata_vars":        { "type": "array", "items": { "type": "string" } },
         "show_arv_uuids":       { "type": "boolean", "default": true },
         "custom_sample_params": { "type": "string" },

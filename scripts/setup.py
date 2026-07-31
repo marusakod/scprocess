@@ -270,15 +270,9 @@ def extract_cellranger_resources(output_dir, whitelists_lu_f, ranger_url, ranger
     with open(output_f, 'r') as f:
       content = f.read().replace(',', '\t')
 
-    # reverse complement of flexv2 barcodes required for simpleaf (https://github.com/COMBINE-lab/simpleaf/issues/192)
-    if flex == 'flexv2':
-      lines = []
-      for line in content.strip().split('\n'):
-        cols = line.split('\t')
-        cols[0] = _reverse_complement(cols[0])
-        cols[1] = _reverse_complement(cols[1])
-        lines.append('\t'.join(cols))
-      content = '\n'.join(lines) + '\n'
+    # NOTE: pre-simpleaf 0.25, flexv2 barcodes were RC'd here (see issue #192).
+    # With simpleaf >=0.25, the chemistry preset handles orientation via sample_bc_ori,
+    # so barcodes are stored in their original (forward) orientation.
 
     with open(os.path.join(output_dir, f"cellranger_probe_barcodes_{flex}.tsv"), 'w') as f:
       f.write(content)
