@@ -52,6 +52,21 @@
               "name": { "type": "string", "enum": ["human_v1", "mouse_v1", "human_v2", "mouse_v2"] }
             }
           }
+        },
+        "custom": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "probe_csv", "chemistry", "annotation"],
+            "properties": {
+              "name":       { "type": "string", "not": { "enum": ["human_v1", "mouse_v1", "human_v2", "mouse_v2"] } },
+              "probe_csv":  { "type": "string", "pattern": "^/.*\\.csv$" },
+              "chemistry":  { "type": "string", "enum": ["flexv1", "flexv2"] },
+              "annotation": { "type": "string", "enum": ["human_2024", "mouse_2024", "human_2020", "mouse_2020"] },
+              "mito_str":   { "type": "string" }
+            }
+          }
         }
       },
       "additionalProperties": false

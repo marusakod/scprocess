@@ -169,10 +169,9 @@ def filter_zoom_labels_by_qc(labels_f, qc_all_f, output_f, labels_col, sel_label
 
 
 # zoom function: specify some optional outputs for zoom (at the moment only FGSEA outputs)
-def get_zoom_conditional_fgsea_files(ref_txome, zoom_dir, FULL_TAG, DATE_STAMP, do_gsea):
-  valid_refs = ['human_2024', 'human_2020', 'mouse_2024', 'mouse_2020',
-                'human_v1', 'mouse_v1', 'human_v2', 'mouse_v2']
-  if do_gsea and (ref_txome in valid_refs):
+def get_zoom_conditional_fgsea_files(gsea_organism, zoom_dir, FULL_TAG, DATE_STAMP, do_gsea):
+  # gsea_organism is '' when the reference has no GSEA gene sets (see get_gsea_organism)
+  if do_gsea and gsea_organism:
     return {
       'fgsea_go_bp_f': f'{zoom_dir}/{{zoom_name}}/fgsea_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_go_bp_{DATE_STAMP}.csv.gz', 
       'fgsea_go_cc_f': f'{zoom_dir}/{{zoom_name}}/fgsea_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_go_cc_{DATE_STAMP}.csv.gz',

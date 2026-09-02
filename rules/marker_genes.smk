@@ -207,7 +207,7 @@ rule run_fgsea:
     fgsea_go_cc_f = f'{mkr_dir}/fgsea_{FULL_TAG}_{config['marker_genes']['mkr_sel_res']}_go_cc_{DATE_STAMP}.csv.gz',
     fgsea_go_mf_f = f'{mkr_dir}/fgsea_{FULL_TAG}_{config['marker_genes']['mkr_sel_res']}_go_mf_{DATE_STAMP}.csv.gz'
   params:
-    genome_ref      = GENOME_REF,
+    genome_ref      = GSEA_ORGANISM,
     mkr_gsea_dir    = config['marker_genes']['mkr_gsea_dir'],
     mkr_min_cpm_go  = config['marker_genes']['mkr_min_cpm_go'],
     mkr_max_zero_p  = config['marker_genes']['mkr_max_zero_p'],

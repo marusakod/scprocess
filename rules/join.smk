@@ -16,7 +16,8 @@ sys.path.append(str(scprocess_dir / 'scripts'))
 from scprocess_utils import (check_join_config, get_resources, prep_resource_params,
   get_join_project_parameters, get_join_source_labels_f, get_join_batch_sources,
   get_paga_resolution, get_xgboost_spec_inputs, get_join_labeller_parameters,
-  get_prediction_chunks)
+  get_prediction_chunks,
+  get_gsea_organism)
 
 # Prevent underscore-containing model names from being partially captured as the
 # labeller in join label, log, benchmark, and cluster-name file patterns.
@@ -97,9 +98,9 @@ GSEA_DIR    = _mkr_cfg['mkr_gsea_dir']
 MKR_CUSTOM_NAMES = _mkr_cfg['custom_mkr_names']
 MKR_CUSTOM_PATHS = _mkr_cfg['custom_mkr_paths']
 
-GSEA_REFS   = ['human_2024', 'human_2020', 'mouse_2024', 'mouse_2020',
-               'human_v1', 'human_v2', 'mouse_v1', 'mouse_v2']
-DO_GSEA     = _mkr_cfg['mkr_do_gsea'] and (GENOME_REF in GSEA_REFS)
+# 'human' / 'mouse' if GSEA gene sets are available for this reference, otherwise ''
+GSEA_ORGANISM = get_gsea_organism(GENOME_REF, scdata_dir)
+DO_GSEA     = _mkr_cfg['mkr_do_gsea'] and bool(GSEA_ORGANISM)
 
 # Load optional annotation settings and validate installed model metadata.
 LABELLER_PARAMS = (config['label_celltypes'] if JOIN_ZOOM_PARAMS else
@@ -699,7 +700,7 @@ rule join_fgsea:
     fgsea_go_cc_f = fgsea_cc_f,
     fgsea_go_mf_f = fgsea_mf_f
   params:
-    genome_ref  = GENOME_REF,
+    genome_ref  = GSEA_ORGANISM,
     gsea_dir    = GSEA_DIR,
     min_cpm_go  = _mkr_cfg['mkr_min_cpm_go'],
     max_zero_p  = _mkr_cfg['mkr_max_zero_p'],

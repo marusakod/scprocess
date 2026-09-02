@@ -39,6 +39,11 @@ ref_txomes:
 probe_sets:
   tenx:
   - name:       human_v1
+  custom:
+  - name:       custom_probe_set_name
+    probe_csv:  /path/to/probe_set.csv
+    chemistry:  flexv2
+    annotation: human_2024
 xgboost:
   - config:     /path/to/config-training_project.yaml
     name:       my_classifier
@@ -85,9 +90,42 @@ Optional parameter for `tenx` references is:
     {{sc}} utilizes `simpleaf`, a lightweight mapping approach that, by default, maps sequenced fragments exclusively to the transcriptome. However, this can lead to incorrect mapping of reads that arise from unannotated genomic loci to the transcriptome. To mitigate this issue, the `decoys` parameter for `ref_txomes` is set to `true`. This option allows `simpleaf` to identify genomic regions with sequences similar to those in transcribed regions (decoys), thereby reducing the likelihood of false mappings. For further details, refer to Srivastava et al., 2019[@Srivastava2020-jb].
 
 
-##### probe_sets
+##### probe_sets { #setup-probe_sets }
 
 Probe set indices for 10x Flex data are prepared with {{scsetup}} by adding a `probe_sets` section to the `scprocess_setup.yaml` file. Each entry under `tenx` specifies a named probe set to download and index. Valid values for `name` are `human_v1`, `human_v2`, `mouse_v1`, and `mouse_v2`.
+
+Panels that are not one of these four — for example a standard 10x panel extended with probes for transgenes, splice junctions or reporter constructs — are listed under `custom` instead. The panel CSV must be in the standard 10x probe set format (a `#probe_set_file_format=3.0` header followed by `gene_id,probe_seq,probe_id,included,region,gene_name` columns); this is what 10x supplies with a custom panel design.
+
+```yaml
+probe_sets:
+  tenx:
+  - name:       mouse_v2
+  custom:
+  - name:       mouse_v2_custom
+    probe_csv:  /path/to/custom_probe_set.csv
+    chemistry:  flexv2
+    annotation: mouse_2024
+    mito_str:   "^mt-"
+```
+
+For each `custom` probe set users have to provide:
+
+* `name`: name to be used for the probe set. Must not be one of the four 10x names above. This is the value to give as `probe_set` in a project configuration.
+* `probe_csv`: absolute path to the 10x-format probe set CSV. The file is copied into `$SCPROCESS_DATA_DIR/probe_sets/<name>/` at setup time, so later edits to the original have no effect until {{scsetup}} is re-run.
+* `chemistry`: the Flex chemistry the panel is designed for, either `flexv1` or `flexv2`. For `tenx` panels this is implied by the name; for a custom panel it must be stated, as it determines the probe barcode whitelist used during mapping.
+* `annotation`: which reference annotation to take gene biotypes and coordinates from, one of `human_2024`, `mouse_2024`, `human_2020`, `mouse_2020`. This also determines which organism's MSigDB gene sets are used if GSEA is enabled.
+
+Optional parameter for `custom` probe sets is:
+
+* `mito_str`: regular expression used to identify mitochondrial genes. If not specified, it defaults to the value appropriate for the chosen `annotation` (`"^MT-"` for human, `"^mt-"` for mouse).
+
+!!! note "Features that are not in the reference annotation"
+
+    Custom panels typically include probes for features that have no entry in the reference GTF, such as transgenes, exon–exon junctions and epitope tags. {{sc}} keeps these as ordinary features and annotates them with the gene biotype `custom_probe` and the chromosome `custom`, so they can be filtered on or excluded like any other biotype. Retired genes that the panel still carries (10x names these `DEPRECATED_<ensembl_id>`) are annotated as `unknown` instead.
+
+!!! warning "Custom probe sets and joins"
+
+    The `probe_set` name is used to check that projects being combined with {{scjoin}} were quantified against the same reference. A project using a custom panel therefore cannot be joined with one using the plain 10x panel it was derived from, even though the two share most of their features.
 
 
 ##### xgboost { #setup-xgboost }
@@ -546,13 +584,13 @@ This is an example config file for {{scrun}} with all parameters and their defau
 * `sample_metadata`: path to CSV file with sample metadata. Should be absolute or relative to `proj_dir`. Spaces in column names are not allowed. Only required column is `sample_id`; values in `sample_id` should not contain `_R1`/`.R1` and `_R2`/`.R2` strings and should not overlap (a value should not be a subset of any other values).
 * `tenx_assay_type`: assay type. Options are `poly_a` and `flex`. When set to `flex`, `probe_set` is required and `ref_txome` must not be specified.
 * `ref_txome`: must match one of the values in the `ref_txome` column of `index_parameters.csv` (created by {{scsetup}}). Required for polyA data; must not be specified for Flex data (use `probe_set` instead).
-* `probe_set`: probe set to use for 10x Flex data. Required for Flex data. Valid values are `human_v1`, `human_v2`, `mouse_v1`, and `mouse_v2`. Must not be specified for polyA data (use `ref_txome` instead).
+* `probe_set`: probe set to use for 10x Flex data. Required for Flex data. Must match one of the values in the `reference` column of `index_parameters.csv` (created by {{scsetup}}), i.e. one of the 10x panels `human_v1`, `human_v2`, `mouse_v1` and `mouse_v2`, or the name of a custom panel registered under [`probe_sets: custom`](#setup-probe_sets). Must not be specified for polyA data (use `ref_txome` instead).
 
 #### Optional parameters
 
 ##### project
 
-* `tenx_chemistry`: 10x assay configuration. Accepted values are `3v2`, `3v3`, `3v4`, `5v1`, `5v2`, `5v3`, `multiome`, `flexv1` and `flexv2`. `multiome` refers only to gene expression data generated with the 10x multiome kit (ATACseq data is not supported). For Flex data, chemistry specification is redundant as chemistry is derived automatically based on `probe_set`. When not specified for polyA data, chemistry is auto-detected.
+* `tenx_chemistry`: 10x assay configuration. Accepted values are `3v2`, `3v3`, `3v4`, `5v1`, `5v2`, `5v3`, `multiome`, `flexv1` and `flexv2`. `multiome` refers only to gene expression data generated with the 10x multiome kit (ATACseq data is not supported). For Flex data, chemistry specification is redundant as chemistry is derived automatically from the `probe_set` (recorded when the probe set was indexed by {{scsetup}}). When not specified for polyA data, chemistry is auto-detected from barcode whitelist overlap.
 * `metadata_vars`: a list of column names in the `sample_metadata` file to be used for visualizing the distribution of cell annotations across identified clusters and regions of the low-dimensional embedding.
 * `show_arv_uuids`: whether to display Arvados UUIDs (`arv_uuids`) in the configuration file details box on the index page. If `false`, UUIDs are replaced with "not shown".
 * `exclude`: list of all samples that should be excluded from the analysis. Samples can be listed under `pool_id` (if multiplexed) or `sample_id`.

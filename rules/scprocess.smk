@@ -48,6 +48,8 @@ lib_pool_dir        = 'pools/' if (IS_FLEX_MUXED or IS_OCM) else ''
 ARV_HOST            = config.get('arvados', {}).get('arv_host', '')
 # unified reference label: probe_set for flex, ref_txome for polyA
 GENOME_REF          = config['project'].get('probe_set', config['project'].get('ref_txome', ''))
+# 'human' / 'mouse' if GSEA gene sets are available for this reference, otherwise ''
+GSEA_ORGANISM       = get_gsea_organism(GENOME_REF, scdata_dir)
 
 # unpack some variables that we use a lot
 PROJ_DIR        = config['project']['proj_dir']
@@ -147,10 +149,7 @@ fgsea_outs = [
   f'{mkr_dir}/fgsea_{FULL_TAG}_{config["marker_genes"]["mkr_sel_res"]}_go_bp_{DATE_STAMP}.csv.gz',
   f'{mkr_dir}/fgsea_{FULL_TAG}_{config["marker_genes"]["mkr_sel_res"]}_go_cc_{DATE_STAMP}.csv.gz',
   f'{mkr_dir}/fgsea_{FULL_TAG}_{config["marker_genes"]["mkr_sel_res"]}_go_mf_{DATE_STAMP}.csv.gz'
-] if (
-  (IS_FLEX and config['project'].get('probe_set', '') in ['human_v1', 'mouse_v1', 'human_v2', 'mouse_v2']) or
-  (not IS_FLEX and config['project'].get('ref_txome', '') in ['human_2024', 'human_2020', 'mouse_2024', 'mouse_2020'])
-) and config['marker_genes']['mkr_do_gsea'] else []
+] if GSEA_ORGANISM and config['marker_genes']['mkr_do_gsea'] else []
 
 # mapping outputs (af_rna_dir is 'flex/' for flex, 'rna/' for HTO, '' otherwise)
 af_mapping_outs = (

@@ -764,6 +764,71 @@ def check_demux_ids(demux_f, metadata_f, check_f):
   open(check_f, 'w').close()
 
 
+# flex chemistry of the predesigned 10x probe sets, used for scprocess_data_dirs that were
+# set up before index_parameters.csv gained a 'chemistry' column
+LEGACY_PROBE_SET_CHEMS = {
+  'human_v1': 'flexv1', 'mouse_v1': 'flexv1',
+  'human_v2': 'flexv2', 'mouse_v2': 'flexv2'
+}
+
+# annotation source of the built-in references, used for the same fallback
+LEGACY_REF_ANNOTATIONS = {
+  'human_v1': 'human_2024', 'human_v2': 'human_2024',
+  'mouse_v1': 'mouse_2024', 'mouse_v2': 'mouse_2024',
+  'human_2024': 'human_2024', 'human_2020': 'human_2020',
+  'mouse_2024': 'mouse_2024', 'mouse_2020': 'mouse_2020'
+}
+
+
+def _get_reference_chemistry(index_params, idx_row, probe_set):
+  """Flex chemistry recorded for a probe set at setup time.
+
+  Falls back to the name of the built-in 10x probe sets for scprocess_data_dirs set up
+  before the 'chemistry' column existed.
+  """
+  if 'chemistry' in index_params.columns:
+    chemistry = idx_row['chemistry'][0]
+    if chemistry not in (None, '', 'none'):
+      return chemistry
+
+  if probe_set in LEGACY_PROBE_SET_CHEMS:
+    return LEGACY_PROBE_SET_CHEMS[probe_set]
+
+  raise ValueError(f"no flex chemistry recorded for probe set '{probe_set}'. Add "
+    f"'chemistry: flexv1' or 'chemistry: flexv2' to its entry under 'probe_sets: custom:' in "
+    f"scprocess_setup.yaml and re-run 'scprocess setup'.")
+
+
+def get_reference_annotation(reference, scdata_dir):
+  """Reference transcriptome a probe set or txome takes its gene annotation from.
+
+  Returns '' when the reference has no known annotation source, which is what gates the
+  organism-specific steps (currently GSEA). Custom probe sets declare this at setup time;
+  built-in references fall back to a name lookup.
+  """
+  if not reference:
+    return ''
+
+  idx_params_f = pathlib.Path(scdata_dir) / 'index_parameters.csv'
+  if idx_params_f.is_file():
+    index_params = pl.read_csv(idx_params_f)
+    if 'annotation' in index_params.columns:
+      idx_row = index_params.filter(pl.col('reference') == reference)
+      if idx_row.height > 0:
+        annotation = idx_row['annotation'][0]
+        if annotation not in (None, '', 'none'):
+          return annotation
+
+  return LEGACY_REF_ANNOTATIONS.get(reference, '')
+
+
+def get_gsea_organism(reference, scdata_dir):
+  """'human' / 'mouse' for a reference, or '' when GSEA gene sets aren't available."""
+  annotation = get_reference_annotation(reference, scdata_dir)
+
+  return annotation.split('_')[0] if annotation else ''
+
+
 # check parameters for mapping
 def _check_mapping_parameters(config, scdata_dir):
   # load index parameters
@@ -778,21 +843,22 @@ def _check_mapping_parameters(config, scdata_dir):
   
   if config['project']['tenx_assay_type'] == 'flex':
     probe_set      = config['project']['probe_set']
-    if tenx_chemistry == "none":
-      tenx_chemistry = 'flexv1' if probe_set in ['human_v1', 'mouse_v1'] else 'flexv2'
-    else:
-      #check that specified chemistry matches the probe set, if not raise warning and change to correct one
-      if probe_set in ['human_v1', 'mouse_v1'] and tenx_chemistry != 'flexv1':
-        warnings.warn(f"Specified tenx_chemistry '{tenx_chemistry}' does not match the probe set '{probe_set}'. Changing tenx_chemistry to 'flexv1'.")
-        tenx_chemistry = 'flexv1'
-      elif probe_set not in ['human_v1', 'mouse_v1'] and tenx_chemistry != 'flexv2':
-        warnings.warn(f"Specified tenx_chemistry '{tenx_chemistry}' does not match the probe set '{probe_set}'. Changing tenx_chemistry to 'flexv2'.")
-        tenx_chemistry = 'flexv2'
-    
+
     # look up mito string and gene info from index_parameters.csv
     idx_row     = index_params.filter((pl.col('reference') == probe_set))
     mito_str    = idx_row['mito_str'][0] # this might not be necessary for flex
     gene_info_f = idx_row['gene_info_f'][0]
+
+    # the chemistry a probe set is used with is recorded at setup time (custom probe sets
+    # must declare it, as there's no name to infer it from)
+    ps_chemistry = _get_reference_chemistry(index_params, idx_row, probe_set)
+
+    if tenx_chemistry == "none":
+      tenx_chemistry = ps_chemistry
+    elif tenx_chemistry != ps_chemistry:
+      #check that specified chemistry matches the probe set, if not raise warning and change to correct one
+      warnings.warn(f"Specified tenx_chemistry '{tenx_chemistry}' does not match the probe set '{probe_set}'. Changing tenx_chemistry to '{ps_chemistry}'.")
+      tenx_chemistry = ps_chemistry
 
     # probe set specific paths
     probe_idx_dir  = scdata_dir / 'alevin_fry_home' / 'probe_sets' / probe_set

@@ -57,13 +57,15 @@ run_fgsea <- function(mkrs_f, fgsea_go_bp_f, fgsea_go_cc_f, fgsea_go_mf_f,
 
 
 get_fgsea_genesets <- function(gsea_dir, genome_ref) {
-  if (genome_ref %in% c("human_2024", "human_2020", "human_v1", "human_v2")) {
+  # genome_ref is a reference name for the built-in references, and 'human' / 'mouse' for
+  # custom ones (where the organism comes from the annotation declared at setup)
+  if (genome_ref %in% c("human", "human_2024", "human_2020", "human_v1", "human_v2")) {
     gsets_list  = list(
       go_bp   = "c5.go.bp.v2023.1.Hs.symbols.gmt",
       go_cc   = "c5.go.cc.v2023.1.Hs.symbols.gmt",
       go_mf   = "c5.go.mf.v2023.1.Hs.symbols.gmt"
     ) %>% lapply(function(p) file.path(gsea_dir, p))
-  } else if (genome_ref %in% c("mouse_2024", "mouse_2020", "mouse_v1", "mouse_v2")) {
+  } else if (genome_ref %in% c("mouse", "mouse_2024", "mouse_2020", "mouse_v1", "mouse_v2")) {
     gsets_list  = list(
       go_bp   = "m5.go.bp.v2023.1.Mm.symbols.gmt",
       go_cc   = "m5.go.cc.v2023.1.Mm.symbols.gmt",
