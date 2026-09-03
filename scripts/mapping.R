@@ -11,15 +11,7 @@ suppressPackageStartupMessages({
   library('BiocParallel')
 })
 
-.get_ocm_overhang <- function(ocm_id, ocm_overhang_f) {
-  overhang_dt = fread(ocm_overhang_f, header = FALSE, col.names = c("oh1", "oh2", "ob_id"))
-  row         = overhang_dt[ob_id == ocm_id]
-  if (nrow(row) != 1)
-    stop(sprintf("OCM ID '%s' not found in overhang map: %s", ocm_id, ocm_overhang_f))
-  return(row$oh1)
-}
-
-make_alevin_h5 <- function(fry_dir, h5_f, hto_mat = 0, probe_id = NULL, keep_features = NULL) {
+make_alevin_h5 <- function(fry_dir, h5_f, hto_mat = 0, keep_features = NULL) {
   if (hto_mat) {
     sce = loadFry(fry_dir)
     mat = counts(sce)
@@ -38,11 +30,6 @@ make_alevin_h5 <- function(fry_dir, h5_f, hto_mat = 0, probe_id = NULL, keep_fea
       rownames(m) = paste0(rownames(m), "_", n)
       m
     }) %>% do.call(rbind, .)
-    if (!is.null(probe_id)) {
-      keep          = startsWith(colnames(mat), paste0(probe_id, "_"))
-      mat           = mat[, keep, drop = FALSE]
-      colnames(mat) = sub(paste0("^", probe_id, "_"), "", colnames(mat))
-    }
   }
 
   mat = mat[, colSums(mat) > 0, drop = FALSE]
@@ -51,64 +38,30 @@ make_alevin_h5 <- function(fry_dir, h5_f, hto_mat = 0, probe_id = NULL, keep_fea
   return(mat)
 }
 
+# read back an h5 that extract_pool_sample_h5 has already written for this sample
+.read_presplit_h5 <- function(h5_f) {
+  sce           = read10xCounts(h5_f, col.names = TRUE)
+  mat           = counts(sce)
+  rownames(mat) = rowData(sce)$ID
+  message("number of barcodes read from ", h5_f, ": ", ncol(mat))
+  return(mat)
+}
+
 save_alevin_h5_ambient_params <- function(run, fry_dir, h5_f, cb_yaml_f, knee_data_f,
   run_var, knee1, shin1, knee2, shin2, exp_cells, total_included, low_count_thr,
-  probe_id = "None", ocm_id = "None", ocm_overhang_f = "None") {
+  pool_presplit = "False") {
 
-  # convert snakemake 'None' strings to R NULL
-  if (probe_id == "None")       probe_id       = NULL
-  if (ocm_id == "None")         ocm_id         = NULL
-  if (ocm_overhang_f == "None") ocm_overhang_f = NULL
-
-  # for flex or OCM: load pool matrix, filter to per-sample barcodes, save h5,
-  # then pass the in-memory matrix directly to avoid re-reading
+  # for flex and OCM the pool quant covers every sample in the pool, and can hold
+  # more nonzeros than R can index, so extract_pool_sample_h5 has already split out
+  # this sample's counts with scripts/split_pool.py: read that h5 instead of the pool
   precomputed_mat = NULL
-
-  # for flex: filter pool matrix to this sample's barcodes by probe_id prefix
-  if (!is.null(probe_id)) {
-    # deduplicate barcodes before loadFry (unassigned reads can produce duplicates)
-    rows_f = file.path(fry_dir, "alevin", "quants_mat_rows.txt")
-    rows   = readLines(rows_f)
-    if (anyDuplicated(rows)) {
-      message("making ", sum(duplicated(rows)), " duplicate barcodes unique in quants_mat_rows.txt")
-      rows = make.unique(rows, sep = "_dup")
-      writeLines(rows, rows_f)
-    }
-    sce = loadFry(fry_dir, outputFormat = list(S = c("S"), U = c("U"), A = c("A")))
-    mat = assayNames(sce) %>% lapply(function(n) {
-      m           = assay(sce, n)
-      rownames(m) = paste0(rownames(m), "_", n)
-      m
-    }) %>% do.call(rbind, .)
-    keep          = startsWith(colnames(mat), paste0(probe_id, "_"))
-    mat           = mat[, keep, drop = FALSE]
-    colnames(mat) = sub(paste0("^", probe_id, "_"), "", colnames(mat))
-    mat           = mat[, colSums(mat) > 0, drop = FALSE]
-    message("sample ", run, " (probe_id=", probe_id, "): ", ncol(mat), " barcodes retained")
-    write10xCounts(h5_f, mat, version = "3", overwrite = TRUE)
-    precomputed_mat = mat
-    fry_dir = NULL
-
-  # for OCM: filter pool matrix to this sample's barcodes by 2bp overhang at position 8-9
-  } else if (!is.null(ocm_id)) {
-    overhang = .get_ocm_overhang(ocm_id, ocm_overhang_f)
-    sce = loadFry(fry_dir, outputFormat = list(S = c("S"), U = c("U"), A = c("A")))
-    mat = assayNames(sce) %>% lapply(function(n) {
-      m           = assay(sce, n)
-      rownames(m) = paste0(rownames(m), "_", n)
-      m
-    }) %>% do.call(rbind, .)
-    keep          = substr(colnames(mat), 8, 9) == overhang
-    mat           = mat[, keep, drop = FALSE]
-    mat           = mat[, colSums(mat) > 0, drop = FALSE]
-    message("sample ", run, " (ocm_id=", ocm_id, ", overhang=", overhang, "): ", ncol(mat), " barcodes retained")
-    write10xCounts(h5_f, mat, version = "3", overwrite = TRUE)
-    precomputed_mat = mat
-    fry_dir = NULL
+  if (toupper(pool_presplit) == "TRUE") {
+    precomputed_mat = .read_presplit_h5(h5_f)
+    fry_dir         = NULL
   }
 
   bender_ps = save_alevin_h5_knee_params_df(run, fry_dir = fry_dir, h5_f = h5_f,
-    knee_data_f = knee_data_f, hto_mat = 0, run_var = run_var, probe_id = probe_id,
+    knee_data_f = knee_data_f, hto_mat = 0, run_var = run_var,
     knee1 = knee1, shin1 = shin1, knee2 = knee2, shin2 = shin2,
     exp_cells = exp_cells, total_included = total_included,
     low_count_thr = low_count_thr, precomputed_mat = precomputed_mat)
@@ -142,14 +95,13 @@ save_alevin_adt_h5 <- function(fry_dir, h5_f, features_f) {
 
 save_alevin_h5_knee_params_df <- function(run, fry_dir, h5_f, knee_data_f,
   hto_mat = 0, run_var, knee1 = '', shin1 = '', knee2 = '', shin2 ='',
-  exp_cells ='', total_included ='', low_count_thr ='', probe_id = NULL,
+  exp_cells ='', total_included ='', low_count_thr ='',
   precomputed_mat = NULL, keep_features = NULL) {
 
   if (!is.null(precomputed_mat)) {
     mat = precomputed_mat
   } else {
-    mat = make_alevin_h5(fry_dir, h5_f, hto_mat = hto_mat, probe_id = probe_id,
-      keep_features = keep_features)
+    mat = make_alevin_h5(fry_dir, h5_f, hto_mat = hto_mat, keep_features = keep_features)
   }
 
   # convert custom knees, shins and cellbender params to integers

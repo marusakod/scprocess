@@ -176,23 +176,27 @@ print_sel_gene <- function(mkrs_dt, sel_ls) {
 
 # sum spliced, unspliced and ambiguous counts for same gene
 .sum_SUA <- function(sua_mat) {
-  types = c('_S$', '_U$', '_A')
-  
-  mats  = lapply(types, function(t) sua_mat[grepl(t, rownames(sua_mat)), ])
-  # check if symbols are all in the same order
-  genes = lapply(mats, function(m) rownames(m) %>% str_before_first(pattern = '_'))
+  # anchor the suffixes: custom flex probes have gene ids like
+  # 'Gene_1_2_2_AS_Junction_2' that contain '_A' partway through the name
+  types = c('_S$', '_U$', '_A$')
 
+  mats  = lapply(types, function(t) sua_mat[grepl(t, rownames(sua_mat)), , drop = FALSE])
+  # gene ids can contain '_' themselves ('iCre_transgene_1', 'DEPRECATED_ENSG...'),
+  # so strip only the S / U / A suffix, as sum_SUA in hvgs.py does
+  genes = lapply(mats, function(m) str_replace(rownames(m), '_[SUA]$', ''))
+
+  # check if genes are all in the same order
   assert_that(
-    sapply(genes, function(gs) identical(gs, genes[[1]])) %>% all(), 
+    sapply(genes, function(gs) identical(gs, genes[[1]])) %>% all(),
     msg = "gene names in split matrices don't match"
   )
+  assert_that(
+    !any(duplicated(genes[[1]])),
+    msg = "gene names are not unique after removing the S / U / A suffixes"
+  )
 
-  # remove suffixes from rownames
-  mats = lapply(mats, function(m) {
-    rownames(m) = str_before_first(rownames(m), pattern = '_')
-    m
-  })
   mats_sum = mats[[1]] + mats[[2]] + mats[[3]]
+  rownames(mats_sum) = genes[[1]]
   return(mats_sum)
 }
 

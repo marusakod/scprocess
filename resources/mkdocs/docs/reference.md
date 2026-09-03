@@ -902,6 +902,7 @@ Additional parameters include:
 ??? note "Detailed information about resource parameters"
 
     * `gb_run_mapping_flex`: maximum memory required (in GB) for rule `run_mapping_flex`.
+    * `gb_extract_pool_sample_h5`: maximum memory required (in GB) for rule `extract_pool_sample_h5`.
     * `gb_run_mapping`: maximum memory required (in GB) for rule `run_mapping`.
     * `gb_save_alevin_to_h5`: maximum memory required (in GB) for rule `save_alevin_to_h5`.
     * `gb_build_hto_index`: maximum memory required (in GB) for rule `build_hto_index`.
@@ -994,6 +995,7 @@ Additional parameters include:
     * `gb_render_html_zoom_train_xgboost`: maximum memory required (in GB) for rule `render_html_zoom_train_xgboost`.
     * `gb_render_html_zoom`: maximum memory required (in GB) for rule `render_html_zoom`.
     * `mins_run_mapping_flex`: maximum runtime required (in minutes) for rule `run_mapping_flex`.
+    * `mins_extract_pool_sample_h5`: maximum runtime required (in minutes) for rule `extract_pool_sample_h5`.
     * `mins_run_mapping`: maximum runtime required (in minutes) for rule `run_mapping`.
     * `mins_save_alevin_to_h5`: maximum runtime required (in minutes) for rule `save_alevin_to_h5`.
     * `mins_build_hto_index`: maximum runtime required (in minutes) for rule `build_hto_index`.
