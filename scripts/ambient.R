@@ -23,7 +23,7 @@ suppressPackageStartupMessages({
 
 # get matrix with (decontx cleaned) cells and a list of barcodes called as cells
 get_cell_mat_and_barcodes <- function(out_mat_f, out_bcs_f, out_dcx_f = NULL, sel_s, af_mat_f, knee_f,
-  cell_calls_method = c('barcodeRanks', 'emptyDrops'), ncores = 4, niters = 1000, hvg_n = 2000,
+  cell_calls_method = c('barcodeRanks', 'emptyDrops', 'emptyDropsCellRanger'), ncores = 4, niters = 1000, hvg_n = 2000,
   ambient_method = c('none', 'decontx_background', 'decontx_cluster')) {
 
   # check inputs
@@ -102,33 +102,49 @@ get_cell_mat_and_barcodes <- function(out_mat_f, out_bcs_f, out_dcx_f = NULL, se
   return(NULL)
 }
 
-call_cells_and_empties <- function(af_mat, knee_dt, ncores = 4, n_iters = 1000, fdr_thr = 0.001,
-  call_method = c('barcodeRanks', 'emptyDrops')) {
-  
+call_cells_and_empties <- function(af_mat, knee_dt, ncores = 4, n_iters = 100000, fdr_thr = 0.001,
+  call_method = c('barcodeRanks', 'emptyDrops', 'emptyDropsCellRanger')) {
+
   # get empty droplets and their indices
   empty_bcs   = knee_dt %>%
-    .[in_empty_plateau == TRUE, barcode]  
+    .[in_empty_plateau == TRUE, barcode]
   empty_idx = which(colnames(af_mat) %in% empty_bcs)
 
   if (call_method == 'barcodeRanks') {
     exp_cells = knee_dt$expected_cells %>% unique
     cell_bcs =  knee_dt$barcode[1: exp_cells]
+  } else if (call_method == 'emptyDropsCellRanger') {
+    exp_cells = knee_dt$expected_cells %>% unique
+    af_mat_sum = .sum_SUA(af_mat)
+    bpparam = MulticoreParam(workers = ncores, progressbar = TRUE)
+
+    edrops_res = emptyDropsCellRanger(
+      m                = af_mat_sum,
+      n.expected.cells = exp_cells,
+      max.percentile   = 0.95,
+      max.min.ratio    = 5,
+      niters           = 10000,
+      BPPARAM          = bpparam
+    )
+
+    cell_bcs = edrops_res %>% as.data.table(keep.rownames = 'barcode') %>%
+      .[!is.na(FDR) & FDR <= 0.01, barcode]
   } else {
     # get retain (threshold for the total umi count above which all barcodes are assumed to contain cells)
     knee_1 = knee_dt$knee1 %>% unique
     # get sum of s+u+a counts (instead of this maybe try removing genes with v low expression)
     # doing this because otherwise takes too long
     af_mat_sum =.sum_SUA(af_mat)
-  
+
     bpparam = MulticoreParam(workers = ncores, progressbar = TRUE)
-    
+
     # call cells
     edrops_res = emptyDrops(
       m           = af_mat_sum,
       niters      = n_iters,
       BPPARAM     = bpparam,
       known.empty = empty_idx,
-      retain      = knee_1  
+      retain      = knee_1
       )
 
     # get cell barcodes
