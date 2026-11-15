@@ -2,7 +2,7 @@
 # Snakemake activates the newly created environment before running this hook.
 set -euo pipefail
 : "${CONDA_PREFIX:?Run this hook inside the new Snakemake Conda environment}"
-scdbl_commit=e66180a1d84733bbcf63ed8590ae75a4a5329e34
+scdbl_commit=56a93ff82e29f26f5bfe2ed29392b0925a27c793
 source_dir=$(mktemp -d "${TMPDIR:-/tmp}/scprocess-scdblfinder.XXXXXX")
 trap 'rm -rf "$source_dir"' EXIT
 # Prevent shared/user R libraries from replacing the environment's packages.
@@ -17,7 +17,7 @@ printf 'RemoteType: github\nRemoteUsername: plger\nRemoteRepo: scDblFinder\nRemo
 export SCPROCESS_SCDBL_COMMIT="$scdbl_commit"
 "$CONDA_PREFIX/bin/Rscript" --vanilla - <<'RSCRIPT'
 suppressPackageStartupMessages(library(scDblFinder))
-expected = c(scDblFinder = '1.27.12', xgboost = '3.4.2.1')
+expected = c(scDblFinder = '1.27.13', xgboost = '3.4.2.1')
 observed = vapply(names(expected), function(p) as.character(packageVersion(p)), character(1))
 if (!identical(observed, expected)) stop('Doublet package version mismatch: ', paste(observed, collapse = ', '))
 commit = Sys.getenv('SCPROCESS_SCDBL_COMMIT')
