@@ -157,6 +157,11 @@
 
 ### Fixes
 
+- The doublet environment installs scDblFinder 1.27.13 (upstream commit
+  `56a93ff`) in place of 1.27.12. It removes a slowdown from scrapper's delayed
+  matrix output in log normalisation; doublet scores are not expected to change.
+  Environments built with 1.27.12 are rebuilt on the next `scprocess setup
+  --create-envs` or run.
 - Shiny gene and cluster UMAP panels stay square. Cluster legends adapt their
   font size and column count to the label count, wrapped names and display size,
   and are recalculated when the plot is resized.

@@ -396,7 +396,7 @@ main_filter_qc <- function(run_name, cuts_f, coldata_dbl_f, qc_f, coldata_f,
   return(sce)
 }
 
-# scDblFinder 1.27.12 can remove artificial-doublet rows after its first
+# scDblFinder 1.27.12 and 1.27.13 can remove artificial-doublet rows after its first
 # training iteration without updating the predictor matrix. Align by cell ID
 # whenever that exact upstream filtering statement is present. The namespace
 # change is confined to this call and restored even if fitting fails.

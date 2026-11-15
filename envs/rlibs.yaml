@@ -21,7 +21,7 @@ dependencies:
   - bioconductor-rhdf5
   - bioconductor-rtracklayer
   - bioconductor-scater
-  # scDblFinder 1.27.12 is installed from the audited GitHub commit by
+  # scDblFinder 1.27.13 is installed from the audited GitHub commit by
   # rlibs.post-deploy.sh; keep its dependencies in this managed environment.
   - bioconductor-scrapper=1.4.0
   - bioconductor-biocgenerics
