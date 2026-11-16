@@ -41,7 +41,7 @@
           "if": {"properties": {"labels_source": { "enum": ["celltypist", "scprocess"] } } },
           "then": {
             "allOf": [
-              { "required": ["model"] }, 
+              { "required": ["model"] },
               {"not": { "required": ["custom_labels_f"] }}
             ]
           }
@@ -65,6 +65,22 @@
           }
         }
       ]
+    },
+    "label_celltypes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["labeller", "model"],
+        "properties": {
+          "labeller":    { "type": "string", "enum": ["celltypist", "scprocess"] },
+          "model":       { "type": "string" },
+          "hi_res_cl":   { "type": "string" },
+          "min_cl_prop": { "type": "number" },
+          "label_map":   { "type": "string" }
+        }
+      }
     },
     "qc": {
       "type": "object",

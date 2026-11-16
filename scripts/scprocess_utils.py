@@ -1339,6 +1339,10 @@ def _get_one_zoom_parameters(zoom_yaml_f, zoom_schema_f, config):
   # check file is ok
   _validate_object_against_schema(zoom_config, zoom_schema_f, "zoom config")
 
+  # the zoom's label_celltypes entries only refine the project's entries, so keep them out of
+  # the merge below, which would replace the project's whole list
+  label_overrides = zoom_config.pop('label_celltypes', [])
+
   # start with defaults, overwrite with config values
   defaults      = config.copy()
   defaults.pop('hvg', None)
@@ -1387,6 +1391,17 @@ def _get_one_zoom_parameters(zoom_yaml_f, zoom_schema_f, config):
   # store original labels path for the filtering rule's input
   zoom_config['zoom']['_original_labels_f'] = labels_f
   zoom_config['zoom']['sel_labels'] = sel_labels
+
+  # label_celltypes entries of the zoom: a labeller and model can appear once, and a label_map is
+  # a file in the project; matching them to the project's entries is done in get_zoom_label_entries
+  label_keys = [(entry['labeller'], entry['model']) for entry in label_overrides]
+  if len(label_keys) != len(set(label_keys)):
+    raise ValueError(
+      f"zoom '{zoom_config['zoom']['name']}': label_celltypes lists the same labeller and model twice")
+  for entry in label_overrides:
+    if 'label_map' in entry:
+      entry['label_map_f'] = str(_check_path_exists_in_project(entry['label_map'], config, what = "file"))
+  zoom_config['zoom']['_label_overrides'] = label_overrides
 
   # point labels_f to the filtered labels output (produced by zoom_filter_cells_qc rule)
   zoom_name = zoom_config['zoom']['name']
@@ -2685,27 +2700,72 @@ def get_shiny_targets(config, scprocess_dir, scdata_dir, dryrun, zoom_name=None)
   return [str(docs_dir / f"shiny_zoom_{zoom_name}" / f".shiny_built_{date_stamp}")], proj_dir
 
 
-def get_zoom_labeller_entry(zoom_params, labeller_params, zoom_name):
-  """Return the parent labeller entry used to define a label-based zoom."""
-  zoom_cfg = zoom_params[zoom_name]['zoom']
-  labeller = zoom_cfg['labels_source']
-  model = zoom_cfg.get('model')
-  matches = [entry for entry in labeller_params
-    if entry['labeller'] == labeller and entry.get('model') == model]
-  if len(matches) != 1:
-    raise ValueError(
-      f"Expected exactly one label_celltypes entry for zoom '{zoom_name}' "
-      f"({labeller}/{model}), got {len(matches)}")
-  return matches[0]
+def get_zoom_label_entries(zoom_params, labeller_params, zoom_name):
+  """Return the label_celltypes entries shown in a zoom report, with the zoom's settings applied.
+
+  A zoom selected by celltypist or scprocess labels always shows the entry that defined it.
+  Entries in the zoom's own label_celltypes add to that, and set hi_res_cl, min_cl_prop and
+  label_map for the zoom only; everything else comes from the project's entry with the same
+  labeller and model, e.g. a project entry with min_cl_prop 0.5 and a zoom entry with
+  min_cl_prop 0.2 -> the project entry with min_cl_prop 0.2.
+  """
+  zoom_cfg  = zoom_params[zoom_name]['zoom']
+  overrides = {(entry['labeller'], entry['model']): entry
+    for entry in zoom_cfg.get('_label_overrides', [])}
+
+  # the entry that defined a label-selected zoom comes first, then the zoom's own entries
+  keys = list(overrides)
+  if zoom_cfg['labels_source'] in ['celltypist', 'scprocess']:
+    source_key = (zoom_cfg['labels_source'], zoom_cfg['model'])
+    keys = [source_key] + [key for key in keys if key != source_key]
+
+  # clustering columns of the zoom, e.g. int_res_ls [0.5, 1] -> RNA_snn_res.0.5, RNA_snn_res.1
+  cluster_cols = [f"RNA_snn_res.{res:g}"
+    for res in zoom_params[zoom_name]['integration']['int_res_ls']]
+
+  entries = []
+  for labeller, model in keys:
+    matches = [entry for entry in labeller_params
+      if entry['labeller'] == labeller and entry.get('model') == model]
+    if len(matches) != 1:
+      raise ValueError(
+        f"Zoom '{zoom_name}': expected exactly one entry of the project's label_celltypes for "
+        f"{labeller}/{model}, got {len(matches)}")
+
+    # project entry, then the zoom's own settings
+    entry = dict(matches[0])
+    entry.update({key: value for key, value in overrides.get((labeller, model), {}).items()
+      if key in ['hi_res_cl', 'min_cl_prop', 'label_map_f']})
+    if entry['hi_res_cl'] not in cluster_cols:
+      raise ValueError(
+        f"Zoom '{zoom_name}': hi_res_cl {entry['hi_res_cl']} of label_celltypes {labeller}/{model} "
+        f"is not a clustering of the zoom; choose one of {', '.join(cluster_cols)} "
+        "(set by integration.int_res_ls)")
+    entries.append(entry)
+
+  return entries
 
 
-def get_zoom_report_labels_f(zoom_params, zoom_dir, full_tag, date_stamp,
-                             zoom_name):
-  """Return the retained or zoom-aggregated labels used by a zoom report."""
-  source = zoom_params[zoom_name]['zoom']['labels_source']
-  prefix = 'aggregated' if source in ['celltypist', 'scprocess'] else 'filtered'
-  return str(pathlib.Path(zoom_dir) / zoom_name /
-    f'{prefix}_labels_{full_tag}_{zoom_name}_{date_stamp}.csv.gz')
+def get_zoom_label_entry(zoom_params, labeller_params, zoom_name, labeller, model):
+  """Return one of the label_celltypes entries shown in a zoom report, by labeller and model."""
+  for entry in get_zoom_label_entries(zoom_params, labeller_params, zoom_name):
+    if entry['labeller'] == labeller and entry['model'] == model:
+      return entry
+  raise ValueError(f"Zoom '{zoom_name}' does not show the label_celltypes entry {labeller}/{model}")
+
+
+def get_zoom_parent_labels_f(proj_dir, short_tag, full_tag, date_stamp, labeller, model):
+  """Return the project's cell-level predictions file for one label_celltypes entry."""
+  return str(pathlib.Path(proj_dir) / f'output/{short_tag}_label_celltypes' /
+    f'labels_{labeller}_model_{model}_{full_tag}_{date_stamp}.csv.gz')
+
+
+def get_zoom_report_labels_fs(zoom_params, labeller_params, zoom_dir, full_tag, date_stamp,
+                              zoom_name):
+  """Return the zoom-aggregated labels files of a zoom report, one per label_celltypes entry."""
+  return [str(pathlib.Path(zoom_dir) / zoom_name /
+    f"aggregated_labels_{full_tag}_{zoom_name}_{entry['labeller']}_{entry['model']}_{date_stamp}.csv.gz")
+    for entry in get_zoom_label_entries(zoom_params, labeller_params, zoom_name)]
 
 
 def get_train_xgboost_targets(config, scprocess_dir, scdata_dir, zoom_name=None):

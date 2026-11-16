@@ -102,6 +102,22 @@
 
 ### Features
 
+- A zoom config can have a `label_celltypes` list, like the project config, to
+  choose which of the project's `label_celltypes` entries its report shows. A
+  zoom selected by `clusters` or `custom` labels can now show cell-type labels
+  this way; one selected by `celltypist` or `scprocess` labels still shows the
+  entry that defined it, and can add more. Each entry names a `labeller` and
+  `model` of the project and can set `hi_res_cl`, `min_cl_prop` and
+  `label_map` for the zoom only. The predictions are re-aggregated over the
+  zoom's own high-resolution clusters, and no classifier is rerun; `hi_res_cl`
+  must be a clustering of the zoom. The report shows the labels in their own
+  section, `## Cell-type labels`, after the clustering diagnostics, with a tab
+  for each labeller and model when there are several.
+- The aggregated labels file of a zoom is now written for each labeller and
+  model, as `aggregated_labels_FULL_TAG_ZOOM_LABELLER_MODEL_DATE.csv.gz`, and
+  always from the project's predictions for the cells in the zoom. Zooms
+  selected by `celltypist` or `scprocess` labels rerun this step, since the
+  file name changed.
 - Changing a QC threshold (`qc_min_mito`, `qc_max_splice`, ...) now reruns only
   the thresholds file, the per-run filtering and the merge: on 4 tonsil pools
   (about 200,000 cells) 2 minutes and 20-second jobs, instead of the full QC

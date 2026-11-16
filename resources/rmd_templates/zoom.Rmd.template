@@ -50,10 +50,12 @@ metadata_f    = "${metadata_f}"
 gtf_dt_f      = "${gtf_dt_f}"
 qc_f          = "${qc_f}"
 zoom_lbls_f           = "${zoom_lbls_f}"
-zoom_report_lbls_f    = "${zoom_report_lbls_f}"
+zoom_label_files      = "${zoom_label_files}"
+zoom_label_labellers  = "${zoom_label_labellers}"
+zoom_label_models     = "${zoom_label_models}"
+zoom_label_hi_res_cls = "${zoom_label_hi_res_cls}"
 zoom_original_lbls_f  = "${zoom_original_lbls_f}"
 zoom_lbls_col         = "${zoom_lbls_col}"
-zoom_label_hi_res_cl  = "${zoom_label_hi_res_cl}"
 zoom_sel_labels       = "${zoom_sel_labels}"
 zoom_qc_min_counts    = "${zoom_qc_min_counts}"
 zoom_qc_max_counts    = "${zoom_qc_max_counts}"
@@ -151,9 +153,11 @@ pre_cell_ids    = pre_lbls_df[ get(zoom_lbls_col) %chin% sel_labels_vec ]$cell_i
 # load post-filter labels
 post_lbls_df    = fread(zoom_lbls_f)
 post_cell_ids   = post_lbls_df[ get(zoom_lbls_col) %chin% sel_labels_vec ]$cell_id
-report_lbls_df  = fread(zoom_report_lbls_f)
-do_label_celltypes = nzchar(zoom_label_hi_res_cl) &&
-  all(c('predicted_label_naive', 'predicted_label_agg') %in% names(report_lbls_df))
+
+# label_celltypes entries shown in the report: one aggregated labels file per entry (none if the
+# zoom has no label_celltypes entry); the entries are given as space-separated lists, in the same order
+zoom_label_files_ls = str_split(zoom_label_files, " ")[[1]] %>% .[ nzchar(.) ]
+do_label_celltypes  = length(zoom_label_files_ls) > 0
 
 # load qc_all and subset to the zoom cells
 qc_all_dt       = fread(qc_f) %>% .[ keep == TRUE ]
@@ -424,74 +428,6 @@ for (res in res_ls) {
 }
 ```
 
-```{r plot_zoom_labels_vs_clusters, eval = do_label_celltypes, include = do_label_celltypes, fig.height = 12, fig.width = 13, results = 'asis'}
-cat("### Input cell-type labels{.tabset}\n\n")
-cat("These diagnostics reuse the parent `label_celltypes` cell-level predictions for cells retained in the zoom analysis. Predictions are re-aggregated by majority vote using the zoom analysis high-resolution clusters (`", zoom_label_hi_res_cl, "`). No new cell-type prediction is performed.\n\n", sep = "")
-cat("Labels that do not reach 20% in any zoom cluster are combined into `Other`; percentages still use all cells in each zoom cluster as the denominator.\n\n")
-zoom_cluster_col = zoom_label_hi_res_cl
-zoom_cluster_dt = int_dt[, .(
-  cell_id,
-  zoom_cluster = get(zoom_cluster_col) %>% fct_infreq
-)]
-zoom_label_dt = report_lbls_df[cell_id %chin% int_dt$cell_id]
-
-# Labels / Grouped labels tabs, ordered and coloured by the parent model's
-# label specifications when exactly one installed model made the predictions
-zoom_label_models = unique(zoom_label_dt$model)
-zoom_label_style  = if (length(zoom_label_models) == 1) installed_label_style(zoom_label_models) else
-  EMPTY_LABEL_STYLE
-zoom_label_views  = get_label_views(zoom_label_dt, zoom_label_style)
-
-cat_label_views_heading('Zoom clusters versus predicted cell types', zoom_label_views, level = 4)
-for (view_name in names(zoom_label_views)) {
-  cat_label_view_tab(view_name, zoom_label_views, level = 4)
-  prediction_dt = zoom_label_views[[ view_name ]]$labels_dt[, .(cell_id, prediction = predicted_label_naive %>% factor)]
-  confuse_dt = calc_confuse_dt(
-    prediction_dt, zoom_cluster_dt, 'prediction', 'zoom_cluster',
-    min_cl2_p = 0.2, other_cl1_label = 'Other'
-  )
-  draw(plot_cluster_comparison_heatmap(
-    confuse_dt, 'prediction', zoom_cluster_col,
-    plot_var = 'log_p_cl2', do_sort = 'hclust'
-  ), merge_legend = TRUE)
-  cat("\n\n")
-}
-```
-
-```{r plot_zoom_labels_over_umap, eval = do_label_celltypes, include = do_label_celltypes, fig.height = 5, fig.width = 12, results = 'asis'}
-cat_label_views_heading('Predicted cell types over zoom UMAP', zoom_label_views, level = 4)
-
-# zoom clusters are numbered on the left UMAP because their colours can repeat
-g_cluster = plot_umap_labels(
-  int_dt,
-  zoom_cluster_dt[, .(cell_id, cluster = zoom_cluster)],
-  paste0('zoom cluster\n(', zoom_label_hi_res_cl, ')'),
-  label_clusters = TRUE
-)
-for (view_name in names(zoom_label_views)) {
-  cat_label_view_tab(view_name, zoom_label_views, level = 4)
-  view   = zoom_label_views[[ view_name ]]
-  g_pred = plot_umap_labels(int_dt, view$labels_dt[, .(cell_id, cluster = predicted_label_agg)],
-    'prediction\n(aggregated)', label_order = view$order, label_colours = view$colours)
-  print(g_cluster + g_pred)
-  cat("\n\n")
-}
-```
-
-```{r table_zoom_label_totals, eval = do_label_celltypes, include = do_label_celltypes, results = 'asis'}
-cat_label_views_heading('Totals for each predicted cell type', zoom_label_views, level = 4)
-for (view_name in names(zoom_label_views)) {
-  cat_label_view_tab(view_name, zoom_label_views, level = 4)
-  view = zoom_label_views[[ view_name ]]
-  view$labels_dt %>% calc_labels_table(label_order = view$order) %>% kbl('html') %>%
-    row_spec(row = 0, bold = TRUE) %>%
-    kable_styling(bootstrap_options = 'striped', full_width = FALSE,
-      font_size = 12, position = 'center') %>%
-    scroll_box(width = '60%', height = '500px') %>% print
-  cat("\n\n")
-}
-```
-
 ### Evaluating cluster distribution across samples{.tabset}
 
 This plot visualizes the relationship between the entropy of clusters and the maximum proportion of cells from a single sample within each cluster (higher values suggest that a cluster predominantly contains cells from a single sample).
@@ -545,6 +481,109 @@ for (meta_var in metadata_vars) {
   cat('####', meta_var, '\n')
   print(plot_clusters_annotated_by_densities(sel_cl_int_dt, meta_var))
   cat('\n\n')
+}
+```
+
+
+```{r setup_zoom_labels, eval = do_label_celltypes, include = FALSE}
+# one entry per label_celltypes entry of the zoom: the project's cell-level predictions for the
+# cells in this zoom, re-aggregated over the zoom's own high-resolution clusters
+zoom_label_labellers_ls = str_split(zoom_label_labellers, " ")[[1]]
+zoom_label_models_ls    = str_split(zoom_label_models, " ")[[1]]
+zoom_label_hi_res_ls    = str_split(zoom_label_hi_res_cls, " ")[[1]]
+
+zoom_label_entries = lapply(seq_along(zoom_label_files_ls), function(ii) {
+  labels_dt = fread(zoom_label_files_ls[[ii]])[ cell_id %chin% int_dt$cell_id ]
+
+  # Labels / Grouped labels tabs, ordered and coloured by the model's label specifications
+  # when exactly one installed model made the predictions
+  models = unique(labels_dt$model)
+  style  = if (length(models) == 1) installed_label_style(models) else EMPTY_LABEL_STYLE
+
+  list(
+    labeller   = zoom_label_labellers_ls[[ii]],
+    model      = zoom_label_models_ls[[ii]],
+    hi_res_cl  = zoom_label_hi_res_ls[[ii]],
+    cluster_dt = int_dt[, .(cell_id, zoom_cluster = get(zoom_label_hi_res_ls[[ii]]) %>% fct_infreq)],
+    views      = get_label_views(labels_dt, style)
+  )
+})
+
+# with several entries, each diagnostic has one tab per labeller and model
+zoom_label_multi = length(zoom_label_entries) > 1
+zoom_label_title = function(title, entry) {
+  if (zoom_label_multi) {
+    cat_label_views_heading(paste0(entry$labeller, ', ', entry$model), entry$views, level = 4)
+  } else {
+    cat_label_views_heading(title, entry$views, level = 3)
+  }
+}
+zoom_label_tab = function(view_name, entry) {
+  cat_label_view_tab(view_name, entry$views, level = if (zoom_label_multi) 4 else 3)
+}
+```
+
+```{r plot_zoom_labels_vs_clusters, eval = do_label_celltypes, include = do_label_celltypes, fig.height = 12, fig.width = 13, results = 'asis'}
+cat("## Cell-type labels{.tabset}\n\n")
+cat("These diagnostics reuse the project's cell-level `label_celltypes` predictions for cells retained in the zoom analysis. Predictions are re-aggregated by majority vote using a high-resolution clustering of the zoom analysis (", paste0("`", unique(zoom_label_hi_res_ls), "`", collapse = ", "), "). No new cell-type prediction is performed.\n\n", sep = "")
+cat("Labels that do not reach 20% in any zoom cluster are combined into `Other`; percentages still use all cells in each zoom cluster as the denominator.\n\n")
+
+if (zoom_label_multi) cat("### Zoom clusters versus predicted cell types{.tabset}\n\n")
+for (entry in zoom_label_entries) {
+  zoom_label_title('Zoom clusters versus predicted cell types', entry)
+  for (view_name in names(entry$views)) {
+    zoom_label_tab(view_name, entry)
+    prediction_dt = entry$views[[ view_name ]]$labels_dt[, .(cell_id, prediction = predicted_label_naive %>% factor)]
+    confuse_dt = calc_confuse_dt(
+      prediction_dt, entry$cluster_dt, 'prediction', 'zoom_cluster',
+      min_cl2_p = 0.2, other_cl1_label = 'Other'
+    )
+    draw(plot_cluster_comparison_heatmap(
+      confuse_dt, 'prediction', entry$hi_res_cl,
+      plot_var = 'log_p_cl2', do_sort = 'hclust'
+    ), merge_legend = TRUE)
+    cat("\n\n")
+  }
+}
+```
+
+```{r plot_zoom_labels_over_umap, eval = do_label_celltypes, include = do_label_celltypes, fig.height = 5, fig.width = 12, results = 'asis'}
+if (zoom_label_multi) cat("### Predicted cell types over zoom UMAP{.tabset}\n\n")
+for (entry in zoom_label_entries) {
+  zoom_label_title('Predicted cell types over zoom UMAP', entry)
+
+  # zoom clusters are numbered on the left UMAP because their colours can repeat
+  g_cluster = plot_umap_labels(
+    int_dt,
+    entry$cluster_dt[, .(cell_id, cluster = zoom_cluster)],
+    paste0('zoom cluster\n(', entry$hi_res_cl, ')'),
+    label_clusters = TRUE
+  )
+  for (view_name in names(entry$views)) {
+    zoom_label_tab(view_name, entry)
+    view   = entry$views[[ view_name ]]
+    g_pred = plot_umap_labels(int_dt, view$labels_dt[, .(cell_id, cluster = predicted_label_agg)],
+      'prediction\n(aggregated)', label_order = view$order, label_colours = view$colours)
+    print(g_cluster + g_pred)
+    cat("\n\n")
+  }
+}
+```
+
+```{r table_zoom_label_totals, eval = do_label_celltypes, include = do_label_celltypes, results = 'asis'}
+if (zoom_label_multi) cat("### Totals for each predicted cell type{.tabset}\n\n")
+for (entry in zoom_label_entries) {
+  zoom_label_title('Totals for each predicted cell type', entry)
+  for (view_name in names(entry$views)) {
+    zoom_label_tab(view_name, entry)
+    view = entry$views[[ view_name ]]
+    view$labels_dt %>% calc_labels_table(label_order = view$order) %>% kbl('html') %>%
+      row_spec(row = 0, bold = TRUE) %>%
+      kable_styling(bootstrap_options = 'striped', full_width = FALSE,
+        font_size = 12, position = 'center') %>%
+      scroll_box(width = '60%', height = '500px') %>% print
+    cat("\n\n")
+  }
 }
 ```
 

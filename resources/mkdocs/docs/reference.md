@@ -1498,13 +1498,39 @@ these thresholds are removed before HVG detection and integration. All threshold
 The zoom report always shows QC distributions. Without zoom-specific thresholds it contains one
 distributions view; when thresholds are configured it also shows the before/after filtering views.
 
-When a zoom is defined from `celltypist` or `scprocess` labels, the zoom report also reuses the
-retained cells' naive `label_celltypes` predictions. It re-aggregates those predictions by majority
-vote against the zoom analysis high-resolution clusters, using the matching parent `label_celltypes`
-entry's `hi_res_cl` (default `RNA_snn_res.2`) and `min_cl_prop`. The report shows naive predicted
+When a zoom is defined from `celltypist` or `scprocess` labels, or has a `label_celltypes` section,
+the zoom report has a **Cell-type labels** section that reuses the retained cells' naive
+`label_celltypes` predictions. It re-aggregates those predictions by majority vote against a
+high-resolution clustering of the zoom analysis, using the matching project `label_celltypes`
+entry's `hi_res_cl` (default `RNA_snn_res.2`) and `min_cl_prop`. The section shows naive predicted
 labels against those high-resolution zoom clusters, zoom-aggregated labels over the zoom UMAP, and
-naive-versus-aggregated label totals. A **Grouped labels** tab is added beside each **Labels** view
-when the source label output contains coarse predictions. The zoom workflow does not rerun the classifier.
+naive-versus-aggregated label totals, with one tab for each labeller and model when there are
+several. A **Grouped labels** tab is added beside each **Labels** view when the source label output
+contains coarse predictions. The zoom workflow does not rerun the classifier.
+
+The zoom's `label_celltypes` section is a list, as in the project config, and chooses which of the
+project's `label_celltypes` entries the zoom report shows. It is the way to show cell-type labels in
+a zoom selected by `clusters` or `custom` labels. A zoom selected by `celltypist` or `scprocess`
+labels always shows the entry that defined it, first, and can add others. Each entry has:
+
+* `labeller` and `model` (required): must match one entry of the project's `label_celltypes`, and
+  `label_celltypes` must already have run.
+* `hi_res_cl`, `min_cl_prop` and `label_map` (optional): replace the project entry's values for this
+  zoom only; any not given are taken from the project entry. `hi_res_cl` must be a clustering of the
+  zoom, `RNA_snn_res.` followed by one of the zoom's `int_res_ls` resolutions, so a zoom with its own
+  `int_res_ls` may need its own `hi_res_cl`.
+
+```yaml
+zoom:
+  name: neuronal
+  labels_source: clusters
+  labels_col: RNA_snn_res.0.5
+  sel_labels: [cl05, cl06, cl07]
+label_celltypes:
+  - labeller: celltypist
+    model: Mouse_Whole_Brain
+    min_cl_prop: 0.3
+```
 
 * `qc_min_counts`: minimum UMI counts per cell. Only effective if stricter than the main pipeline
   threshold. Default: not set.

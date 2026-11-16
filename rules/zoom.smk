@@ -43,6 +43,10 @@ LABELLER_PARAMS     = get_labeller_parameters(config, proj_schema_f, scdata_dir)
 ZOOM_PARAMS         = get_zoom_parameters(config, zoom_schema_f, scdata_dir)
 ZOOMS               = get_zooms_to_run(ZOOM_PARAMS, ZOOM_NAME)
 
+# check the label_celltypes entries of every zoom now, rather than when its report is built
+for _zoom_name in ZOOM_PARAMS:
+  get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, _zoom_name)
+
 # Keep report and training file patterns distinct, e.g. so that
 # X_fulldata_predictions.csv.gz cannot match {ref_tag}_predictions.csv.gz and
 # zoom_neurons_train_xgboost_x.html cannot match zoom_{zoom_name}_{mkr_sel_res}.html.
@@ -264,19 +268,23 @@ rule zoom_filter_cells_qc:
 
 
 rule zoom_aggregate_labels:
-  """Re-aggregate retained naive predictions using the zoom's high-resolution clusters."""
+  """Re-aggregate the project's predictions for one label_celltypes entry using the zoom's high-resolution clusters."""
   input:
-    labels_f      = f'{zoom_dir}/{{zoom_name}}/filtered_labels_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    # all cells of the project; joining to the zoom integration keeps just the cells in the zoom
+    labels_f      = lambda wildcards: get_zoom_parent_labels_f(
+      PROJ_DIR, SHORT_TAG, FULL_TAG, DATE_STAMP, wildcards.labeller, wildcards.model),
     integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
   output:
-    labels_f      = f'{zoom_dir}/{{zoom_name}}/aggregated_labels_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
+    labels_f      = f'{zoom_dir}/{{zoom_name}}/aggregated_labels_{FULL_TAG}_{{zoom_name}}_{{labeller}}_{{model}}_{DATE_STAMP}.csv.gz'
+  wildcard_constraints:
+    labeller      = 'celltypist|scprocess'
   params:
-    hi_res_cl     = lambda wildcards: get_zoom_labeller_entry(
-      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)['hi_res_cl'],
-    min_cl_prop   = lambda wildcards: get_zoom_labeller_entry(
-      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)['min_cl_prop'],
-    label_map_f   = lambda wildcards: get_zoom_labeller_entry(
-      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name).get('label_map_f', ''),
+    hi_res_cl     = lambda wildcards: get_zoom_label_entry(
+      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name, wildcards.labeller, wildcards.model)['hi_res_cl'],
+    min_cl_prop   = lambda wildcards: get_zoom_label_entry(
+      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name, wildcards.labeller, wildcards.model)['min_cl_prop'],
+    label_map_f   = lambda wildcards: get_zoom_label_entry(
+      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name, wildcards.labeller, wildcards.model).get('label_map_f', ''),
     batch_var     = BATCH_VAR
   threads: 4
   retries: config['resources']['retries']
@@ -286,9 +294,9 @@ rule zoom_aggregate_labels:
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
       'zoom_aggregate_labels', 'time', attempt)
   log:
-    f'{logs_dir}/zoom/zoom_aggregate_labels_{{zoom_name}}_{DATE_STAMP}.log'
+    f'{logs_dir}/zoom/zoom_aggregate_labels_{{zoom_name}}_{{labeller}}_{{model}}_{DATE_STAMP}.log'
   benchmark:
-    f'{benchmark_dir}/zoom/zoom_aggregate_labels_{{zoom_name}}_{DATE_STAMP}.benchmark.txt'
+    f'{benchmark_dir}/zoom/zoom_aggregate_labels_{{zoom_name}}_{{labeller}}_{{model}}_{DATE_STAMP}.benchmark.txt'
   conda:
     '../envs/label_celltypes.yaml'
   shell: """
@@ -1680,8 +1688,8 @@ rule render_html_zoom:
     metadata_f            = config['project']['sample_metadata'],
     qc_f                  = f'{qc_dir}/qc_all_samples_{FULL_TAG}_{DATE_STAMP}.csv.gz',
     zoom_lbls_f           = f'{zoom_dir}/{{zoom_name}}/filtered_labels_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
-    zoom_report_lbls_f    = lambda wildcards: get_zoom_report_labels_f(
-      ZOOM_PARAMS, zoom_dir, FULL_TAG, DATE_STAMP, wildcards.zoom_name),
+    zoom_report_lbls_fs   = lambda wildcards: get_zoom_report_labels_fs(
+      ZOOM_PARAMS, LABELLER_PARAMS, zoom_dir, FULL_TAG, DATE_STAMP, wildcards.zoom_name),
     pb_empty_f            = f'{pb_dir}/pb_empties_{FULL_TAG}_{DATE_STAMP}.rds',
     zoom_cell_hvgs_f      = f'{zoom_dir}/{{zoom_name}}/hvg_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
     zoom_int_f            = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
@@ -1703,11 +1711,13 @@ rule render_html_zoom:
     batch_var             = BATCH_VAR,
     zoom_original_lbls_f  = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['zoom']['_original_labels_f'],
     zoom_lbls_col         = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['zoom']['labels_col'],
-    zoom_label_hi_res_cl  = lambda wildcards: (
-      get_zoom_labeller_entry(
-        ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)['hi_res_cl']
-      if ZOOM_PARAMS[wildcards.zoom_name]['zoom']['labels_source'] in ['celltypist', 'scprocess']
-      else ''),
+    # one value per label_celltypes entry of the zoom, in the order of the aggregated labels files
+    zoom_label_labellers  = lambda wildcards: ' '.join(entry['labeller']
+      for entry in get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)),
+    zoom_label_models     = lambda wildcards: ' '.join(entry['model']
+      for entry in get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)),
+    zoom_label_hi_res_cls = lambda wildcards: ' '.join(entry['hi_res_cl']
+      for entry in get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)),
     zoom_sel_labels        = lambda wildcards: ','.join(ZOOM_PARAMS[wildcards.zoom_name]['zoom']['sel_labels']),
     zoom_qc_min_counts    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['qc'].get('qc_min_counts', ''),
     zoom_qc_max_counts    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['qc'].get('qc_max_counts', ''),
@@ -1775,10 +1785,12 @@ rule render_html_zoom:
       qc_f              = '{input.qc_f}',
       r_label_celltypes_f = '{input.r_label_celltypes_f}',
       zoom_lbls_f       = '{input.zoom_lbls_f}',
-      zoom_report_lbls_f = '{input.zoom_report_lbls_f}',
+      zoom_label_files  = '{input.zoom_report_lbls_fs}',
+      zoom_label_labellers = '{params.zoom_label_labellers}',
+      zoom_label_models = '{params.zoom_label_models}',
+      zoom_label_hi_res_cls = '{params.zoom_label_hi_res_cls}',
       zoom_original_lbls_f = '{params.zoom_original_lbls_f}',
       zoom_lbls_col     = '{params.zoom_lbls_col}',
-      zoom_label_hi_res_cl = '{params.zoom_label_hi_res_cl}',
       zoom_sel_labels   = '{params.zoom_sel_labels}',
       zoom_qc_min_counts = '{params.zoom_qc_min_counts}',
       zoom_qc_max_counts = '{params.zoom_qc_max_counts}',
