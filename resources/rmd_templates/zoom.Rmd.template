@@ -551,13 +551,16 @@ for (entry in zoom_label_entries) {
 if (zoom_label_multi) cat("### Predicted cell types over zoom UMAP{.tabset}\n\n")
 for (entry in zoom_label_entries) {
   zoom_label_title('Predicted cell types over zoom UMAP', entry)
+  cat("The left UMAP shows the high-resolution clusters of the zoom (`", entry$hi_res_cl, "`), numbered at their centres; the right shows the labels assigned to them by cluster voting.\n\n", sep = "")
 
-  # zoom clusters are numbered on the left UMAP because their colours can repeat
+  # high-resolution clusters on the left, without a legend: their numbers are printed on the
+  # plot because cluster colours repeat once the palette runs out
   g_cluster = plot_umap_labels(
     int_dt,
     entry$cluster_dt[, .(cell_id, cluster = zoom_cluster)],
     paste0('zoom cluster\n(', entry$hi_res_cl, ')'),
-    label_clusters = TRUE
+    label_clusters = TRUE,
+    show_legend = FALSE
   )
   for (view_name in names(entry$views)) {
     zoom_label_tab(view_name, entry)
