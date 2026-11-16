@@ -10,7 +10,7 @@ suppressPackageStartupMessages({
 
 
 plot_umap_labels <- function(umap_dt, clust_dt, name, label_order = NULL, label_colours = NULL,
-  label_clusters = FALSE) {
+  label_clusters = FALSE, show_legend = TRUE) {
   # join umap and clusters
   assert_that(
     all(c('UMAP1', 'UMAP2') %in% names(umap_dt)),
@@ -59,6 +59,11 @@ plot_umap_labels <- function(umap_dt, clust_dt, name, label_order = NULL, label_
     centres_dt = plot_dt[, .(UMAP1 = median(UMAP1), UMAP2 = median(UMAP2)), by = cluster]
     g = g + geom_text(data = centres_dt, aes(label = cluster), colour = 'black', size = 2.5)
   }
+
+  # No legend when the groups are named on the plot itself (cluster numbers): a legend
+  # with dozens of entries squeezes the UMAP
+  if (!show_legend)
+    g = g + theme(legend.position = 'none')
 
   return(g)
 }

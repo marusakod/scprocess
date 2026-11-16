@@ -101,11 +101,11 @@ The left UMAP shows the high-resolution clusters, numbered at their centres; the
 
 ```{r plot_preds_over_umap, fig.height = 5, fig.width = 12, results = 'asis'}
 for (ii in seq_along(guess_f_ls)) {
-  # high-resolution clusters on the left; their numbers are printed because
-  # cluster colours repeat once the palette runs out
+  # high-resolution clusters on the left, without a legend: their numbers are printed on the
+  # plot because cluster colours repeat once the palette runs out
   views    = get_label_views(guesses_ls[[ ii ]], styles_ls[[ ii ]])
   int_tmp  = int_dt[, .(cell_id, cluster = get(hi_res_cl_ls[[ ii ]]) %>% fct_infreq)]
-  g_cl     = plot_umap_labels(int_dt, int_tmp, "high resolution\nharmony\ncluster", label_clusters = TRUE)
+  g_cl     = plot_umap_labels(int_dt, int_tmp, "high resolution\nharmony\ncluster", label_clusters = TRUE, show_legend = FALSE)
   cat_label_views_heading(paste0(labeller_ls[[ ii ]], ', ', model_ls[[ ii ]]), views, level = 3)
 
   for (view_name in names(views)) {

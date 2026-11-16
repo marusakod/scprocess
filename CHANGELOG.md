@@ -157,6 +157,8 @@
 
 ### Fixes
 
+- The cluster UMAP in the label_celltypes report no longer has a legend: its clusters are numbered on the plot, and a legend of dozens of entries
+  squeezed the UMAP. The label UMAP keeps its legend. `plot_umap_labels()` takes a new `show_legend` argument (default `TRUE`).
 - The doublet environment installs scDblFinder 1.27.13 (upstream commit
   `56a93ff`) in place of 1.27.12. It removes a slowdown from scrapper's delayed
   matrix output in log normalisation; doublet scores are not expected to change.
