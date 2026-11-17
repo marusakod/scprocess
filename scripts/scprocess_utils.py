@@ -928,6 +928,17 @@ def _load_sample_metadata(config):
   return None
 
 
+def _metadata_level_as_text(value):
+  """Return a metadata value as the app shows it, e.g. 8.0 -> '8', 10.5 -> '10.5', 3000431 -> '3000431'.
+
+  The app reads metadata levels as text, so palette values are strings, while a numeric column
+  such as a week count or a plate number is loaded here as numbers.
+  """
+  if isinstance(value, float) and value.is_integer():
+    return str(int(value))
+  return str(value)
+
+
 def _check_metadata_palette_values(shiny_cfg, config, metadata_vars, valid_palette_names):
   meta_df = _load_sample_metadata(config)
 
@@ -941,8 +952,9 @@ def _check_metadata_palette_values(shiny_cfg, config, metadata_vars, valid_palet
       if spec.get('palette'):
         _check_palette_name(spec['palette'], f'shiny.metadata_palettes.{var}.palette', valid_palette_names)
       if spec.get('values') and meta_df is not None and var in meta_df.columns:
-        actual_values = set(meta_df[var].drop_nulls().unique().to_list())
-        specified_values = set(spec['values'])
+        actual_values = {_metadata_level_as_text(value)
+          for value in meta_df[var].drop_nulls().unique().to_list()}
+        specified_values = {str(value) for value in spec['values']}
         missing = actual_values - specified_values
         if missing:
           raise ValueError(

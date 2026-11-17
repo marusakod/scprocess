@@ -173,6 +173,12 @@
 
 ### Fixes
 
+- `shiny.metadata_palettes.VARIABLE.values` is now accepted for numeric metadata
+  columns, such as a week count or a plate number. The configuration check
+  compared the values, which are text, with the numbers in the sample metadata
+  (8.0, 3000431), so any `values` list for such a column was rejected as
+  missing levels. Numeric levels are now compared as the app shows them (8.0 is
+  `8`, 10.5 is `10.5`), which also gives colours in the intended order.
 - The cluster UMAP in the label_celltypes report no longer has a legend: its clusters are numbered on the plot, and a legend of dozens of entries
   squeezed the UMAP. The label UMAP keeps its legend. `plot_umap_labels()` takes a new `show_legend` argument (default `TRUE`).
 - The doublet environment installs scDblFinder 1.27.13 (upstream commit
