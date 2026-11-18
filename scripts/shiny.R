@@ -306,22 +306,30 @@ make_shiny_app_scprocess <- function(
   rm(keep_mat, norm_counts)
   gc(full = TRUE)
 
-  # Sample pseudobulks
+  # Cluster pseudobulks: the only pass over the stored counts
+  message("Creating cluster pseudobulks")
+  pb_group          <- paste0(all_meta$sample_id, ".", all_meta$cluster)
+  cluster_pb_sum    <- BPCells::pseudobulk_matrix(counts_mat, pb_group, method = "sum")
+
+  # Sample pseudobulks: sum each sample's cluster pseudobulks rather than
+  # reading every count a second time
   message("Creating sample pseudobulks")
-  sample_pb_sum    <- BPCells::pseudobulk_matrix(counts_mat, all_meta$sample_id, method = "sum")
-  sample_pb_counts <- as(sample_pb_sum, "IterableMatrix") %>%
+  group_sample_dt   <- unique(data.table(pb_group = pb_group, sample_id = all_meta$sample_id))
+  assert_that(!anyDuplicated(group_sample_dt$pb_group),
+    msg = "A sample x cluster pseudobulk group maps to more than one sample")
+  sample_pb_sum     <- .sum_pseudobulks_by_sample(
+    cluster_pb_sum,
+    group_sample_dt$sample_id[match(colnames(cluster_pb_sum), group_sample_dt$pb_group)]
+  )
+  sample_pb_counts  <- as(sample_pb_sum, "IterableMatrix") %>%
     BPCells::multiply_cols(1e6 / colSums(sample_pb_sum))
-  sample_pb_meta   <- unique(all_meta[, keep_meta_cols, with = FALSE], by = "sample_id")
+  sample_pb_meta    <- unique(all_meta[, keep_meta_cols, with = FALSE], by = "sample_id")
   sample_pb_meta[, pb_sample_id := sample_id]
   sample_pb_meta[, n_cells := all_meta[, .N, by = sample_id][match(sample_pb_meta$sample_id, sample_id), N]]
 
   .write_bpcells(sample_pb_counts, out_fs["out_sample_pb_h5_f"])
   fwrite(sample_pb_meta, out_fs["out_sample_meta_f"])
 
-  # Cluster pseudobulks
-  message("Creating cluster pseudobulks")
-  pb_group          <- paste0(all_meta$sample_id, ".", all_meta$cluster)
-  cluster_pb_sum    <- BPCells::pseudobulk_matrix(counts_mat, pb_group, method = "sum")
   cluster_pb_counts <- as(cluster_pb_sum, "IterableMatrix") %>%
     BPCells::multiply_cols(1e6 / colSums(cluster_pb_sum))
 
@@ -698,6 +706,35 @@ configure_shiny_app_scprocess <- function(
   annot
 }
 
+
+# Sum cluster-level pseudobulk counts into sample-level pseudobulk counts.
+#
+# group_sum:        genes x groups matrix of summed counts, from
+#                   BPCells::pseudobulk_matrix() over sample x cluster groups
+# group_sample_ids: the sample each group (column of group_sum) belongs to
+#
+# Counts are sums, so adding a sample's cluster pseudobulks gives exactly the
+# pseudobulk BPCells would compute for that sample, without a second pass over
+# the stored counts. Columns are named and ordered as
+# BPCells::pseudobulk_matrix() orders them: sort(unique(sample ids)).
+# Example: groups s1.cl1, s1.cl2, s2.cl1 with samples s1, s1, s2 give two
+# columns, s1 (= s1.cl1 + s1.cl2) and s2 (= s2.cl1).
+.sum_pseudobulks_by_sample <- function(group_sum, group_sample_ids) {
+  assertthat::assert_that(
+    length(group_sample_ids) == ncol(group_sum),
+    !anyNA(group_sample_ids),
+    msg = "Each pseudobulk group needs exactly one non-missing sample ID"
+  )
+  sample_ids  <- sort(unique(group_sample_ids))
+  group_cols  <- split(seq_along(group_sample_ids), factor(group_sample_ids, levels = sample_ids))
+
+  # One sample at a time, so the large genes x groups matrix is never copied
+  sample_sum  <- matrix(0, nrow(group_sum), length(sample_ids),
+                        dimnames = list(rownames(group_sum), sample_ids))
+  for (j in seq_along(sample_ids))
+    sample_sum[, j] <- rowSums(group_sum[, group_cols[[j]], drop = FALSE])
+  sample_sum
+}
 
 .align_shiny_gene_rows <- function(matrices, labels = names(matrices)) {
   if (!length(matrices)) stop("No nonempty H5AD matrices for Shiny", call. = FALSE)

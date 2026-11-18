@@ -211,6 +211,11 @@
   `slurm_default` covered only some rules.
 - Categorical report colours repeat `nice_cols` instead of switching to a
   default hue palette.
+- The Shiny data build makes sample pseudobulks by adding each sample's
+  sample-by-cluster pseudobulks, instead of reading every count a second time.
+  The saved sample pseudobulks are unchanged (same values, column names and order).
+  The saving is the second pass over the H5AD files, which was about a third of
+  the build time for a 3.3-million-cell atlas.
 
 ## 0.6.0 — Unreleased development candidate
 
