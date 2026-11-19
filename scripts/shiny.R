@@ -326,6 +326,7 @@ make_shiny_app_scprocess <- function(
   sample_pb_meta    <- unique(all_meta[, keep_meta_cols, with = FALSE], by = "sample_id")
   sample_pb_meta[, pb_sample_id := sample_id]
   sample_pb_meta[, n_cells := all_meta[, .N, by = sample_id][match(sample_pb_meta$sample_id, sample_id), N]]
+  sample_pb_meta    <- .order_meta_like_matrix(sample_pb_meta, colnames(sample_pb_counts))
 
   .write_bpcells(sample_pb_counts, out_fs["out_sample_pb_h5_f"])
   fwrite(sample_pb_meta, out_fs["out_sample_meta_f"])
@@ -349,6 +350,7 @@ make_shiny_app_scprocess <- function(
   cluster_pb_meta <- merge(cluster_pb_meta, pb_cell_counts, by = "pb_sample_id", all.x = TRUE)
   setnames(cluster_pb_meta, "N", "n_cells")
   colnames(cluster_pb_counts) <- gsub("\\.", "_", colnames(cluster_pb_counts))
+  cluster_pb_meta <- .order_meta_like_matrix(cluster_pb_meta, colnames(cluster_pb_counts))
 
   .write_bpcells(cluster_pb_counts, out_fs["out_cluster_pb_h5_f"])
   fwrite(cluster_pb_meta, out_fs["out_cluster_meta_f"])
@@ -734,6 +736,22 @@ configure_shiny_app_scprocess <- function(
   for (j in seq_along(sample_ids))
     sample_sum[, j] <- rowSums(group_sum[, group_cols[[j]], drop = FALSE])
   sample_sum
+}
+
+# Put pseudobulk metadata rows in the same order as the pseudobulk matrix columns.
+#
+# The Shiny app attaches matrix values to metadata rows by position, so the two
+# must agree. BPCells orders pseudobulk columns by sorted ID, which is not the
+# order metadata is built in.
+# Example: matrix columns c("s1", "s10", "s2") and metadata rows s2, s1, s10 give
+# metadata rows s1, s10, s2.
+.order_meta_like_matrix <- function(meta, matrix_ids, id_col = "pb_sample_id") {
+  assertthat::assert_that(
+    !anyDuplicated(matrix_ids), !anyDuplicated(meta[[id_col]]),
+    setequal(matrix_ids, meta[[id_col]]),
+    msg = "Pseudobulk metadata and matrix columns need the same, unique IDs"
+  )
+  meta[match(matrix_ids, meta[[id_col]])]
 }
 
 .align_shiny_gene_rows <- function(matrices, labels = names(matrices)) {

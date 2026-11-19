@@ -99,6 +99,14 @@
 - Report only: labelling reports use the model's label order and colours,
   which were ignored whenever more than one classifier was installed (see
   Fixes).
+- Shiny data builds write the sample pseudobulk metadata in the same order as
+  the pseudobulk matrix columns. Earlier builds wrote the matrix columns in
+  sorted ID order but the metadata in cell order, and the app attaches values to
+  metadata by position, so the sample-level dots of **Explore genes** showed each
+  sample's expression under another sample. Cluster-level dots were unaffected.
+  Rebuild the app data, or reorder the `shiny_sample_meta` file by the column
+  order of `shiny_sample_pb_count`, to correct existing apps. Counts and
+  pseudobulk values are unchanged.
 
 ### Features
 
