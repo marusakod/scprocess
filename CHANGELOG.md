@@ -2,6 +2,12 @@
 
 ## Unreleased — planned 0.7.0
 
+### Fixes
+
+- Join label aggregation accepts an absent optional label map. Previously the
+  generated command passed a bare `--label_map_f` flag and failed before
+  aggregation for classifiers without a mapping file.
+
 ### Breaking changes and migration
 
 - `--create-envs` moves from `scprocess run` to `scprocess setup --create-envs`.

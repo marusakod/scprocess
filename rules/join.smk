@@ -923,7 +923,7 @@ rule join_merge_labels:
       --hi_res_cl       {params.hi_res_cl} \
       --min_cl_prop     {params.min_cl_prop} \
       --batch_var       sample_id \
-      --label_map_f     {params.label_map_f:q} \
+      --label_map_f={params.label_map_f:q} \
       --agg_f           {output.pred_out_f}
     """
 
