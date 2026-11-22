@@ -1743,6 +1743,26 @@ parent join unless overridden. Every selected cell must have a finite
 projects before correction. The subset fits its own correction model; marker
 counts remain unchanged.
 
+To show cell-type labels in a joined zoom report, add `label_celltypes` entries
+to its YAML, as for a project zoom. Each entry must match a labeller and model
+configured in the parent join. Run `scprocess join JOIN_CONFIG -r label_celltypes`
+first: the zoom reuses these cell-level predictions and aggregates them over
+its own clusters; it does not rerun the classifiers.
+
+```yaml
+label_celltypes:
+  - labeller: celltypist
+    model: Immune_All_Low
+    hi_res_cl: RNA_snn_res.2
+    min_cl_prop: 0.2
+```
+
+The zoom can override `hi_res_cl`, `min_cl_prop` and `label_map` for each entry.
+Its `hi_res_cl` must occur in the zoom's `integration.int_res_ls`. A zoom selected
+by CellTypist or scprocess labels automatically includes the model used to
+select it, followed by any additional configured entries. Changing label settings
+reruns aggregation and the report, without recomputing the zoom's integration.
+
 Joined zooms currently do not support recursive zooms, pool exclusions,
 XGBoost training, fresh cell-type labelling or per-batch
 subset H5AD/SCE exports.

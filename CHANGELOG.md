@@ -2,6 +2,13 @@
 
 ## Unreleased — planned 0.7.0
 
+### Features
+
+- Joined zooms accept `label_celltypes` entries matching the parent join's
+  models, reusing its cell-level predictions with zoom-specific aggregation
+  and report tabs. Model selection and per-zoom overrides follow project zooms;
+  no fresh classifier inference is performed.
+
 ### Fixes
 
 - Join label aggregation accepts an absent optional label map. Previously the

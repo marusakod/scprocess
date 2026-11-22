@@ -2417,6 +2417,24 @@ def check_join_zoom_config(parent, spec, scprocess_dir, scdata_dir):
     raise ValueError('Joined zoom shiny.app_tag must differ from the parent app tag')
   schema_f = pathlib.Path(scprocess_dir) / 'resources/schemas/join.schema.json'
   cfg = check_join_config(cfg, schema_f, scdata_dir)
+  # Reuse project-zoom selection and override checks for the parent join's models.
+  overrides = spec.get('label_celltypes', [])
+  label_keys = [(entry['labeller'], entry['model']) for entry in overrides]
+  if len(label_keys) != len(set(label_keys)):
+    raise ValueError(f"Joined zoom '{name}': duplicate label_celltypes entry")
+  for entry in overrides:
+    if 'label_map' in entry:
+      path = pathlib.Path(entry['label_map'])
+      path = path if path.is_absolute() else pathlib.Path(parent['join']['proj_dir']) / path
+      if not path.is_file():
+        raise FileNotFoundError(path)
+      entry['label_map_f'] = str(path)
+  label_selection = {name: {
+    'zoom': {**spec['zoom'], '_label_overrides': overrides},
+    'integration': cfg['integration'],
+  }}
+  parent_entries = get_join_labeller_parameters(copy.deepcopy(parent), schema_f, scdata_dir)
+  cfg['label_celltypes'] = get_zoom_label_entries(label_selection, parent_entries, name)
   if cfg['integration']['int_n_dims'] < 1:
     raise ValueError('integration.int_n_dims must be positive')
   if (cfg['integration']['int_use_paga']
@@ -2503,6 +2521,11 @@ def get_join_zoom_parameters(parent, config, spec):
     'selection': selection, 'qc': qc, 'hvg': hvg, 'batches': batches, 'project': proj,
     'selected_f': str(out_dir / 'selected_cells.csv.gz'),
     'summary_f': str(out_dir / 'selection_summary.csv'),
+    'label_sources': {
+      (entry['labeller'], entry['model']): str(parent_dir /
+        f"labels_{entry['labeller']}_model_{entry['model']}_{parent_tag}_{date}.csv.gz")
+      for entry in config.get('label_celltypes', [])
+    },
   }
   return parameters
 

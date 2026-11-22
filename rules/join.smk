@@ -103,7 +103,8 @@ GSEA_REFS   = ['human_2024', 'human_2020', 'mouse_2024', 'mouse_2020',
 DO_GSEA     = _mkr_cfg['mkr_do_gsea'] and (GENOME_REF in GSEA_REFS)
 
 # Load optional annotation settings and validate installed model metadata.
-LABELLER_PARAMS = get_join_labeller_parameters(config, join_schema_f, scdata_dir)
+LABELLER_PARAMS = (config['label_celltypes'] if JOIN_ZOOM_PARAMS else
+  get_join_labeller_parameters(config, join_schema_f, scdata_dir))
 DO_LABEL        = bool(LABELLER_PARAMS)
 
 # output paths
@@ -741,6 +742,9 @@ def _get_labeller_entry(labeller, model):
   return matches[0]
 
 def _join_merge_labels_inputs(wildcards):
+  # Joined zooms reuse parent cell-level calls and vote over their own clusters.
+  if JOIN_ZOOM_PARAMS:
+    return [JOIN_ZOOM_PARAMS['label_sources'][(wildcards.labeller, wildcards.model)]]
   fresh_batches, reuse_label_fs = get_join_batch_sources(
     PROJECT_CFGS, JOIN_PROJECT_IDS, JOIN_BATCH_KEYS, wildcards.labeller, wildcards.model,
     model_sha256 = _get_labeller_entry(wildcards.labeller, wildcards.model).get('model_sha256'))

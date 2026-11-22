@@ -481,3 +481,93 @@ def test_joined_zoom_rejects_cycle_correction_with_scanpy(parent_fixture):
     config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
     with pytest.raises(ValueError, match='requires int_pca_method: bpcells'):
         resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+
+
+@pytest.fixture
+def labelled_parent(parent_fixture):
+    parent, spec, scdata, config_f, cells, *_ = parent_fixture
+    registry = scdata / 'celltypist'
+    registry.mkdir()
+    pl.DataFrame({'model': ['test_model', 'other_model']}).write_csv(registry / 'celltypist_models.csv')
+    parent['label_celltypes'] = [
+        {'labeller': 'celltypist', 'model': model, 'min_cl_prop': 0.7}
+        for model in ['test_model', 'other_model']]
+    spec['label_celltypes'] = [
+        {'labeller': 'celltypist', 'model': 'test_model',
+         'hi_res_cl': 'RNA_snn_res.0.5', 'min_cl_prop': 0.2}]
+    config_f.write_text(yaml.safe_dump(parent))
+    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+    return parent_fixture
+
+
+def test_join_zoom_reuses_model_selection_and_overrides(labelled_parent):
+    parent, spec, scdata, config_f, *_ = labelled_parent
+    original = copy.deepcopy(parent)
+    cfg, ctx = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+    assert parent == original
+    assert len(cfg['label_celltypes']) == 1
+    entry = cfg['label_celltypes'][0]
+    assert entry['model'] == 'test_model'
+    assert entry['hi_res_cl'] == 'RNA_snn_res.0.5'
+    assert entry['min_cl_prop'] == 0.2
+    source = ctx['label_sources'][('celltypist', 'test_model')]
+    assert source.endswith('/output/atlas_join/labels_celltypist_model_test_model_atlas_join_2026-09-15.csv.gz')
+    # Changing only label settings must not invalidate selected source cells.
+    before = get_join_zoom_source_selection_parameters(cfg, ctx)
+    spec['label_celltypes'][0]['min_cl_prop'] = 0.8
+    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+    cfg, ctx = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+    assert get_join_zoom_source_selection_parameters(cfg, ctx) == before
+
+
+@pytest.mark.parametrize('change,match', [
+    ({'model': 'missing'}, 'expected exactly one entry'),
+    ({'hi_res_cl': 'RNA_snn_res.99'}, 'is not a clustering'),
+])
+def test_join_zoom_rejects_invalid_label_entry(labelled_parent, change, match):
+    parent, spec, scdata, config_f, *_ = labelled_parent
+    spec['label_celltypes'][0].update(change)
+    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+    with pytest.raises(ValueError, match=match):
+        resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+
+
+def test_join_zoom_rejects_duplicate_label_entries(labelled_parent):
+    parent, spec, scdata, config_f, *_ = labelled_parent
+    spec['label_celltypes'].append({**spec['label_celltypes'][0], 'min_cl_prop': 0.8})
+    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+    with pytest.raises(ValueError, match='duplicate label_celltypes'):
+        resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+
+
+def test_join_zoom_relative_label_map(labelled_parent):
+    parent, spec, scdata, config_f, *_ = labelled_parent
+    mapping_f = config_f.parent / 'label map.csv'
+    mapping_f.write_text('label,coarse_label\nA,B\n')
+    spec['label_celltypes'][0]['label_map'] = mapping_f.name
+    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+    cfg, _ = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+    assert cfg['label_celltypes'][0]['label_map_f'] == str(mapping_f)
+
+
+def test_join_zoom_label_dag_uses_parent_predictions(labelled_parent, tmp_path):
+    parent, _, scdata, config_f, cells, *_ = labelled_parent
+    source_f = config_f.parent / 'output/atlas_join/labels_celltypist_model_test_model_atlas_join_2026-09-15.csv.gz'
+    write_csv(cells.select('cell_id'), source_f)
+    env = {k: v for k, v in os.environ.items() if not k.startswith('SNAKEMAKE_')}
+    env.update(SCPROCESS_DATA_DIR=str(scdata), XDG_CACHE_HOME=str(tmp_path / 'cache'))
+    proc = subprocess.run([
+        sys.executable, '-m', 'snakemake', '--snakefile', str(ROOT / 'rules/join_zoom.smk'),
+        '--configfile', str(config_f), '--config', f'scprocess_dir={ROOT}', 'join_zoom_name=neurons',
+        '--directory', str(config_f.parent), '--dry-run', '--printshellcmds', '--cores', '2',
+        '--executor', 'local', '--profile', 'none', '--workflow-profile', 'none', '--nolock', 'all',
+    ], capture_output=True, text=True, timeout=45, env=env)
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert 'rule join_merge_labels:' in output
+    assert str(source_f) in output
+    assert 'rule join_render_html:' in output
+    for rule in ['join_assign_prediction_chunks', 'join_extract_labels', 'join_run_celltypist']:
+        assert f'{rule}:' not in output
+    assert '--hi_res_cl       RNA_snn_res.0.5' in output
+    assert '--min_cl_prop     0.2' in output
