@@ -86,7 +86,8 @@ for (width in c(700, 1600)) {
   pair = plot_gene_cluster_umaps(cells, 'Test gene', 'viridis', cells,
     colours, centroids, repel_pos)
   gt = patchwork::patchworkGrob(pair)
-  panels = gt$layout[gt$layout$name %in% c('panel-1', 'panel-2'), ]
+  # Fixed-aspect plots combine the panel and its inside-guide/axis cells.
+  panels = gt$layout[grepl('^panel.*-[12]$', gt$layout$name), ]
   stopifnot(nrow(panels) == 2,
     identical(as.character(gt$widths[panels$l[1]]), as.character(gt$widths[panels$l[2]])))
   if (width == 1600) stopifnot(panels$t[1] == panels$t[2])
