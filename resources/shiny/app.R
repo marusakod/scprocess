@@ -196,9 +196,14 @@ header <- dashboardHeader(
 header_nav = which(vapply(header$children, function(tag)
   inherits(tag, 'shiny.tag') && identical(tag$name, 'nav'), logical(1)))
 stopifnot(length(header_nav) == 1L)
+navbar_children = header$children[[header_nav]]$children
+toggle_position = which(vapply(navbar_children, function(tag)
+  inherits(tag, 'shiny.tag') && !is.null(tag$attribs$class) &&
+    'sidebar-toggle' %in% strsplit(tag$attribs$class, ' ', fixed = TRUE)[[1]], logical(1)))
+stopifnot(length(toggle_position) == 1L)
 header$children[[header_nav]]$children = append(
-  header$children[[header_nav]]$children,
-  list(tags$span(class = 'app-header-title', app_title)), after = 1L)
+  navbar_children, list(tags$span(class = 'app-header-title', app_title)),
+  after = toggle_position)
 
 sidebar <- dashboardSidebar(
   collapsed = TRUE,
