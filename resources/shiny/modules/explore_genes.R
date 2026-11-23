@@ -218,10 +218,12 @@ genesServer <- function(id, shared) {
       make_subset_picker_ui("pb_subset_", shared$subset_vars, shared$cluster_meta, ns)
     })
 
-    # UMAP box (only shown when a gene is selected)
+    # Let the plot height follow its width instead of reserving a fixed tall box.
     output$get_gene_umap_box <- renderUI({
-      box(width = 0, title = NULL, height = "692px", headerBorder = FALSE,
-          plotOutput(ns("gene_umap"), height = "680px"))
+      plot_width = session$clientData[[paste0('output_', ns('gene_umap'), '_width')]]
+      plot_height = gene_cluster_umap_height(plot_width)
+      box(width = 0, title = NULL, headerBorder = FALSE,
+          plotOutput(ns("gene_umap"), height = paste0(plot_height, 'px')))
     })
 
     output$gene_umap <- renderPlot({

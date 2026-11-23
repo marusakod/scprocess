@@ -1423,6 +1423,7 @@ Shiny data. Check the dry run before rebuilding a large app.
 
 Gene and cluster UMAP panels are square. Explore genes uses a shared canvas with
 equal panel widths and separate legend space; narrow views stack the two maps.
+The paired canvas height follows the available width to avoid a tall empty box.
 The cluster legend stays to the right;
 its text size (9–12 pt) and number of columns adapt to the labels and plot size.
 Small label sets can use one column. Resizing the plot recalculates the legend.

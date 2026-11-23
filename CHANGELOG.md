@@ -11,6 +11,9 @@
 
 ### Fixes
 
+- Explore genes sizes the paired UMAP canvas from the browser width instead
+  of reserving a fixed 680-pixel height, reducing unused vertical space.
+
 - The Shiny Explore genes tab aligns the gene-expression and cluster UMAPs on
   one canvas with equal panel widths, reserving separate space for legends.
   Narrow views stack the maps while keeping both panels square.

@@ -51,6 +51,16 @@ plot_gene_umap <- function(gene_umap_dt, gene, pal_name) {
   return(p)
 }
 
+# Size the paired canvas for square panels without excessive vertical padding.
+gene_cluster_umap_height <- function(width_px) {
+  if (is.null(width_px) || !is.finite(width_px) || width_px <= 0) return(480L)
+  # Side-by-side maps need roughly half the width, less legend space; stacked
+  # maps need more height. Bound both cases to keep the page usable on resize.
+  if (width_px >= 864) return(as.integer(max(300, min(680, round(width_px * 0.4)))))
+  as.integer(max(400, min(900, round(width_px))))
+}
+
+
 # A shared layout aligns the two square panels independently of their legends.
 # Narrow devices stack the panels, with the cluster legend beside both rows.
 plot_gene_cluster_umaps <- function(gene_umap_dt, gene, pal_name,

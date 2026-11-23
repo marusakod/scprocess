@@ -97,3 +97,16 @@ for (width in c(700, 1600)) {
   dev.off()
 }
 message('PASS: shared paired UMAPs have equal panel widths and stack on narrow devices')
+
+stopifnot(gene_cluster_umap_height(NULL) == 480L,
+  gene_cluster_umap_height(0) == 480L,
+  gene_cluster_umap_height(1000) == 400L,
+  gene_cluster_umap_height(1600) == 640L,
+  gene_cluster_umap_height(2200) == 680L,
+  gene_cluster_umap_height(700) == 700L)
+png(file.path(out, 'scprocess-paired-compact.png'), width = 1000,
+  height = gene_cluster_umap_height(1000), res = 72)
+print(plot_gene_cluster_umaps(cells, 'Test gene', 'viridis', cells,
+  colours, centroids, repel_pos))
+dev.off()
+message('PASS: responsive canvas height and compact desktop rendering')
