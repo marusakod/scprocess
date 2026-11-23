@@ -77,3 +77,22 @@ stopifnot(p$theme$aspect.ratio == 1)
 ggsave(file.path(out, 'scprocess-layout-gene.png'), p,
        width = 1000 / 72, height = 680 / 72, dpi = 72, bg = 'white')
 message('PASS: adaptive columns/font size, wrapped labels, order/colours/bounds, square panels and both label modes')
+
+# The paired view allocates equal panel widths; legends occupy separate columns.
+# On narrow devices the same plots stack, leaving the legend beside both rows.
+for (width in c(700, 1600)) {
+  png(file.path(out, paste0('scprocess-paired-', width, '.png')),
+    width = width, height = 680, res = 72)
+  pair = plot_gene_cluster_umaps(cells, 'Test gene', 'viridis', cells,
+    colours, centroids, repel_pos)
+  gt = patchwork::patchworkGrob(pair)
+  panels = gt$layout[gt$layout$name %in% c('panel-1', 'panel-2'), ]
+  stopifnot(nrow(panels) == 2,
+    identical(as.character(gt$widths[panels$l[1]]), as.character(gt$widths[panels$l[2]])))
+  if (width == 1600) stopifnot(panels$t[1] == panels$t[2])
+  else stopifnot(panels$l[1] == panels$l[2], panels$t[1] != panels$t[2])
+  grid::grid.newpage()
+  grid::grid.draw(gt)
+  dev.off()
+}
+message('PASS: shared paired UMAPs have equal panel widths and stack on narrow devices')

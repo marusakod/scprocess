@@ -1421,7 +1421,9 @@ Changing `n_keep`, `metadata_vars`, clustering/marker resolution, sample
 metadata, integration outputs, H5ADs, markers, HVGs, or GSEA inputs rebuilds the
 Shiny data. Check the dry run before rebuilding a large app.
 
-Gene and cluster UMAP panels are square. The cluster legend stays to the right;
+Gene and cluster UMAP panels are square. Explore genes uses a shared canvas with
+equal panel widths and separate legend space; narrow views stack the two maps.
+The cluster legend stays to the right;
 its text size (9–12 pt) and number of columns adapt to the labels and plot size.
 Small label sets can use one column. Resizing the plot recalculates the legend.
 

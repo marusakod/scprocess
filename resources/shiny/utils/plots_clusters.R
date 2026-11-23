@@ -8,17 +8,11 @@
 # Returns a patchwork composite: UMAP on the left, numbered-circle legend on the right.
 plot_cluster_umap <- function(umap_dt, col_pal, centroids,
                               repel_pos  = NULL,
-                              label_mode = c("centroid", "repel")) {
+                              label_mode = c("centroid", "repel"),
+                              include_legend = TRUE) {
   label_mode = match.arg(label_mode)
 
-  centroids = copy(centroids) %>% .[order(cluster)]
-  centroids[, label_num := seq_len(.N)]
-
-  # Pick black or white number/stroke based on fill luminance (BT.709 coefficients)
-  fill_hex = col_pal[as.character(centroids$cluster)]
-  rgb_m    = col2rgb(fill_hex) / 255
-  lum      = 0.2126 * rgb_m[1, ] + 0.7152 * rgb_m[2, ] + 0.0722 * rgb_m[3, ]
-  centroids[, text_color := ifelse(lum > 0.5, "black", "white")]
+  centroids = prepare_cluster_umap_centroids(centroids, col_pal)
 
   ct_dark  = centroids[text_color == "black"]
   ct_light = centroids[text_color == "white"]
@@ -69,6 +63,8 @@ plot_cluster_umap <- function(umap_dt, col_pal, centroids,
                 size = 3.5, color = "white", fontface = "bold")
   }
 
+  if (!include_legend) return(umap_p)
+
   # Size the legend on the active graphics device, independently of the UMAP.
   device_size = grDevices::dev.size("in")
   legend = cluster_umap_legend(centroids, col_pal, device_size)
@@ -76,6 +72,16 @@ plot_cluster_umap <- function(umap_dt, col_pal, centroids,
     umap_p, patchwork::wrap_elements(full = legend$grob),
     widths = grid::unit(c(1, legend$width), c("null", "in"))
   )
+}
+
+prepare_cluster_umap_centroids <- function(centroids, col_pal) {
+  centroids = copy(centroids) %>% .[order(cluster)]
+  centroids[, label_num := seq_len(.N)]
+  # Pick black or white numbers/strokes from fill luminance (BT.709).
+  rgb_m = col2rgb(col_pal[as.character(centroids$cluster)]) / 255
+  luminance = 0.2126 * rgb_m[1, ] + 0.7152 * rgb_m[2, ] + 0.0722 * rgb_m[3, ]
+  centroids[, text_color := ifelse(luminance > 0.5, 'black', 'white')]
+  centroids
 }
 
 # Keep specification order down columns. Wrapped labels contribute their full

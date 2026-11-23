@@ -51,6 +51,27 @@ plot_gene_umap <- function(gene_umap_dt, gene, pal_name) {
   return(p)
 }
 
+# A shared layout aligns the two square panels independently of their legends.
+# Narrow devices stack the panels, with the cluster legend beside both rows.
+plot_gene_cluster_umaps <- function(gene_umap_dt, gene, pal_name,
+  cluster_umap_dt, col_pal, centroids, repel_pos = NULL, label_mode = 'centroid') {
+  gene_plot = plot_gene_umap(gene_umap_dt, gene, pal_name)
+  cluster_plot = plot_cluster_umap(cluster_umap_dt, col_pal, centroids,
+    repel_pos, label_mode, include_legend = FALSE)
+  device_size = grDevices::dev.size('in')
+  legend = cluster_umap_legend(prepare_cluster_umap_centroids(centroids, col_pal),
+    col_pal, device_size)
+  legend_plot = patchwork::wrap_elements(full = legend$grob)
+
+  if (device_size[1] < 12) {
+    return(patchwork::wrap_plots(A = gene_plot, B = cluster_plot, C = legend_plot,
+      design = 'AC\nBC', widths = grid::unit(c(1, legend$width), c('null', 'in'))))
+  }
+  patchwork::wrap_plots(gene_plot, cluster_plot, legend_plot,
+    widths = grid::unit(c(1, 1, legend$width), c('null', 'null', 'in')))
+}
+
+
 # Pseudobulk dotplot for a single gene, with optional subsetting, faceting,
 # x-axis reordering, and FDR significance annotations.
 plot_gene_dotplot <- function(dotplot_dt, subset, x_axis, fill, fill_name, fill_pal,

@@ -81,8 +81,7 @@ genesUI <- function(id) {
     ),
     column(width = 10,
       fluidRow(
-        column(width = 5, uiOutput(ns("get_gene_umap_box"))),
-        column(width = 7, uiOutput(ns("get_cluster_overview_box"))),
+        column(width = 12, uiOutput(ns("get_gene_umap_box"))),
         column(width = 12, align = "center", uiOutput(ns("get_gene_dotplot_box")))
       )
     )
@@ -221,16 +220,20 @@ genesServer <- function(id, shared) {
 
     # UMAP box (only shown when a gene is selected)
     output$get_gene_umap_box <- renderUI({
-      if (length(gene_idx()) != 0) {
-        box(width = 0, title = NULL, height = "692px", headerBorder = FALSE,
-            plotOutput(ns("gene_umap"), height = "680px"))
-      }
+      box(width = 0, title = NULL, height = "692px", headerBorder = FALSE,
+          plotOutput(ns("gene_umap"), height = "680px"))
     })
 
     output$gene_umap <- renderPlot({
-      if (length(gene_idx()) == 0) return(blank_plot())
-      plot_gene_umap(gene_umap_dt(), gene = Entry_variable(), pal_name = input$UMAP_pal)
-    })
+      label_mode = if (isTRUE(input$gene_repel_labels)) 'repel' else 'centroid'
+      if (length(gene_idx()) == 0) {
+        return(plot_cluster_umap(shared$cluster_umap_dt,
+          shared$vars_pals[['cluster']], shared$centroids, shared$repel_pos, label_mode))
+      }
+      plot_gene_cluster_umaps(gene_umap_dt(), Entry_variable(), input$UMAP_pal,
+        shared$cluster_umap_dt, shared$vars_pals[['cluster']], shared$centroids,
+        shared$repel_pos, label_mode)
+    }, execOnResize = TRUE)
 
     # dotplot box (only shown when a gene is selected)
     output$get_gene_dotplot_box <- renderUI({
@@ -279,21 +282,5 @@ genesServer <- function(id, shared) {
       )
     })
 
-    # cluster overview UMAP (shared pre-computed plot)
-    output$get_cluster_overview_box <- renderUI({
-      box(width = 0, title = NULL, height = "692px", headerBorder = FALSE,
-          plotOutput(ns("cluster_overview_umap"), height = "680px"))
-    })
-
-    output$cluster_overview_umap <- renderPlot({
-      label_mode = if (isTRUE(input$gene_repel_labels)) "repel" else "centroid"
-      plot_cluster_umap(
-        shared$cluster_umap_dt,
-        col_pal    = shared$vars_pals[['cluster']],
-        centroids  = shared$centroids,
-        repel_pos  = shared$repel_pos,
-        label_mode = label_mode
-      )
-    }, execOnResize = TRUE)
   })
 }

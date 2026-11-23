@@ -11,6 +11,10 @@
 
 ### Fixes
 
+- The Shiny Explore genes tab aligns the gene-expression and cluster UMAPs on
+  one canvas with equal panel widths, reserving separate space for legends.
+  Narrow views stack the maps while keeping both panels square.
+
 - Join and joined-zoom label reports use each model's voting resolution for
   the primary heatmap, number cluster UMAPs without a cluster legend, and share
   project-report label styles and grouped views. Additional project and reverse

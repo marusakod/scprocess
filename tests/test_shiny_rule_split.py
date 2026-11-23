@@ -66,9 +66,10 @@ class TestShinyRuleSplit(unittest.TestCase):
     self.assertIn('if rule == "configure_shiny_app":', cli_source)
     self.assertNotIn('if rule == "build_shiny_app":', cli_source)
 
-  def test_cluster_overview_reserves_space_for_long_labels(self):
+  def test_gene_tab_uses_shared_umap_layout(self):
     module = (ROOT / "resources/shiny/modules/explore_genes.R").read_text()
-    self.assertIn('column(width = 7, uiOutput(ns("get_cluster_overview_box")))', module)
+    self.assertIn('column(width = 12, uiOutput(ns("get_gene_umap_box")))', module)
+    self.assertIn('plot_gene_cluster_umaps(', module)
     # Legend wrapping and device geometry are checked by test_shiny_umap_layout.R.
     self.assertIn(
       "data_sentinel_f = f'{docs_dir}/shiny_zoom_{{zoom_name}}/.shiny_data_built_{DATE_STAMP}'",
