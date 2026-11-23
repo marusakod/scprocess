@@ -183,7 +183,7 @@ var_choice_names = setNames(names(metadata_vars), metadata_vars) %>%
 # USER INTERFACE ---------------------------------------------------------------
 
 header <- dashboardHeader(
-  title = app_title,
+  title = NULL,
   tags$li(class = "dropdown",
     tags$style(".main-header {height: 55px}"),
     tags$style(".main-header .logo {height:55px}")),
@@ -191,6 +191,14 @@ header <- dashboardHeader(
     style = "padding-top:5px; padding-bottom:5px; padding-right:10px",
     class = "dropdown")
 )
+
+# Keep the sidebar toggle first, with the title using the remaining navbar width.
+header_nav = which(vapply(header$children, function(tag)
+  inherits(tag, 'shiny.tag') && identical(tag$name, 'nav'), logical(1)))
+stopifnot(length(header_nav) == 1L)
+header$children[[header_nav]]$children = append(
+  header$children[[header_nav]]$children,
+  list(tags$span(class = 'app-header-title', app_title)), after = 1L)
 
 sidebar <- dashboardSidebar(
   collapsed = TRUE,
@@ -213,6 +221,21 @@ body <- dashboardBody(
     .main-header .navbar .sidebar-toggle { background-color: #724DB8 !important; }
     .main-header .logo                   { background-color: #724DB8 !important; border-bottom: 0 !important; }
     .main-header .logo:hover             { background-color: #543988 !important; }
+    .main-header > .logo { display: none !important; }
+    .main-header .navbar {
+      margin-left: 0 !important; display: flex; align-items: center;
+      min-height: 55px;
+    }
+    .main-header .navbar .sidebar-toggle { flex: 0 0 auto; float: none; }
+    .main-header .app-header-title {
+      flex: 1 1 auto; min-width: 0; padding: 0 12px;
+      color: white; font-size: 20px; line-height: 1.1;
+      white-space: normal; overflow-wrap: anywhere;
+    }
+    .main-header .navbar-custom-menu { flex: 0 0 auto; float: none; margin-left: auto; }
+    @media (max-width: 767px) {
+      .main-header .app-header-title { font-size: 17px; }
+    }
     /* Sidebar */
     .main-sidebar, .left-side            { background-color: #B6A9DF !important; }
     .sidebar-menu > li > a               { color: #3D3756 !important; }

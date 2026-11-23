@@ -11,6 +11,10 @@
 
 ### Fixes
 
+- The Shiny header places the sidebar toggle before the app title and lets
+  the title use the navbar width, wrapping on smaller displays instead of
+  truncating it in the fixed-width logo area.
+
 - Explore genes sizes the paired UMAP canvas from the browser width instead
   of reserving a fixed 680-pixel height, reducing unused vertical space.
 
