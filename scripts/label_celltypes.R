@@ -118,6 +118,22 @@ installed_label_style <- function(model_name) {
 # grouped labels when the predictions have them. Each table has cell_id,
 # predicted_label_naive and predicted_label_agg; the grouped table holds only
 # the grouped columns under those names.
+prepare_label_report_views <- function(guesses_dt, model_name) {
+  style = installed_label_style(model_name)
+  labels_dt = copy(guesses_dt)
+  mapping = style$mapping
+  if (length(mapping)) {
+    for (suffix in c('naive', 'agg')) {
+      original = labels_dt[[paste0('predicted_label_', suffix)]]
+      value = unname(mapping[original])
+      value[is.na(value)] = original[is.na(value)]
+      set(labels_dt, j = paste0('coarse_predicted_label_', suffix), value = value)
+    }
+  }
+  get_label_views(labels_dt, style)
+}
+
+
 get_label_views <- function(guesses_dt, style) {
   views = list(Labels = list(
     labels_dt = guesses_dt[, .(cell_id, predicted_label_naive, predicted_label_agg)],

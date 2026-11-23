@@ -11,6 +11,11 @@
 
 ### Fixes
 
+- Join and joined-zoom label reports use each model's voting resolution for
+  the primary heatmap, number cluster UMAPs without a cluster legend, and share
+  project-report label styles and grouped views. Additional project and reverse
+  normalization comparisons remain available; the 5% display cutoff is unchanged.
+
 - Join label aggregation accepts an absent optional label map. Previously the
   generated command passed a bare `--label_map_f` flag and failed before
   aggregation for classifiers without a mapping file.

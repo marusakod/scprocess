@@ -362,92 +362,130 @@ for (p in names(gsea_ls)) {
 ```{r load_labels, eval=do_labels, include=FALSE}
 assert_that(all(sapply(label_f_ls, file.exists)))
 guesses_ls = lapply(label_f_ls, fread) %>% setNames(model_ls)
+label_views_ls = Map(prepare_label_report_views, guesses_ls, model_ls)
 ```
 
 
 ```{r label_section_header, eval=do_labels, include=do_labels, results="asis"}
 cat("## Cell type labelling{.tabset}\n\n")
-cat("Cell type labels were predicted using CellTypist. Per-cell predictions are\n",
-    "aggregated at the level of high-resolution clusters via majority voting.\n")
+if (${is_join_zoom}) {
+  cat("This zoom reuses the parent join's per-cell predictions and aggregates them\n",
+      "over its own high-resolution clusters by majority voting.\n\n")
+} else {
+  cat("The join reuses predictions from the source projects when available and\n",
+      "predicts labels for sources without them. Per-cell predictions are then\n",
+      "aggregated over the join's high-resolution clusters by majority voting.\n\n")
+}
+cat("Each model has its own tab. Grouped labels are shown when broader classes\n",
+    "are available. These are predicted annotations to assess alongside marker genes.\n\n")
 ```
 
 ```{r label_heatmap_header, eval=do_labels, include=do_labels, results="asis"}
-cat("### Naive labels vs clusters and projects{.tabset}\n\n")
-cat("Rows are original per-cell naive predictions; columns are selected-resolution\n",
-    "clusters or projects. Missing labels are excluded. Labels below 5% in every\n",
-    "column are combined into Other using raw counts, before log pseudocounts.\n",
-    "Both axes are clustered. Both normalization views use log colors; printed\n",
-    "percentages use raw proportions and are shown only at 5% or above.\n\n")
+cat("### Integration clusters vs predicted cell types{.tabset}\n\n")
+cat("The heatmap compares the original per-cell predictions with the high-resolution\n",
+    "clusters used for voting. Each column sums to 100%. A cluster split across\n",
+    "several predicted types may be mixed or transitional, and its voted label\n",
+    "should be checked. Labels below 5% in every column are combined into Other\n",
+    "using raw counts. Both axes are clustered; colours use a log scale and\n",
+    "printed percentages show raw proportions of at least 5%.\n\n")
 ```
 
 ```{r plot_labels_heatmap, eval=do_labels, include=do_labels, fig.height=12, fig.width=13, results="asis"}
-comparison_vars = c(paste0('RNA_snn_res.', sel_res), 'project_id')
-comparison_titles = c(paste('Clusters (resolution', paste0(sel_res, ')')), 'Projects')
-for (jj in seq_along(comparison_vars)) {
-  cat('####', comparison_titles[[jj]], '{.tabset}\n\n')
-  for (ii in seq_along(label_f_ls)) {
-    cat('#####', labeller_ls[[ii]], ',', model_ls[[ii]], '{.tabset}\n\n')
-    confuse_dt = prepare_join_label_comparison(guesses_ls[[ii]], int_dt,
-      comparison_vars[[jj]], min_cl2_p = min_cl2_p)
-    for (normalization in c('column', 'row')) {
-      view_title = if (normalization == 'row') 'Within cell types (rows sum to 1)'
-        else if (comparison_vars[[jj]] == 'project_id') 'Within projects (columns sum to 1)'
-        else 'Within clusters (columns sum to 1)'
-      cat('######', view_title, '\n\n')
-      draw(plot_join_label_comparison(confuse_dt, model_ls[[ii]],
-        comparison_titles[[jj]], normalization, lbl_threshold), merge_legend = TRUE)
-      cat('\n\n')
-    }
+for (ii in seq_along(label_f_ls)) {
+  views = label_views_ls[[ii]]
+  cat_label_views_heading(paste0(labeller_ls[[ii]], ', ', model_ls[[ii]]), views, level = 4)
+  for (view_name in names(views)) {
+    cat_label_view_tab(view_name, views, level = 4)
+    confuse_dt = prepare_join_label_comparison(views[[view_name]]$labels_dt,
+      int_dt, hi_res_cl_ls[[ii]], min_cl2_p = min_cl2_p)
+    draw(plot_join_label_comparison(confuse_dt, model_ls[[ii]],
+      hi_res_cl_ls[[ii]], 'column', lbl_threshold), merge_legend = TRUE)
+    cat('\n\n')
   }
 }
 ```
 
 ```{r label_umap_header, eval=do_labels, include=do_labels, results="asis"}
 cat("### Predicted cell types over UMAP{.tabset}\n\n")
+cat("The left UMAP shows the high-resolution clusters, numbered at their centres;\n",
+    "the right shows the labels assigned by cluster voting. Each model uses the\n",
+    "same clusters as its primary heatmap.\n\n")
 ```
 
 ```{r plot_labels_umap, eval=do_labels, include=do_labels, fig.height=5, fig.width=12, results="asis"}
 for (ii in seq_along(label_f_ls)) {
-  this_labeller  = labeller_ls[[ii]]
-  this_model     = model_ls[[ii]]
-  this_hi_res_cl = hi_res_cl_ls[[ii]]
-
-  guesses_sel = guesses_ls[[ii]] %>%
-    .[, .(cell_id, prediction = predicted_label_agg %>% factor)]
-  int_tmp     = int_dt[, .(cell_id, UMAP1, UMAP2,
-    hi_res_cl = get(this_hi_res_cl) %>% fct_infreq)]
-
-  g_cl   = plot_umap_labels(int_dt,
-    int_tmp[, .(cell_id, cluster = hi_res_cl)], "high resolution\ncluster")
-  g_pred = plot_umap_labels(int_dt,
-    guesses_sel[, .(cell_id, cluster = prediction)], "prediction\n(aggregated)")
-
-  cat('####', this_labeller, ',', this_model, '\n')
-  print(g_cl + g_pred)
-  cat('\n\n')
+  views = label_views_ls[[ii]]
+  int_tmp = int_dt[, .(cell_id, cluster = get(hi_res_cl_ls[[ii]]) %>% fct_infreq)]
+  g_cl = plot_umap_labels(int_dt, int_tmp, 'high resolution\ncluster',
+    label_clusters = TRUE, show_legend = FALSE)
+  cat_label_views_heading(paste0(labeller_ls[[ii]], ', ', model_ls[[ii]]), views, level = 4)
+  for (view_name in names(views)) {
+    cat_label_view_tab(view_name, views, level = 4)
+    view = views[[view_name]]
+    g_pred = plot_umap_labels(int_dt,
+      view$labels_dt[, .(cell_id, cluster = predicted_label_agg)],
+      'prediction\n(aggregated)', label_order = view$order, label_colours = view$colours)
+    print(g_cl + g_pred)
+    cat('\n\n')
+  }
 }
 ```
 
 ```{r label_table_header, eval=do_labels, include=do_labels, results="asis"}
 cat("### Totals for each predicted cell type{.tabset}\n\n")
+cat("Cell counts for each predicted label, before and after cluster voting,\n",
+    "shown separately for each labeller and model.\n\n")
 ```
 
 ```{r tbl_labels, eval=do_labels, include=do_labels, results="asis"}
 library(kableExtra)
 for (ii in seq_along(label_f_ls)) {
-  this_labeller = labeller_ls[[ii]]
-  this_model    = model_ls[[ii]]
-
-  cat('####', this_labeller, ',', this_model, '\n')
-  guesses_ls[[ii]] %>% calc_labels_table %>% kbl("html") %>%
-    row_spec(row = 0, bold = TRUE) %>%
-    kable_styling(bootstrap_options = "striped", full_width = FALSE,
-      font_size = 12, position = "center") %>%
-    scroll_box(width = "60%", height = "500px") %>% print
-  cat('\n\n')
+  views = label_views_ls[[ii]]
+  cat_label_views_heading(paste0(labeller_ls[[ii]], ', ', model_ls[[ii]]), views, level = 4)
+  for (view_name in names(views)) {
+    cat_label_view_tab(view_name, views, level = 4)
+    view = views[[view_name]]
+    view$labels_dt %>% calc_labels_table(label_order = view$order) %>% kbl('html') %>%
+      row_spec(row = 0, bold = TRUE) %>%
+      kable_styling(bootstrap_options = 'striped', full_width = FALSE,
+        font_size = 12, position = 'center') %>%
+      scroll_box(width = '60%', height = '500px') %>% print
+    cat('\n\n')
+  }
 }
 ```
 
+```{r label_extra_header, eval=do_labels, include=do_labels, results="asis"}
+cat("### Additional label comparisons{.tabset}\n\n")
+cat("The cluster view below shows where each predicted type occurs (rows sum to 100%).\n",
+    "Project comparisons show the label composition within each source project\n",
+    "and how each label is distributed across projects. These descriptive views\n",
+    "also reflect differences in sampling and cell composition. Labels below 5%\n",
+    "in every column are combined into Other before either normalization.\n\n")
+```
+
+```{r plot_labels_extra, eval=do_labels, include=do_labels, fig.height=12, fig.width=13, results="asis"}
+for (ii in seq_along(label_f_ls)) {
+  views = label_views_ls[[ii]]
+  cat_label_views_heading(paste0(labeller_ls[[ii]], ', ', model_ls[[ii]]), views, level = 4)
+  for (view_name in names(views)) {
+    cat_label_view_tab(view_name, views, level = 4)
+    comparisons = c(hi_res_cl_ls[[ii]], 'project_id', 'project_id')
+    normalizations = c('row', 'column', 'row')
+    titles = c('Distribution across high-resolution clusters (rows sum to 100%)',
+      'Label composition within projects (columns sum to 100%)',
+      'Distribution across projects (rows sum to 100%)')
+    for (jj in seq_along(comparisons)) {
+      cat('######', titles[[jj]], '\n\n')
+      confuse_dt = prepare_join_label_comparison(views[[view_name]]$labels_dt,
+        int_dt, comparisons[[jj]], min_cl2_p = min_cl2_p)
+      draw(plot_join_label_comparison(confuse_dt, model_ls[[ii]], comparisons[[jj]],
+        normalizations[[jj]], lbl_threshold), merge_legend = TRUE)
+      cat('\n\n')
+    }
+  }
+}
+```
 
 
 <details>

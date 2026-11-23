@@ -46,4 +46,23 @@ two = capture.output({ cat_label_views_heading('scprocess, m2', views, level = 3
 one = capture.output({ cat_label_views_heading('scprocess, m2', views['Labels'], level = 3); cat_label_view_tab('Labels', views['Labels'], level = 3) })
 stopifnot(identical(two[nzchar(two)], c('### scprocess, m2 {.tabset}', '#### Labels')),
   identical(one[nzchar(one)], '### scprocess, m2'))
-message('SUCCESS: installed label styles, grouped label tables, view headings and repeated palette')
+# Report preparation fills grouped labels from installed mappings without
+# changing the loaded predictions, and leaves unrecognised labels available.
+raw_guesses = guesses_dt[, 1:3]
+raw_guesses[3, predicted_label_naive := 'unmapped']
+original_guesses = copy(raw_guesses)
+prepared = prepare_label_report_views(raw_guesses, 'm2')
+stopifnot(identical(raw_guesses, original_guesses),
+  identical(prepared[['Grouped labels']]$labels_dt$predicted_label_naive,
+    c('Neuron', 'Glia', 'unmapped')),
+  identical(prepared[['Labels']]$colours, style$colours),
+  identical(names(prepare_label_report_views(raw_guesses, 'unknown')), 'Labels'))
+
+# The cluster UMAP identifies groups at their centres and suppresses its legend.
+umap_dt = data.table(cell_id = c('c1', 'c2', 'c3'), UMAP1 = c(0, 1, 2), UMAP2 = c(0, 2, 1))
+clusters_dt = data.table(cell_id = umap_dt$cell_id, cluster = c('cl1', 'cl1', 'cl2'))
+g = plot_umap_labels(umap_dt, clusters_dt, 'clusters',
+  label_clusters = TRUE, show_legend = FALSE)
+stopifnot(identical(g$theme$legend.position, 'none'),
+  any(vapply(g$layers, function(layer) inherits(layer$geom, 'GeomText'), logical(1))))
+message('SUCCESS: installed label styles, grouped label tables, view headings and cluster UMAP')

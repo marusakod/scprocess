@@ -1763,6 +1763,12 @@ by CellTypist or scprocess labels automatically includes the model used to
 select it, followed by any additional configured entries. Changing label settings
 reruns aggregation and the report, without recomputing the zoom's integration.
 
+Join and joined-zoom reports compare per-cell labels against each model's voting
+resolution, then show numbered cluster UMAPs, predicted-label UMAPs and counts.
+Model label ordering, colours and grouped labels are used when available.
+Supplementary comparisons show distributions across clusters and source projects.
+Labels below 5% in every comparison column are combined into Other for heatmaps.
+
 Joined zooms currently do not support recursive zooms, pool exclusions,
 XGBoost training, fresh cell-type labelling or per-batch
 subset H5AD/SCE exports.
