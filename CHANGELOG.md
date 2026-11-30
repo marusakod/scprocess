@@ -22,11 +22,6 @@
   one canvas with equal panel widths, reserving separate space for legends.
   Narrow views stack the maps while keeping both panels square.
 
-- Join and joined-zoom label reports use each model's voting resolution for
-  the primary heatmap, number cluster UMAPs without a cluster legend, and share
-  project-report label styles and grouped views. Additional project and reverse
-  normalization comparisons remain available; the 5% display cutoff is unchanged.
-
 - Join label aggregation accepts an absent optional label map. Previously the
   generated command passed a bare `--label_map_f` flag and failed before
   aggregation for classifiers without a mapping file.
@@ -85,6 +80,11 @@
 - HTO mapping builds one index per pool, `mapping/hto_ref/POOL/`, instead of
   the project-wide `hto.fa`, `t2g_hto.tsv` and `hto_index`. `build_hto_index`
   runs once per pool; the HTO mapping, counts and demultiplexing rerun.
+- `integration.int_pca_method` option `scanpy` is renamed `in_memory`: it
+  loads the full matrix into memory and computes PCA via scanpy (CPU) or
+  RAPIDS singlecell (GPU, if `int_use_gpu` is set), unlike the `bpcells`
+  option, which was already named for its own implementation rather than
+  what it does. Update any config using `int_pca_method: scanpy`.
 
 ### Changes affecting results
 
@@ -105,6 +105,11 @@
   Fits that stopped early are unchanged; fits that reached a cap can select
   more genes and train longer, taking up to several times as long. Set the
   old values to reproduce earlier models.
+- `cluster_majority_vote_min_purity` default drops to `0.5` (from `0.9`). When
+  `cluster_majority_vote_resolution` is set, clusters now need only a
+  plurality rather than a strong majority of agreeing training labels before
+  cells are relabelled to the cluster's most frequent call; set `0.9` to
+  reproduce the old behaviour.
 - Zoom classifier training now runs full-data prediction and evaluation, as
   projects and joins already did, writing
   `XGBOOST_TAG_fulldata_predictions.csv.gz` and per-split evaluation tables.
@@ -144,12 +149,13 @@
   zoom selected by `clusters` or `custom` labels can now show cell-type labels
   this way; one selected by `celltypist` or `scprocess` labels still shows the
   entry that defined it, and can add more. Each entry names a `labeller` and
-  `model` of the project and can set `hi_res_cl`, `min_cl_prop` and
-  `label_map` for the zoom only. The predictions are re-aggregated over the
-  zoom's own high-resolution clusters, and no classifier is rerun; `hi_res_cl`
-  must be a clustering of the zoom. The report shows the labels in their own
-  section, `## Cell-type labels`, after the clustering diagnostics, with a tab
-  for each labeller and model when there are several.
+  `model` of the project and can set `hi_res_cl`, `min_cl_prop`,
+  `label_specs_f` and `coarse_label_specs_f` for the zoom only. The predictions
+  are re-aggregated over the zoom's own high-resolution clusters, and no
+  classifier is rerun; `hi_res_cl` must be a clustering of the zoom. The report
+  shows the labels in their own Cell type labelling section, after the
+  clustering diagnostics, with a tab for each labeller and model when there are
+  several.
 - The aggregated labels file of a zoom is now written for each labeller and
   model, as `aggregated_labels_FULL_TAG_ZOOM_LABELLER_MODEL_DATE.csv.gz`, and
   always from the project's predictions for the cells in the zoom. Zooms
@@ -223,6 +229,11 @@
   matrix output in log normalisation; doublet scores are not expected to change.
   Environments built with 1.27.12 are rebuilt on the next `scprocess setup
   --create-envs` or run.
+- `resources.gb_build_zoom_shiny_data`/`mins_build_zoom_shiny_data` are now
+  valid config keys for both `scprocess run` and `scprocess join`. The
+  data/configure rule split left only the pre-split names
+  (`gb_build_zoom_shiny_app`/`mins_build_zoom_shiny_app`) in the schema, so
+  the current rule name couldn't be set directly; both names are accepted.
 - Shiny gene and cluster UMAP panels stay square. Cluster legends adapt their
   font size and column count to the label count, wrapped names and display size,
   and are recalculated when the plot is resized.
@@ -256,6 +267,11 @@
 
 ## 0.6.0 — Unreleased development candidate
 
+- Rename `train_xgboost.validation_variable_combinations` to
+  `validation_balancing_groups` and `sampling_variable_combinations` to
+  `sampling_balancing_groups`, across project, zoom and join configs. Naming
+  only; behaviour is unchanged. No old-input alias is provided.
+
 - Update the shared Python rule environment from Python 3.10 to 3.12,
   including its ABI pin. Setup checksum verification uses hashlib.file_digest;
   Snakemake creates a new environment from the updated specification.
@@ -273,6 +289,19 @@
 - Require canonical `label` input columns and the optional `label_specs_f` /
   `coarse_label_specs_f` tables; remove the old training `label_map_f` interface.
   Coarse evaluation remains separate from model fitting.
+- Resolve `label_celltypes.label_specs_f`/`coarse_label_specs_f` the same way as
+  `marker_genes.mkr_custom_genesets`: default to the classifier's file under
+  `$SCPROCESS_DATA_DIR` when omitted, with an explicit value always taking
+  priority. Both `celltypist` and `scprocess` (XGBoost) classifiers now
+  validate the final file against the model's real class list, even when
+  the user overrides it. Join configs can now set these two keys, previously
+  rejected by the schema.
+- Rename the `class` column to `label` in every `{model}_allowed_cls.csv` file
+  (written for both XGBoost and CellTypist classifiers). Matches the `label`
+  column used everywhere else (`label_specs_f`, training annotations).
+  Existing installed `{model}_allowed_cls.csv` files still have the old
+  `class` header; re-run `scprocess setup` (CellTypist) or retrain (XGBoost)
+  to regenerate them. No old-input alias is provided.
 - Remove deprecated `user.profile`, `shiny.var_names` and former tricycle/
   join-zoom resource names. Use the current schema names.
 - Require saved doublet diagnostics and adaptive/manual integration threshold

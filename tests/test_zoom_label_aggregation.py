@@ -95,16 +95,19 @@ def test_label_celltypes_block_schema():
     # several entries, with optional per-zoom settings, for any labels source
     entries = [
         {"labeller": "celltypist", "model": "Mouse_Whole_Brain", "hi_res_cl": "RNA_snn_res.1"},
-        {"labeller": "scprocess", "model": "human_cns", "min_cl_prop": 0.3, "label_map": "map.csv"},
+        {"labeller": "scprocess", "model": "human_cns", "min_cl_prop": 0.3,
+         "label_specs_f": "specs.csv", "coarse_label_specs_f": "coarse_specs.csv"},
     ]
     jsonschema.validate({**_zoom_cfg(), "label_celltypes": entries}, schema)
     jsonschema.validate({**_zoom_cfg(labels_source="celltypist", model="M"),
                          "label_celltypes": entries[:1]}, schema)
 
-    # labeller and model are needed, and nothing else (no min_cl_size, no save_cluster_names_file)
+    # labeller and model are needed, and nothing else (no min_cl_size, no save_cluster_names_file,
+    # no label_map, which label_specs_f replaces)
     for bad_entry in [{"labeller": "celltypist"}, {"model": "M"},
                       {"labeller": "custom", "model": "M"},
-                      {"labeller": "celltypist", "model": "M", "min_cl_size": 100}]:
+                      {"labeller": "celltypist", "model": "M", "min_cl_size": 100},
+                      {"labeller": "celltypist", "model": "M", "label_map": "map.csv"}]:
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({**_zoom_cfg(), "label_celltypes": [bad_entry]}, schema)
 
@@ -131,9 +134,12 @@ def test_zoom_without_label_entries_shows_no_labels():
     assert get_zoom_report_labels_fs(params, _parent_entries(), "/p/zoom", "full", "d", "z") == []
 
 
-def test_cluster_zoom_shows_its_entries_with_zoom_settings_applied():
+def test_cluster_zoom_shows_its_entries_with_zoom_settings_applied(tmp_path):
+    # a zoom specification table with coarse labels becomes the zoom's label map
+    specs_f = tmp_path / "B_label_specs.csv"
+    specs_f.write_text("label,coarse_label\nT cell,Immune\n")
     overrides = [
-        {"labeller": "celltypist", "model": "B", "min_cl_prop": 0.2, "label_map_f": "/zoom/B.csv"},
+        {"labeller": "celltypist", "model": "B", "min_cl_prop": 0.2, "label_specs_f": str(specs_f)},
         {"labeller": "celltypist", "model": "A", "hi_res_cl": "RNA_snn_res.0.5"},
     ]
     params = _zoom_params(overrides=overrides)
@@ -142,7 +148,7 @@ def test_cluster_zoom_shows_its_entries_with_zoom_settings_applied():
 
     # order follows the zoom's list; unset settings are inherited from the project's entry
     assert [(e["model"], e["hi_res_cl"], e["min_cl_prop"], e["label_map_f"]) for e in entries] == [
-        ("B", "RNA_snn_res.1", 0.2, "/zoom/B.csv"),
+        ("B", "RNA_snn_res.1", 0.2, str(specs_f)),
         ("A", "RNA_snn_res.0.5", 0.5, "/maps/A.csv"),
     ]
     assert get_zoom_label_entry(params, _parent_entries(), "z", "celltypist", "A")["hi_res_cl"] == "RNA_snn_res.0.5"
@@ -153,6 +159,16 @@ def test_cluster_zoom_shows_its_entries_with_zoom_settings_applied():
 
     # the project's own entries are not changed
     assert _parent_entries()[1]["min_cl_prop"] == 0.5
+
+
+def test_zoom_style_only_specs_do_not_group_labels(tmp_path):
+    specs_f = tmp_path / "A_label_specs.csv"
+    specs_f.write_text("label,colour\nT cell,#112233\n")
+    overrides = [{"labeller": "celltypist", "model": "A", "label_specs_f": str(specs_f)}]
+
+    entry = get_zoom_label_entries(_zoom_params(overrides=overrides), _parent_entries(), "z")[0]
+
+    assert (entry["label_specs_f"], entry["label_map_f"]) == (str(specs_f), "")
 
 
 def test_label_selected_zoom_always_shows_the_entry_that_defined_it():

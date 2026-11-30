@@ -179,7 +179,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "int_pca_method":   { "type": "string",   "default": "bpcells", "enum": ["bpcells", "scanpy"] },
+        "int_pca_method":   { "type": "string",   "default": "bpcells", "enum": ["bpcells", "in_memory"] },
         "int_use_gpu":      { "type": "boolean",  "default": true },
         "int_embedding":    { "type": "string",   "default": "harmony", "enum": ["harmony", "pca"] },
         "int_cl_method":    { "type": "string",   "default": "leiden", "enum": ["leiden"] },
@@ -275,7 +275,8 @@
           "hi_res_cl":    { "type": "string", "default": "RNA_snn_res.2" },
           "min_cl_prop":  { "type": "number", "default": 0.5 },
           "min_cl_size":  { "type": "integer", "default": 100 },
-          "label_map":    { "type": "string" },
+          "label_specs_f":        { "type": "string" },
+          "coarse_label_specs_f": { "type": "string" },
           "save_cluster_names_file": { "type": "boolean", "default": false }
         },
         "allOf": [
@@ -331,13 +332,13 @@
         "xgboost_tag": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$"},
         "excluded_labels": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
         "cluster_majority_vote_resolution": {"type": "number", "exclusiveMinimum": 0},
-        "cluster_majority_vote_min_purity": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.9},
+        "cluster_majority_vote_min_purity": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.5},
         "test_group_var": {"type": "string", "minLength": 1},
         "test_groups": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
         "validation_group_var": {"type": "string", "minLength": 1, "default": "batch"},
         "validation_fraction": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "default": 0.2},
-        "validation_variable_combinations": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
-        "sampling_variable_combinations": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
+        "validation_balancing_groups": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
+        "sampling_balancing_groups": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
         "train_cells_per_label": {"type": "integer", "minimum": 1, "default": 2000},
         "validation_cells_per_label": {"type": "integer", "minimum": 1, "default": 500}
       },
@@ -553,6 +554,8 @@
         "mins_build_shiny_data":                         { "type": "integer" },
         "gb_build_zoom_shiny_app":                       { "type": "integer" },
         "mins_build_zoom_shiny_app":                     { "type": "integer" },
+        "gb_build_zoom_shiny_data":                      { "type": "integer" },
+        "mins_build_zoom_shiny_data":                    { "type": "integer" },
 
         "retries":                       { "type": "integer", "default": 0 }
       }

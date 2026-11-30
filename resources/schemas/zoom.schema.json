@@ -78,7 +78,8 @@
           "model":       { "type": "string" },
           "hi_res_cl":   { "type": "string" },
           "min_cl_prop": { "type": "number" },
-          "label_map":   { "type": "string" }
+          "label_specs_f":        { "type": "string" },
+          "coarse_label_specs_f": { "type": "string" }
         }
       }
     },
@@ -130,7 +131,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "int_pca_method":   { "type": "string", "enum": ["bpcells", "scanpy"], "default": "bpcells" },
+        "int_pca_method":   { "type": "string", "enum": ["bpcells", "in_memory"], "default": "bpcells" },
         "int_use_gpu":      { "type": "boolean",  "default": true},
         "int_embedding":    { "type": "string", "enum": ["harmony", "pca"], "default": "harmony" },
         "int_theta":        { "type": "number", "default": 0.1 },
@@ -219,13 +220,13 @@
         "xgboost_tag": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$"},
         "excluded_labels": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
         "cluster_majority_vote_resolution": {"type": "number", "exclusiveMinimum": 0},
-        "cluster_majority_vote_min_purity": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.9},
+        "cluster_majority_vote_min_purity": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.5},
         "test_group_var": {"type": "string", "minLength": 1},
         "test_groups": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
         "validation_group_var": {"type": "string", "minLength": 1, "default": "batch"},
         "validation_fraction": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "default": 0.2},
-        "validation_variable_combinations": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
-        "sampling_variable_combinations": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
+        "validation_balancing_groups": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
+        "sampling_balancing_groups": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
         "train_cells_per_label": {"type": "integer", "minimum": 1, "default": 2000},
         "validation_cells_per_label": {"type": "integer", "minimum": 1, "default": 500}
       },

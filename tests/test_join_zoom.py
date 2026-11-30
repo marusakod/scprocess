@@ -285,7 +285,7 @@ def test_selection_errors(parent_fixture, failure):
         select_cells(cells, coldata, meta, labels, qc, spec['zoom'], spec['qc'], 2)
 
 
-@pytest.mark.parametrize('gpu,backend', [(False, 'bpcells'), (True, 'bpcells'), (False, 'scanpy')])
+@pytest.mark.parametrize('gpu,backend', [(False, 'bpcells'), (True, 'bpcells'), (False, 'in_memory')])
 def test_real_join_zoom_dag(parent_fixture, tmp_path, gpu, backend):
     parent, spec, scdata, config_f, *_ = parent_fixture
     parent['integration'].update(int_use_gpu=gpu, int_pca_method=backend)
@@ -474,10 +474,10 @@ def test_joined_zoom_resolves_cycle_correction(parent_fixture, mode, inherit):
     assert not Path(context['out_dir']).exists()
 
 
-def test_joined_zoom_rejects_cycle_correction_with_scanpy(parent_fixture):
+def test_joined_zoom_rejects_cycle_correction_with_in_memory(parent_fixture):
     parent, spec, scdata, config_f, *_ = parent_fixture
     spec['integration'] = {'int_cell_cycle_correction': 'global',
-                           'int_pca_method': 'scanpy'}
+                           'int_pca_method': 'in_memory'}
     config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
     with pytest.raises(ValueError, match='requires int_pca_method: bpcells'):
         resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
@@ -540,14 +540,15 @@ def test_join_zoom_rejects_duplicate_label_entries(labelled_parent):
         resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
 
 
-def test_join_zoom_relative_label_map(labelled_parent):
+def test_join_zoom_relative_label_specs(labelled_parent):
     parent, spec, scdata, config_f, *_ = labelled_parent
-    mapping_f = config_f.parent / 'label map.csv'
-    mapping_f.write_text('label,coarse_label\nA,B\n')
-    spec['label_celltypes'][0]['label_map'] = mapping_f.name
+    specs_f = config_f.parent / 'label specs.csv'
+    specs_f.write_text('label,coarse_label\nA,B\n')
+    spec['label_celltypes'][0]['label_specs_f'] = specs_f.name
     config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
     cfg, _ = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
-    assert cfg['label_celltypes'][0]['label_map_f'] == str(mapping_f)
+    assert cfg['label_celltypes'][0]['label_specs_f'] == str(specs_f)
+    assert cfg['label_celltypes'][0]['label_map_f'] == str(specs_f)
 
 
 def test_join_zoom_label_dag_uses_parent_predictions(labelled_parent, tmp_path):

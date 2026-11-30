@@ -1,11 +1,6 @@
 # Create every conda environment used by scprocess rules, without running them.
-# Called by `scprocess setup --create-envs` with --conda-create-envs-only, so the
-# placeholder outputs below are never written. Snakemake identifies each
-# environment by its file contents and conda prefix, so later project and join
-# runs using the same prefix reuse these environments.
+# Called by `scprocess setup --create-envs`
 
-# environment files referenced by `conda:` directives in rules/*.smk;
-# tests/test_create_envs.py checks that this list stays complete
 RULE_ENV_NAMES = [
   'alevin_fry',
   'ambientr',
@@ -28,8 +23,6 @@ rule create_envs:
     [f'.scprocess_create_env_{env_name}' for env_name in RULE_ENV_NAMES]
   default_target: True
 
-
-# one placeholder rule per environment, e.g. create_env_rlibs uses envs/rlibs.yaml
 for env_name in RULE_ENV_NAMES:
   rule:
     name:

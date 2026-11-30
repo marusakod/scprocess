@@ -56,4 +56,4 @@ rule join_merge_labels:{body}
     '--profile', 'none', '--workflow-profile', 'none', '--nolock', target,
   ], text=True, capture_output=True, timeout=45, env=env)
   assert run.returncode == 0, run.stdout + run.stderr
-  assert json.loads((tmp_path / target).read_text()) == (map_name or '')
+  assert json.loads((tmp_path / target).read_text()) == map_name

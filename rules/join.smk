@@ -921,14 +921,17 @@ rule join_merge_labels:
     '../envs/label_celltypes.yaml'
   shell: """
     exec &>> {log}
+
+    # the label map is optional: pass --label_map_f only when there is one
+    label_map_f={params.label_map_f:q}
     python3 {scprocess_dir}/scripts/label_celltypes.py aggregate_predictions \
       {input.pred_fs} \
       --int_f           {input.integration_f} \
       --hi_res_cl       {params.hi_res_cl} \
       --min_cl_prop     {params.min_cl_prop} \
       --batch_var       sample_id \
-      --label_map_f={params.label_map_f:q} \
-      --agg_f           {output.pred_out_f}
+      --agg_f           {output.pred_out_f} \
+      ${{label_map_f:+--label_map_f "$label_map_f"}}
     """
 
 
@@ -981,7 +984,6 @@ rule join_render_html:
     affiliation   = config['join']['affiliation'],
     join_name     = JOIN_NAME,
     join_tag      = JOIN_TAG,
-    is_join_zoom  = str(bool(JOIN_ZOOM_PARAMS)).upper(),
     join_int_dir  = join_int_dir,
     join_mkr_dir  = join_mkr_dir,
     ref_txome     = GENOME_REF,
@@ -995,9 +997,12 @@ rule join_render_html:
     model_ls         = ' '.join(e['model']     for e in LABELLER_PARAMS) if DO_LABEL else '',
     hi_res_cl_ls     = ' '.join(e['hi_res_cl'] for e in LABELLER_PARAMS) if DO_LABEL else '',
     min_cl_prop_ls   = ' '.join(str(e['min_cl_prop']) for e in LABELLER_PARAMS) if DO_LABEL else '',
+    label_specs_f_ls        = ' '.join(e.get('label_specs_f') or '' for e in LABELLER_PARAMS) if DO_LABEL else '',
+    coarse_label_specs_f_ls = ' '.join(e.get('coarse_label_specs_f') or '' for e in LABELLER_PARAMS) if DO_LABEL else '',
     mkr_min_cpm_mkr  = config['marker_genes']['mkr_min_cpm_mkr'],
     mkr_min_cells    = config['marker_genes']['mkr_min_cells'],
     mkr_gsea_cut     = config['marker_genes']['mkr_gsea_cut'],
+    mkr_adjust_project_id = str(config['marker_genes']['mkr_adjust_project_id']).upper(),
     integration_f    = joint_integration_f,
     qc_f             = joint_qc_f,
     mkrs_f           = mkrs_f,
@@ -1046,7 +1051,6 @@ rule join_render_html:
       affiliation   = '{params.affiliation}',
       join_name     = '{params.join_name}',
       join_tag      = '{params.join_tag}',
-      is_join_zoom  = {params.is_join_zoom},
       join_int_dir  = '{params.join_int_dir}',
       join_mkr_dir  = '{params.join_mkr_dir}',
       ref_txome     = '{params.ref_txome}',
@@ -1060,9 +1064,12 @@ rule join_render_html:
       model_ls         = '{params.model_ls}',
       hi_res_cl_ls     = '{params.hi_res_cl_ls}',
       min_cl_prop_ls   = '{params.min_cl_prop_ls}',
+      label_specs_f_ls        = '{params.label_specs_f_ls}',
+      coarse_label_specs_f_ls = '{params.coarse_label_specs_f_ls}',
       mkr_min_cpm_mkr  =  {params.mkr_min_cpm_mkr},
       mkr_min_cells    =  {params.mkr_min_cells},
       mkr_gsea_cut     =  {params.mkr_gsea_cut},
+      mkr_adjust_project_id = {params.mkr_adjust_project_id},
       integration_f    = '{params.integration_f}',
       qc_f             = '{params.qc_f}',
       sample_meta_f    = '{input.sample_meta_f}',
@@ -1099,8 +1106,8 @@ if DO_TRAIN_XGB:
       test_groups                      = _join_xgb_cfg.get('test_groups', []),
       validation_group_var             = _join_xgb_cfg['validation_group_var'],
       validation_fraction              = _join_xgb_cfg['validation_fraction'],
-      validation_variable_combinations = _join_xgb_cfg['validation_variable_combinations'],
-      sampling_variable_combinations   = _join_xgb_cfg['sampling_variable_combinations'],
+      validation_balancing_groups = _join_xgb_cfg['validation_balancing_groups'],
+      sampling_balancing_groups   = _join_xgb_cfg['sampling_balancing_groups'],
       train_cells_per_label             = _join_xgb_cfg['train_cells_per_label'],
       validation_cells_per_label        = _join_xgb_cfg['validation_cells_per_label'],
       min_cells_per_label               = _join_xgb_cfg['min_cells_per_label'],
@@ -1129,8 +1136,8 @@ if DO_TRAIN_XGB:
         --test_groups {params.test_groups:q} \
         --validation_group_var {params.validation_group_var:q} \
         --validation_fraction {params.validation_fraction:q} \
-        --validation_variable_combinations {params.validation_variable_combinations:q} \
-        --sampling_variable_combinations {params.sampling_variable_combinations:q} \
+        --validation_balancing_groups {params.validation_balancing_groups:q} \
+        --sampling_balancing_groups {params.sampling_balancing_groups:q} \
         --train_cells_per_label {params.train_cells_per_label:q} \
         --validation_cells_per_label {params.validation_cells_per_label:q} \
         --min_cells_per_label {params.min_cells_per_label:q} \

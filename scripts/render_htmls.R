@@ -68,8 +68,8 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
       plot_removed_txt = "Plots show what proportion of reads were removed from all barcodes called as cells."
       spl_umis_pl_txt = paste0("The plots show the relationship between the number of UMIs and the percentage of spliced reads, ", 
         "separated by sample, both before and after ambient RNA removal. Ambient RNA is typically characterized by a high proportion of spliced reads, ", 
-        "so changes can help assess ambient removal in nuclear preparations. ",
-        "Spliced proportions also vary by cell type; a change alone does not establish that removal was successful.")
+        "making the spliced percentage a useful metric for evaluating the effectiveness of an ambient RNA removal method. ", 
+        "By examining changes in spliced percentages, we can assess how well the method performed in reducing ambient RNA contamination.")
     } else{
       spl_umis_pl_txt = paste0(
         "The plot shows the relationship between the number of UMIs and the percentage of spliced reads, separated by sample. ",
@@ -118,7 +118,7 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
     params_ls = add_args
 
   } else if (sel_rule == 'qc') {
-    req_names = c('your_name', 'affiliation', 'short_tag', 
+    req_names = c('your_name', 'affiliation', 'short_tag',
       'date_stamp', 'threads', 'metadata_f', 'qc_dt_f', 'cuts_f', 'batch_var',
       'doublet_real_f', 'doublet_artificial_f', 'doublet_summary_f', 'run_var',
       'min_cells', 'qc_hard_min_counts', 'qc_hard_min_feats', 'qc_hard_max_mito',
@@ -139,10 +139,32 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
   } else if (sel_rule == 'cell_cycle') {
     req_names = c('your_name', 'affiliation', 'short_tag', 'date_stamp', 'threads',
       'scores_f', 'marker_expression_f', 'origin_f', 'sensitivity_f',
-      'diagnostics_f', 'ellipse_f', 'coldata_f')
+      'diagnostics_f', 'ellipse_f', 'coldata_f', 'species')
 
     assert_that(all(req_names %in% add_args_names))
-    params_ls = add_args[req_names]
+
+    origin_is_manual = fread(add_args[['origin_f']])[['origin_method']][1] == 'manual'
+
+    shared_intro_txt = paste0(
+      "Non-cycling cells typically form one dense cluster in the projection, while actively cycling cells are spread more thinly around the rest of the \"loop\". ",
+      "Left unweighted, that dense cluster can dominate a simple average and pull the origin estimate towards it rather than the loop's true centre.")
+
+    if (origin_is_manual) {
+      origin_method_txt = paste0(shared_intro_txt,
+        "")
+      origin_panels_txt = paste0(
+        "The left panel shows all QC-passed cells as a density heatmap, the black cross marking the manually chosen origin, ",
+        "and a grey path connecting the density-weighted origin estimates that would have resulted at each percentile in `cyc_density_percentile_grid`. ",
+        "The right panel shows downsampled cells, chosen so that density is roughly equal across the embedding, with the same manually chosen origin marked.")
+    } else {
+      origin_method_txt = paste0(shared_intro_txt, " To avoid this, dense regions are down-weighted in inverse proportion to their density before averaging cell positions, with `cyc_density_percentile` setting the density threshold below which cells receive full, equal weight.")
+      origin_panels_txt = paste0(
+        "The left panel shows all QC-passed cells as a density heatmap, the black cross marking the chosen origin, ",
+        "and a grey path connecting the origin estimates obtained at each percentile in `cyc_density_percentile_grid`, showing how sensitive that choice is to this setting. ",
+        "The right panel shows downsampled cells, chosen so that density is roughly equal across the embedding, with the same chosen origin marked.")
+    }
+
+    params_ls = c(add_args[req_names], list(origin_method_txt = origin_method_txt, origin_panels_txt = origin_panels_txt))
 
   } else if (sel_rule == 'integration') {
     req_names = c('your_name', 'affiliation', 'short_tag', 
@@ -201,7 +223,8 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
 
   } else if (sel_rule == 'label_celltypes') {
     req_names = c('your_name', 'affiliation', 'short_tag', 'date_stamp', 'threads',
-      'int_f', 'guess_f_ls', 'labeller_ls', 'model_ls', 'hi_res_cl_ls', 'min_cl_prop_ls')
+      'int_f', 'guess_f_ls', 'labeller_ls', 'model_ls', 'hi_res_cl_ls', 'min_cl_prop_ls',
+      'label_specs_f_ls', 'coarse_label_specs_f_ls')
 
     assert_that(all(req_names %in% add_args_names))
 
@@ -213,6 +236,7 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
       'threads', 'zoom_dir', 'zoom_name', 'metadata_f', 'meta_vars_ls',
       'gtf_dt_f', 'qc_f', 'r_label_celltypes_f', 'zoom_lbls_f', 'zoom_label_files',
       'zoom_label_labellers', 'zoom_label_models', 'zoom_label_hi_res_cls',
+      'zoom_label_specs_fs', 'zoom_coarse_label_specs_fs',
       'zoom_original_lbls_f', 'zoom_lbls_col', 'zoom_sel_labels',
       'zoom_qc_min_counts', 'zoom_qc_max_counts', 'zoom_qc_min_feats', 'zoom_qc_max_feats',
       'zoom_qc_min_mito', 'zoom_qc_max_mito',
@@ -251,6 +275,29 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
       fgsea_txt   = ""
     }
 
+    do_label_celltypes = nzchar(add_args[['zoom_label_files']])
+    if (do_label_celltypes) {
+      zoom_label_section_title = "## Cell type labelling{.tabset}"
+      zoom_label_section_txt   = paste0("Project-level raw cell-type predictions were aggregated at the level of",
+        " high-resolution zoom clusters. The tabs below show how well cell-type predictions align with zoom clusters.")
+    } else {
+      zoom_label_section_title = ""
+      zoom_label_section_txt   = ""
+    }
+
+    .parse_zoom_thr = function(x) { x = trimws(x); if (x == "" || x == "None") NA_real_ else as.numeric(x) }
+    zoom_qc_values = c(
+      add_args[['zoom_qc_min_counts']], add_args[['zoom_qc_max_counts']],
+      add_args[['zoom_qc_min_feats']],  add_args[['zoom_qc_max_feats']],
+      add_args[['zoom_qc_min_mito']],   add_args[['zoom_qc_max_mito']],
+      add_args[['zoom_qc_min_splice']], add_args[['zoom_qc_max_splice']])
+    has_zoom_qc = any(!is.na(sapply(zoom_qc_values, .parse_zoom_thr)))
+    zoom_qc_note_txt = if (has_zoom_qc) {
+      "Additional QC thresholds were applied to the zoom subset before HVG detection and integration."
+    } else {
+      "No additional zoom-specific QC thresholds were applied."
+    }
+
     params_ls = c(
       add_args[req_names],
       list(meta_bars_title = meta_bars_title,
@@ -258,22 +305,79 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
            meta_umap_title = meta_umap_title,
            meta_umap_txt   = meta_umap_txt,
            fgsea_title     = fgsea_title,
-           fgsea_txt       = fgsea_txt))
+           fgsea_txt       = fgsea_txt,
+           zoom_qc_note_txt = zoom_qc_note_txt,
+           do_label_celltypes = do_label_celltypes,
+           zoom_label_section_title = zoom_label_section_title,
+           zoom_label_section_txt   = zoom_label_section_txt))
 
   } else if (sel_rule == 'join') {
-    req_names = c('your_name', 'affiliation', 'join_name', 'join_tag', 'is_join_zoom',
+    req_names = c('your_name', 'affiliation', 'join_name', 'join_tag',
       'join_int_dir', 'join_mkr_dir', 'ref_txome', 'mkr_sel_res',
       'int_res_ls', 'scprocess_dir', 'date_stamp', 'metadata_vars',
       'custom_mkr_names', 'custom_mkr_paths',
       'label_f_ls', 'labeller_ls', 'model_ls', 'hi_res_cl_ls', 'min_cl_prop_ls',
-      'mkr_min_cpm_mkr', 'mkr_min_cells', 'mkr_gsea_cut',
+      'label_specs_f_ls', 'coarse_label_specs_f_ls',
+      'mkr_min_cpm_mkr', 'mkr_min_cells', 'mkr_gsea_cut', 'mkr_adjust_project_id',
       'integration_f', 'qc_f', 'sample_meta_f', 'mkrs_f', 'pb_hvgs_f',
       'pb_plot_data_f',
       'fgsea_go_bp_f', 'fgsea_go_cc_f', 'fgsea_go_mf_f')
 
     assert_that(all(req_names %in% add_args_names))
 
-    params_ls = as.list(add_args[req_names])
+    mkr_adjust_txt = if (as.logical(add_args[['mkr_adjust_project_id']])) {
+      "`project_id` was included in the model to account for project-level technical differences."
+    } else {
+      ""
+    }
+
+    do_gsea = all(nzchar(c(add_args[['fgsea_go_bp_f']], add_args[['fgsea_go_cc_f']], add_args[['fgsea_go_mf_f']])))
+    if (do_gsea) {
+      fgsea_title = "## GSEA characterisation of clusters{.tabset}"
+      fgsea_txt   = paste0("Gene Set Enrichment Analysis (GSEA) was performed on marker genes for each cluster, using log fold change as the ranking variable.",
+        " The top 10 pathways, grouped into five categories and selected based on a significance threshold of 0.05, are displayed for each cluster.")
+    } else {
+      fgsea_title = ""
+      fgsea_txt   = ""
+    }
+
+    do_labels = nzchar(add_args[['label_f_ls']])
+    if (do_labels) {
+      label_section_title = "## Cell type labelling{.tabset}"
+      label_section_txt   = paste0("Raw cell-type predictions were aggregated predictions were then",
+        " aggregated at the level of high-resolution clusters via majority voting. The tabs below show how well",
+        " cell-type predictions align with clusters as well as with individual source projects.")
+    } else {
+      label_section_title = ""
+      label_section_txt   = ""
+    }
+
+    cfg_metadata_vars = add_args[['metadata_vars']] %>%
+      str_split(pattern = " ") %>% unlist() %>% trimws()
+    cfg_metadata_vars = cfg_metadata_vars[cfg_metadata_vars != ""]
+    meta_dt_names     = names(fread(add_args[['sample_meta_f']], nrows = 0))
+    metadata_vars     = intersect(cfg_metadata_vars, meta_dt_names)
+    composition_vars  = unique(c('project_id', metadata_vars))
+
+    composition_vars_desc = c('project identity', metadata_vars) %>%
+      paste(collapse = ', ') %>% stri_replace_last_fixed(",", " and")
+    comp_bars_txt = paste0("For each cluster the proportion of cells coming from samples associated with",
+      " specific values of ", composition_vars_desc, " is shown.")
+    comp_umap_txt = paste0("The plot shows a binned UMAP with facets corresponding to specific values of ",
+      composition_vars_desc,
+      ", which allows the evaluation of whether cells sharing certain annotations are particularly abundant in some clusters.")
+
+    params_ls = c(
+      as.list(add_args[setdiff(req_names, 'metadata_vars')]),
+      list(metadata_vars    = paste(metadata_vars, collapse = " "),
+           composition_vars = paste(composition_vars, collapse = " "),
+           comp_bars_txt    = comp_bars_txt,
+           comp_umap_txt    = comp_umap_txt,
+           mkr_adjust_txt   = mkr_adjust_txt,
+           fgsea_title      = fgsea_title,
+           fgsea_txt        = fgsea_txt,
+           label_section_title = label_section_title,
+           label_section_txt   = label_section_txt))
 
   } else if (sel_rule == 'index') {
     req_names = c('your_name', 'affiliation', 'short_tag', 'docs_dir', 'full_tag', 'date_stamp', 'mkr_sel_res', 'config_f', 'show_arv_uuids')
@@ -337,8 +441,6 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
       label_celltypes_link = sprintf("- Celltype labelling ([link](%s_label_celltypes.html))", short_tag)
     }
     
-    # Classifier training reports, for the project or a zoom, e.g.
-    # mini_train_xgboost_brain.html or mini_zoom_neurons_train_xgboost_neurons.html
     train_pattern = paste0('^', short_tag, '_(?:zoom_(.+)_)?train_(.+)\\.html$')
     train_mat     = str_match(htmls, train_pattern)
     train_htmls   = htmls[!is.na(train_mat[, 1])]
@@ -384,7 +486,6 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
       
       # Mask arv_uuids if show_arv_uuids is FALSE
       if (!add_args[['show_arv_uuids']]) {
-        # Replace arv_uuid values with "not shown" (handles arrays and single values)
         config_content = gsub('ar[a-z]{3}-[a-z0-9]{5}-[a-z0-9]{15}', 'not shown', config_content, ignore.case = FALSE)
       }
       

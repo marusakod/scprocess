@@ -23,6 +23,7 @@ zoom_names = c('your_name', 'affiliation', 'short_tag', 'date_stamp',
   'threads', 'zoom_dir', 'zoom_name', 'metadata_f', 'meta_vars_ls',
   'gtf_dt_f', 'qc_f', 'r_label_celltypes_f', 'zoom_lbls_f', 'zoom_label_files',
   'zoom_label_labellers', 'zoom_label_models', 'zoom_label_hi_res_cls',
+  'zoom_label_specs_fs', 'zoom_coarse_label_specs_fs',
   'zoom_original_lbls_f', 'zoom_lbls_col', 'zoom_sel_labels',
   'zoom_qc_min_counts', 'zoom_qc_max_counts', 'zoom_qc_min_feats', 'zoom_qc_max_feats',
   'zoom_qc_min_mito', 'zoom_qc_max_mito', 'zoom_qc_min_splice', 'zoom_qc_max_splice',
@@ -39,11 +40,17 @@ join_names = c('your_name', 'affiliation', 'join_name', 'join_tag',
   'int_res_ls', 'scprocess_dir', 'date_stamp', 'metadata_vars',
   'custom_mkr_names', 'custom_mkr_paths',
   'label_f_ls', 'labeller_ls', 'model_ls', 'hi_res_cl_ls', 'min_cl_prop_ls',
-  'mkr_min_cpm_mkr', 'mkr_min_cells', 'mkr_gsea_cut',
+  'label_specs_f_ls', 'coarse_label_specs_f_ls',
+  'mkr_min_cpm_mkr', 'mkr_min_cells', 'mkr_gsea_cut', 'mkr_adjust_project_id',
   'integration_f', 'qc_f', 'sample_meta_f', 'mkrs_f', 'pb_hvgs_f', 'pb_plot_data_f',
   'fgsea_go_bp_f', 'fgsea_go_cc_f', 'fgsea_go_mf_f')
+
+# the join's report text reads the metadata columns of the joint sample metadata
+sample_meta_f = tempfile(fileext = '.csv')
+writeLines(c('sample_id,project_id,var1', 's1,p1,a'), sample_meta_f)
 join_lines = substitute_template('join', 'resources/rmd_templates/join.Rmd.template',
-  dummy_args(join_names, list()))
+  dummy_args(join_names, list(mkr_adjust_project_id = 'FALSE',
+    sample_meta_f = sample_meta_f, metadata_vars = 'var1')))
 
 # zoom and join reports: fully substituted, with no classifier content
 for (lines in list(zoom_lines, join_lines)) {

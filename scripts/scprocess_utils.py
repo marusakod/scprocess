@@ -1404,15 +1404,17 @@ def _get_one_zoom_parameters(zoom_yaml_f, zoom_schema_f, config):
   zoom_config['zoom']['_original_labels_f'] = labels_f
   zoom_config['zoom']['sel_labels'] = sel_labels
 
-  # label_celltypes entries of the zoom: a labeller and model can appear once, and a label_map is
-  # a file in the project; matching them to the project's entries is done in get_zoom_label_entries
+  # label_celltypes entries of the zoom: a labeller and model can appear once, and label
+  # specification tables are files in the project; matching them to the project's entries is done
+  # in get_zoom_label_entries
   label_keys = [(entry['labeller'], entry['model']) for entry in label_overrides]
   if len(label_keys) != len(set(label_keys)):
     raise ValueError(
       f"zoom '{zoom_config['zoom']['name']}': label_celltypes lists the same labeller and model twice")
   for entry in label_overrides:
-    if 'label_map' in entry:
-      entry['label_map_f'] = str(_check_path_exists_in_project(entry['label_map'], config, what = "file"))
+    for key in ['label_specs_f', 'coarse_label_specs_f']:
+      if key in entry:
+        entry[key] = str(_check_path_exists_in_project(entry[key], config, what = "file"))
   zoom_config['zoom']['_label_overrides'] = label_overrides
 
   # point labels_f to the filtered labels output (produced by zoom_filter_cells_qc rule)
@@ -2212,21 +2214,7 @@ def get_labeller_parameters(config, schema_f, scdata_dir):
 
       get_xgboost_model_paths(entry, scdata_dir)
 
-    # resolve label_map_f
-    if 'label_map' in entry:
-      lm_path = _check_path_exists_in_project(entry['label_map'], config, what = "file")
-      entry['label_map_f'] = str(lm_path)
-    elif entry['labeller'] == 'celltypist':
-      default_lm = scdata_dir / 'celltypist' / f"{entry['model']}_label_map.csv"
-      entry['label_map_f'] = str(default_lm) if default_lm.is_file() else ''
-
-    if 'label_map_f' not in entry:
-      entry['label_map_f'] = ''
-
-    if entry['label_map_f'] != '':
-      lm_df = pl.read_csv(entry['label_map_f'], n_rows=5)
-      from train_xgboost import read_label_specs
-      read_label_specs(label_specs_f=entry['label_map_f'])
+    get_label_specs_paths(entry, config, scdata_dir)
 
     # add defaults
     for v in label_defaults:
@@ -2276,12 +2264,14 @@ def get_join_labeller_parameters(config, schema_f, scdata_dir):
     elif entry['labeller'] == 'scprocess':
       get_xgboost_model_paths(entry = entry, scdata_dir = scdata_dir)
 
+    get_label_specs_paths(entry, config, scdata_dir)
+
   return labeller_entries
 
 
 def get_xgboost_model_paths(entry, scdata_dir):
   # Shared with setup/inference; keep model-specific imports local.
-  from train_xgboost import read_label_specs, label_mapping, get_xgboost_model_info
+  from train_xgboost import get_xgboost_model_info
 
   # The registry has one row per installed model; exactly one must match the request.
   model_name  = entry['model']
@@ -2299,29 +2289,66 @@ def get_xgboost_model_paths(entry, scdata_dir):
     if not pathlib.Path(file_path).is_file():
       raise FileNotFoundError(f"XGBoost file missing: {file_path}; rerun scprocess setup")
 
-  # Optional specification paths may be absent or empty in the registry.
-  entry['label_specs_f']        = model_record.get('label_specs_f') or ''
-  entry['coarse_label_specs_f'] = model_record.get('coarse_label_specs_f') or ''
-  entry['label_map_f']          = model_record.get('label_map_f') or ''
-  if entry['label_specs_f']:
-    classes_df  = pl.read_csv(entry['cls_f'])
-    class_names = classes_df['class'].to_list()
-    fine_specs, _ = read_label_specs(
-      label_specs_f        = entry['label_specs_f'],
-      coarse_label_specs_f = entry['coarse_label_specs_f'],
-      labels               = class_names)
-
-    # A style-only specification table must not enable coarse-label mapping.
-    label_map = label_mapping(fine_specs)
-    if label_map:
-      entry['label_map_f'] = entry['label_specs_f']
-    else:
-      entry['label_map_f'] = ''
-
   # Verify the installed files' checksums and attach the model identity.
   identity = get_xgboost_model_info(entry['model_f'], model_name)
   entry.update(identity)
   return entry
+
+
+def get_label_specs_paths(entry, config, scdata_dir):
+
+  scdata_dir = pathlib.Path(scdata_dir)
+  model      = entry['model']
+
+  if entry['labeller'] == 'celltypist':
+    default_dir            = scdata_dir / 'celltypist'
+    default_specs_f        = default_dir / f"{model}_label_specs.csv"
+    default_coarse_specs_f = default_dir / f"{model}_coarse_label_specs.csv"
+    allowed_cls_f          = default_dir / 'allowed_cls' / f"{model}_allowed_cls.csv"
+    class_names_f          = allowed_cls_f if allowed_cls_f.is_file() else None
+  else:  # scprocess
+    default_dir            = scdata_dir / 'xgboost' / model
+    default_specs_f        = default_dir / f"{model}_label_specs.csv"
+    default_coarse_specs_f = default_dir / f"{model}_coarse_label_specs.csv"
+    class_names_f          = entry.get('cls_f')
+
+  user_specs_f  = entry.get('label_specs_f') or None
+  user_coarse_f = entry.get('coarse_label_specs_f') or None
+
+  if user_specs_f is not None:
+    entry['label_specs_f'] = str(_check_path_exists_in_project(user_specs_f, config, what = "file"))
+  else:
+    entry['label_specs_f'] = str(default_specs_f) if default_specs_f.is_file() else ''
+
+  if user_coarse_f is not None:
+    entry['coarse_label_specs_f'] = str(_check_path_exists_in_project(user_coarse_f, config, what = "file"))
+  else:
+    entry['coarse_label_specs_f'] = str(default_coarse_specs_f) if default_coarse_specs_f.is_file() else ''
+
+  entry['label_map_f'] = _get_label_map_f(
+    entry['label_specs_f'], entry['coarse_label_specs_f'], class_names_f)
+
+  return entry
+
+
+def _get_label_map_f(label_specs_f, coarse_label_specs_f, class_names_f = None):
+  """Return label_specs_f if it maps fine labels to coarse labels, otherwise ''.
+
+  Reading the tables also checks them, against the model's labels when class_names_f is
+  given. A style-only specification table must not enable coarse-label mapping.
+  """
+  from train_xgboost import read_label_specs, label_mapping
+
+  if not (label_specs_f or coarse_label_specs_f):
+    return ''
+
+  class_names = pl.read_csv(class_names_f)['label'].to_list() if class_names_f else None
+  fine_specs, _ = read_label_specs(
+    label_specs_f        = label_specs_f or None,
+    coarse_label_specs_f = coarse_label_specs_f or None,
+    labels               = class_names)
+
+  return label_specs_f if label_specs_f and label_mapping(fine_specs) else ''
 
 
 # --- join parameter helpers ---
@@ -2423,12 +2450,14 @@ def check_join_zoom_config(parent, spec, scprocess_dir, scdata_dir):
   if len(label_keys) != len(set(label_keys)):
     raise ValueError(f"Joined zoom '{name}': duplicate label_celltypes entry")
   for entry in overrides:
-    if 'label_map' in entry:
-      path = pathlib.Path(entry['label_map'])
+    for key in ['label_specs_f', 'coarse_label_specs_f']:
+      if key not in entry:
+        continue
+      path = pathlib.Path(entry[key])
       path = path if path.is_absolute() else pathlib.Path(parent['join']['proj_dir']) / path
       if not path.is_file():
         raise FileNotFoundError(path)
-      entry['label_map_f'] = str(path)
+      entry[key] = str(path)
   label_selection = {name: {
     'zoom': {**spec['zoom'], '_label_overrides': overrides},
     'integration': cfg['integration'],
@@ -2739,10 +2768,10 @@ def get_zoom_label_entries(zoom_params, labeller_params, zoom_name):
   """Return the label_celltypes entries shown in a zoom report, with the zoom's settings applied.
 
   A zoom selected by celltypist or scprocess labels always shows the entry that defined it.
-  Entries in the zoom's own label_celltypes add to that, and set hi_res_cl, min_cl_prop and
-  label_map for the zoom only; everything else comes from the project's entry with the same
-  labeller and model, e.g. a project entry with min_cl_prop 0.5 and a zoom entry with
-  min_cl_prop 0.2 -> the project entry with min_cl_prop 0.2.
+  Entries in the zoom's own label_celltypes add to that, and set hi_res_cl, min_cl_prop,
+  label_specs_f and coarse_label_specs_f for the zoom only; everything else comes from the
+  project's entry with the same labeller and model, e.g. a project entry with min_cl_prop 0.5
+  and a zoom entry with min_cl_prop 0.2 -> the project entry with min_cl_prop 0.2.
   """
   zoom_cfg  = zoom_params[zoom_name]['zoom']
   overrides = {(entry['labeller'], entry['model']): entry
@@ -2768,9 +2797,15 @@ def get_zoom_label_entries(zoom_params, labeller_params, zoom_name):
         f"{labeller}/{model}, got {len(matches)}")
 
     # project entry, then the zoom's own settings
-    entry = dict(matches[0])
-    entry.update({key: value for key, value in overrides.get((labeller, model), {}).items()
-      if key in ['hi_res_cl', 'min_cl_prop', 'label_map_f']})
+    entry          = dict(matches[0])
+    zoom_settings  = {key: value for key, value in overrides.get((labeller, model), {}).items()
+      if key in ['hi_res_cl', 'min_cl_prop', 'label_specs_f', 'coarse_label_specs_f']}
+    entry.update(zoom_settings)
+
+    # zoom specification tables can add or remove the grouping into coarse labels
+    if {'label_specs_f', 'coarse_label_specs_f'} & set(zoom_settings):
+      entry['label_map_f'] = _get_label_map_f(
+        entry.get('label_specs_f') or '', entry.get('coarse_label_specs_f') or '', entry.get('cls_f'))
     if entry['hi_res_cl'] not in cluster_cols:
       raise ValueError(
         f"Zoom '{zoom_name}': hi_res_cl {entry['hi_res_cl']} of label_celltypes {labeller}/{model} "
@@ -3387,23 +3422,9 @@ def check_join_config(config, join_schema_f, scdata_dir):
           f"h5ads YAML not found for project '{pid}': {h5ads_f}\n"
           f"  scprocess integration must be completed for this project before running join.")
 
-  # validate label_celltypes models and resolve paths
-  lbl_cfg     = config.get('label_celltypes', [])
-  if lbl_cfg:
-    lbl_schema_props = join_schema['properties']['label_celltypes']['items']['properties']
-    for entry in lbl_cfg:
-      for key, prop in lbl_schema_props.items():
-        if key not in entry and 'default' in prop:
-          entry[key] = prop['default']
-
-    typist_ls_f = scdata_dir / 'celltypist/celltypist_models.csv'
-    mdls_typist = pl.read_csv(typist_ls_f)['model'].to_list() if typist_ls_f.is_file() else []
-    for entry in lbl_cfg:
-      if entry['labeller'] == 'celltypist':
-        if entry['model'] not in mdls_typist:
-          raise ValueError(f"CellTypist model '{entry['model']}' not found. Valid: {', '.join(mdls_typist)}")
-      elif entry['labeller'] == 'scprocess':
-        get_xgboost_model_paths(entry, scdata_dir)
+  # validate label_celltypes models and resolve label-spec paths
+  if config.get('label_celltypes'):
+    config['label_celltypes'] = get_join_labeller_parameters(config, join_schema_f, scdata_dir)
 
   # check that each metadata_var is present in at least one project's sample
   # metadata file. Unlike the standard pipeline (which requires all vars in a

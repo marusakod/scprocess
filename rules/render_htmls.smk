@@ -375,7 +375,8 @@ if CELL_CYCLE_ENABLED:
       affiliation = config['project']['affiliation'],
       short_tag   = config['project']['short_tag'],
       date_stamp  = config['project']['date_stamp'],
-      proj_dir    = config['project']['proj_dir']
+      proj_dir    = config['project']['proj_dir'],
+      species     = config['cell_cycle']['_species']
     threads: 1
     retries: config['resources']['retries']
     conda:
@@ -401,7 +402,7 @@ if CELL_CYCLE_ENABLED:
           marker_expression_f='{input.marker_expression_f}',
           origin_f='{input.origin_f}', sensitivity_f='{input.sensitivity_f}',
           diagnostics_f='{input.diagnostics_f}', ellipse_f='{input.ellipse_f}',
-          coldata_f='{input.coldata_f}')"
+          coldata_f='{input.coldata_f}', species='{params.species}')"
       """
 
 
@@ -598,7 +599,9 @@ rule render_html_label_celltypes:
     labeller_ls     = [ entry['labeller']     for entry in LABELLER_PARAMS],
     model_ls        = [ entry['model']        for entry in LABELLER_PARAMS],
     hi_res_cl_ls    = [ entry['hi_res_cl']    for entry in LABELLER_PARAMS],
-    min_cl_prop_ls  = [ entry['min_cl_prop']  for entry in LABELLER_PARAMS]
+    min_cl_prop_ls  = [ entry['min_cl_prop']  for entry in LABELLER_PARAMS],
+    label_specs_f_ls        = ' '.join(entry.get('label_specs_f') or '' for entry in LABELLER_PARAMS),
+    coarse_label_specs_f_ls = ' '.join(entry.get('coarse_label_specs_f') or '' for entry in LABELLER_PARAMS)
   threads: 1
   retries: config['resources']['retries']
   resources:
@@ -636,7 +639,9 @@ rule render_html_label_celltypes:
       labeller_ls     = '{params.labeller_ls}',
       model_ls        = '{params.model_ls}',
       hi_res_cl_ls    = '{params.hi_res_cl_ls}',
-      min_cl_prop_ls  = '{params.min_cl_prop_ls}'
+      min_cl_prop_ls  = '{params.min_cl_prop_ls}',
+      label_specs_f_ls        = '{params.label_specs_f_ls}',
+      coarse_label_specs_f_ls = '{params.coarse_label_specs_f_ls}'
     )"
     """
 

@@ -233,8 +233,8 @@ rule zoom_filter_cells_qc:
     qc_max_mito   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['qc'].get('qc_max_mito'),
     qc_min_splice = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['qc'].get('qc_min_splice'),
     qc_max_splice = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['qc'].get('qc_max_splice'),
-    batch_var     = BATCH_VAR,
-    exclude_batches = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['zoom'].get('exclude', {}).get(BATCH_VAR, [])
+    exclude_sample_ids = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['zoom'].get('exclude', {}).get('sample_id', []),
+    exclude_pool_ids   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['zoom'].get('exclude', {}).get('pool_id', [])
   threads: 1
   retries: config['resources']['retries']
   resources:
@@ -262,8 +262,8 @@ rule zoom_filter_cells_qc:
         qc_max_mito   = params.qc_max_mito,
         qc_min_splice = params.qc_min_splice,
         qc_max_splice = params.qc_max_splice,
-        batch_var     = params.batch_var,
-        exclude_batches = params.exclude_batches
+        exclude_sample_ids = params.exclude_sample_ids,
+        exclude_pool_ids   = params.exclude_pool_ids
       )
 
 
@@ -1320,8 +1320,8 @@ rule zoom_train_xgboost_prepare:
     test_groups                      = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost'].get('test_groups', []),
     validation_group_var             = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_group_var'],
     validation_fraction              = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_fraction'],
-    validation_variable_combinations = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_variable_combinations'],
-    sampling_variable_combinations   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['sampling_variable_combinations'],
+    validation_balancing_groups = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_balancing_groups'],
+    sampling_balancing_groups   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['sampling_balancing_groups'],
     train_cells_per_label             = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['train_cells_per_label'],
     validation_cells_per_label        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_cells_per_label'],
     min_cells_per_label               = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['min_cells_per_label'],
@@ -1350,8 +1350,8 @@ rule zoom_train_xgboost_prepare:
       --test_groups {params.test_groups:q} \
       --validation_group_var {params.validation_group_var:q} \
       --validation_fraction {params.validation_fraction:q} \
-      --validation_variable_combinations {params.validation_variable_combinations:q} \
-      --sampling_variable_combinations {params.sampling_variable_combinations:q} \
+      --validation_balancing_groups {params.validation_balancing_groups:q} \
+      --sampling_balancing_groups {params.sampling_balancing_groups:q} \
       --train_cells_per_label {params.train_cells_per_label:q} \
       --validation_cells_per_label {params.validation_cells_per_label:q} \
       --min_cells_per_label {params.min_cells_per_label:q} \
@@ -1711,12 +1711,17 @@ rule render_html_zoom:
     batch_var             = BATCH_VAR,
     zoom_original_lbls_f  = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['zoom']['_original_labels_f'],
     zoom_lbls_col         = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['zoom']['labels_col'],
-    # one value per label_celltypes entry of the zoom, in the order of the aggregated labels files
+    # one value per label_celltypes entry of the zoom, in the order of the aggregated labels files;
+    # entries without a label specification table have an empty value
     zoom_label_labellers  = lambda wildcards: ' '.join(entry['labeller']
       for entry in get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)),
     zoom_label_models     = lambda wildcards: ' '.join(entry['model']
       for entry in get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)),
     zoom_label_hi_res_cls = lambda wildcards: ' '.join(entry['hi_res_cl']
+      for entry in get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)),
+    zoom_label_specs_fs   = lambda wildcards: ' '.join(entry.get('label_specs_f') or ''
+      for entry in get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)),
+    zoom_coarse_label_specs_fs = lambda wildcards: ' '.join(entry.get('coarse_label_specs_f') or ''
       for entry in get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)),
     zoom_sel_labels        = lambda wildcards: ','.join(ZOOM_PARAMS[wildcards.zoom_name]['zoom']['sel_labels']),
     zoom_qc_min_counts    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['qc'].get('qc_min_counts', ''),
@@ -1791,6 +1796,8 @@ rule render_html_zoom:
       zoom_label_hi_res_cls = '{params.zoom_label_hi_res_cls}',
       zoom_original_lbls_f = '{params.zoom_original_lbls_f}',
       zoom_lbls_col     = '{params.zoom_lbls_col}',
+      zoom_label_specs_fs = '{params.zoom_label_specs_fs}',
+      zoom_coarse_label_specs_fs = '{params.zoom_coarse_label_specs_fs}',
       zoom_sel_labels   = '{params.zoom_sel_labels}',
       zoom_qc_min_counts = '{params.zoom_qc_min_counts}',
       zoom_qc_max_counts = '{params.zoom_qc_max_counts}',
