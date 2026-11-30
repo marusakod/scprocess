@@ -209,7 +209,7 @@ if INT_PCA_METHOD == 'bpcells':
       int_paga_cl_res = get_paga_resolution(config['integration']),
       int_res_ls      = config['integration']['int_res_ls'],
       use_gpu         = config['integration']['int_use_gpu'],
-      tricycle_arg    = f'--tricycle_f {TRICYCLE_SCORES_F}' if CELL_CYCLE_ENABLED else ''
+      tricycle_f      = TRICYCLE_SCORES_F if CELL_CYCLE_ENABLED else ''
     threads: 1
     retries: config['resources']['retries']
     resources:
@@ -236,9 +236,9 @@ if INT_PCA_METHOD == 'bpcells':
         --res_ls_concat     "{params.int_res_ls}" \
         --integration_f     {output.integration_f} \
         --batch_var         {params.int_batch_var} \
-        {params.tricycle_arg} \
+        --tricycle_f={params.tricycle_f:q} \
+        --paga-cl-res={params.int_paga_cl_res:q} \
         $( [ "{params.int_use_paga}" == "True" ] && echo "--use-paga" ) \
-        $( [ "{params.int_use_paga}" == "True" ] && echo "--paga-cl-res {params.int_paga_cl_res}" ) \
         $( [ "{params.use_gpu}" == "True" ] && echo "--use-gpu" )
       """
 
@@ -269,7 +269,7 @@ else:
       int_paga_cl_res = get_paga_resolution(config['integration']),
       int_res_ls      = config['integration']['int_res_ls'],
       use_gpu         = config['integration']['int_use_gpu'],
-      tricycle_arg    = f'--tricycle_f {TRICYCLE_SCORES_F}' if CELL_CYCLE_ENABLED else ''
+      tricycle_f      = TRICYCLE_SCORES_F if CELL_CYCLE_ENABLED else ''
     threads: 1
     retries: config['resources']['retries']
     resources:
@@ -302,9 +302,9 @@ else:
         --res_ls_concat "{params.int_res_ls}" \
         --integration_f {output.integration_f} \
         --batch_var     {params.int_batch_var} \
-        {params.tricycle_arg} \
+        --tricycle_f={params.tricycle_f:q} \
+        --paga-cl-res={params.int_paga_cl_res:q} \
         $( [ "{params.int_use_paga}" == "True" ] && echo "--use-paga" ) \
-        $( [ "{params.int_use_paga}" == "True" ] && echo "--paga-cl-res {params.int_paga_cl_res}" ) \
         $( [ "{params.use_gpu}" == "True" ] && echo "--use-gpu" )
       """
 
@@ -335,10 +335,8 @@ rule make_clean_h5ads:
     sel_run         = lambda wildcards: get_run_for_one_batch(wildcards.batch, RUNS_TO_BATCHES),
     run_var         = RUN_VAR,
     batch_var       = BATCH_VAR,
-    cell_cycle_args = (
-      f'--cell_cycle_origin_f {TRICYCLE_ORIGIN_F} ' +
-      (f'--cell_cycle_regression_f {REGRESSION_SINGLETS_ONLY_F}' if CELL_CYCLE_REGRESSION else '')
-    ) if CELL_CYCLE_ENABLED else ''
+    cell_cycle_origin_f     = TRICYCLE_ORIGIN_F if CELL_CYCLE_ENABLED else '',
+    cell_cycle_regression_f = REGRESSION_SINGLETS_ONLY_F if CELL_CYCLE_REGRESSION else ''
   threads: 1
   retries: config['resources']['retries']
   resources:
@@ -363,7 +361,8 @@ rule make_clean_h5ads:
       {params.run_var} \
       {params.batch_var} \
       {output.clean_h5ad_f} \
-      {params.cell_cycle_args}
+      --cell_cycle_origin_f={params.cell_cycle_origin_f:q} \
+      --cell_cycle_regression_f={params.cell_cycle_regression_f:q}
     """
 
 

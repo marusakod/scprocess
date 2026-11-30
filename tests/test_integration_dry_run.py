@@ -88,12 +88,8 @@ include: {str(ROOT / 'rules/integration.smk')!r}
     assert result.returncode == 0, output
     commands = re.findall(r'--umap_n_iter\s+(\d+)', output)
     assert commands == ['1234'] * (2 if backend == 'bpcells' else 1), output
-    # Evaluate only the optional shell fragment, never the analysis command.
-    # This checks that disabled PAGA does not forward a None/empty resolution.
-    fragment = re.findall(r'\$\( \[ "(?:True|False)" == "True" \] && echo "--paga-cl-res [^"]+" \)', output)
-    assert len(fragment) == 1, output
-    effective = subprocess.check_output(['bash', '-c', 'printf "%s" ' + fragment[0]], text=True)
-    assert effective == (f'--paga-cl-res{paga_resolution}' if paga else '')
+    # optional values are passed as --flag=value; disabled PAGA passes an empty resolution
+    assert re.findall(r'--paga-cl-res=(\S*)', output) == [str(paga_resolution) if paga else ''], output
     if correction:
         assert len(re.findall(r"correction_centering\s*=\s*'" + correction + "'", output)) == 2, output
         assert 'pca_with_doublets' in output and 'pca_singlets_only' in output
@@ -102,4 +98,5 @@ include: {str(ROOT / 'rules/integration.smk')!r}
             assert len(re.findall(r"correction_centering\s*=\s*''", output)) == 2, output
             assert len(re.findall(r"harmonics\s*=\s*NULL", output)) == 2, output
             assert len(re.findall(r"ridge_lambda\s*=\s*NULL", output)) == 2, output
-    assert ('--tricycle_f' in output) == estimate_phase
+    tricycle_values = re.findall(r'--tricycle_f=(\S*)', output)
+    assert tricycle_values and all(bool(value) == estimate_phase for value in tricycle_values), output

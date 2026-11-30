@@ -353,14 +353,15 @@ def test_zoom_only_params_do_not_invalidate_standard_joins(parent_fixture, tmp_p
                              if line.startswith('JOIN_PARAMS=')))
     matrix = params['join_build_matrix']
     integration = params['join_integration']
-    assert integration['paga_cl_res'] == paga_resolution
+    # disabled PAGA gives an empty command-line value
+    assert integration['paga_cl_res'] == ('' if paga_resolution is None else paga_resolution)
     if zoom:
         assert matrix.pop('require_all_cells') == '--require-all-cells'
         assert integration.pop('retain_metadata') == '--retain-metadata'
     assert matrix == {'project_ids': 'p_a p_b'}
     assert set(integration) == {'embedding', 'n_dims', 'umap_n_iter', 'cl_method',
         'theta_concat', 'batch_var_concat', 'res_ls_concat', 'use_paga', 'paga_cl_res',
-        'int_use_gpu', 'pca_method'}
+        'int_use_gpu', 'precomputed_pca_f'}
 
 
 @pytest.mark.parametrize('zoom', [False, True])

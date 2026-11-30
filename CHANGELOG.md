@@ -22,6 +22,13 @@
   one canvas with equal panel widths, reserving separate space for legends.
   Narrow views stack the maps while keeping both panels square.
 
+- Optional command-line values (PAGA resolution, precomputed PCA, tricycle
+  scores and cell-cycle files) are always passed as `--flag=value`, where an
+  empty value means not set. Existing outputs rerun once, with everything
+  downstream: integration for joins and zooms, and for projects with
+  `int_use_paga: false`; integration and clean H5ADs for projects with
+  cell-cycle scoring.
+
 - Label aggregation in projects, zooms and joins reads each `label_celltypes`
   entry's `label_specs_f` directly; grouped labels are added only when that
   table has a `coarse_label` column. The internal `label_map_f` setting is

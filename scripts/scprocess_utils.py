@@ -1141,10 +1141,11 @@ def _check_hvg_parameters(config):
 
 
 def get_paga_resolution(integration):
-  """Read the validated resolution only when PAGA is enabled; supply no default."""
+  """Read the validated resolution when PAGA is enabled, otherwise '' (an empty command-line
+  value); supply no default."""
   if integration['int_use_paga']:
     return integration['int_paga_cl_res']
-  return None
+  return ''
 
 
 # check parameters for integration

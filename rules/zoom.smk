@@ -974,7 +974,7 @@ rule zoom_run_integration:
     zoom_int_paga_cl_res  = lambda wildcards: get_paga_resolution(ZOOM_PARAMS[wildcards.zoom_name]['integration']),
     zoom_int_res_ls       = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['integration']['int_res_ls'],
     zoom_int_use_gpu      = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['integration']['int_use_gpu'],
-    zoom_pca_method       = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['integration']['int_pca_method'],
+    precomputed_pca_f     = lambda wildcards, input: str(input.pca_f),
     batch_var             = BATCH_VAR,
   threads: 8
   retries: config['resources']['retries']
@@ -1006,10 +1006,10 @@ rule zoom_run_integration:
       --res_ls_concat "{params.zoom_int_res_ls}" \
       --integration_f {output.integration_f} \
       --batch_var     {params.batch_var} \
+      --paga-cl-res={params.zoom_int_paga_cl_res:q} \
+      --precomputed_pca_f={params.precomputed_pca_f:q} \
       $( [ "{params.zoom_int_use_paga}" == "True" ] && echo "--use-paga" ) \
-      $( [ "{params.zoom_int_use_paga}" == "True" ] && echo "--paga-cl-res {params.zoom_int_paga_cl_res}" ) \
-      $( [ "{params.zoom_int_use_gpu}" == "True" ] && echo "--use-gpu" ) \
-      $( [ "{params.zoom_pca_method}" == "bpcells" ] && echo "--precomputed_pca_f {input.pca_f}" )
+      $( [ "{params.zoom_int_use_gpu}" == "True" ] && echo "--use-gpu" )
     """
 
 

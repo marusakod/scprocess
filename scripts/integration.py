@@ -734,6 +734,11 @@ def _adata_filter_out_doublets(all_hvg_mat, cells_df, dbl_data):
   return adata
 
 
+def _optional_value(value):
+  """Read an optional command-line value; empty means not provided, e.g. --tricycle_f= -> None."""
+  return value or None
+
+
 def _positive_int(value):
   value = int(value)
   if value < 1:
@@ -766,14 +771,14 @@ if __name__ == "__main__":
   parser_run_integration.add_argument('--res_ls_concat',  type = str)
   parser_run_integration.add_argument('--integration_f',  type = str)
   parser_run_integration.add_argument('--batch_var',      type = str)
-  parser_run_integration.add_argument('--tricycle_f',     type = str)
+  parser_run_integration.add_argument('--tricycle_f',     type = _optional_value)
   parser_run_integration.add_argument("-g", "--use-gpu",  action='store_true',
     help='Use GPU-accelerated libraries if available.'  
   )
   parser_run_integration.add_argument("-p", "--use-paga",  action='store_true',
     help='Use PAGA as initialization for UMAP.'
   )
-  parser_run_integration.add_argument("--paga-cl-res",  type = str,
+  parser_run_integration.add_argument("--paga-cl-res",  type = _optional_value,
     help='The resolution of the PAGA cluster to use for initialization of UMAP.'
   )
 
@@ -811,10 +816,10 @@ if __name__ == "__main__":
   parser_final.add_argument('--res_ls_concat', type=str, required=True)
   parser_final.add_argument('--integration_f', type=str, required=True)
   parser_final.add_argument('--batch_var', type=str, required=True)
-  parser_final.add_argument('--tricycle_f', type=str)
+  parser_final.add_argument('--tricycle_f', type=_optional_value)
   parser_final.add_argument('-g', '--use-gpu', action='store_true')
   parser_final.add_argument('-p', '--use-paga', action='store_true')
-  parser_final.add_argument('--paga-cl-res', type=str)
+  parser_final.add_argument('--paga-cl-res', type=_optional_value)
 
   # parser for run_zoom_integration
   parser_run_zoom_integration = subparsers.add_parser('run_zoom_integration')
@@ -844,10 +849,10 @@ if __name__ == "__main__":
   parser_run_zoom_integration.add_argument("-p", "--use-paga",  action='store_true',
     help='Use PAGA as initialization for UMAP.'
   )
-  parser_run_zoom_integration.add_argument("--paga-cl-res",  type = str,
+  parser_run_zoom_integration.add_argument("--paga-cl-res",  type = _optional_value,
     help='The resolution of the PAGA cluster to use for initialization of UMAP.'
   )
-  parser_run_zoom_integration.add_argument('--precomputed_pca_f', type = str, default = None,
+  parser_run_zoom_integration.add_argument('--precomputed_pca_f', type = _optional_value, default = None,
     help='Path to pre-computed PCA embeddings CSV.gz (from BPCells). Skips normalization and PCA.')
   parser_run_zoom_integration.add_argument('--retain-metadata', action='store_true',
     help='Retain additional coldata fields, including parent labels, in joined zoom output.')

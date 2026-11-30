@@ -440,7 +440,7 @@ rule join_integration:
     use_paga          = config['integration']['int_use_paga'],
     paga_cl_res       = get_paga_resolution(config['integration']),
     int_use_gpu       = config['integration']['int_use_gpu'],
-    pca_method        = INT_PCA_METHOD,
+    precomputed_pca_f = joint_pca_f if INT_PCA_METHOD == 'bpcells' else '',
     **({'retain_metadata': JOIN_RETAIN_METADATA} if JOIN_ZOOM_PARAMS else {})
   retries: config['resources']['retries']
   resources:
@@ -468,11 +468,11 @@ rule join_integration:
       --batch_var_concat "{params.batch_var_concat}" \
       --res_ls_concat    "{params.res_ls_concat}" \
       --integration_f    {output.integration_f} \
+      --paga-cl-res={params.paga_cl_res:q} \
+      --precomputed_pca_f={params.precomputed_pca_f:q} \
       {JOIN_RETAIN_METADATA} \
       $( [ "{params.use_paga}" == "True" ] && echo "--use-paga" ) \
-      $( [ "{params.use_paga}" == "True" ] && echo "--paga-cl-res {params.paga_cl_res}" ) \
-      $( [ "{params.int_use_gpu}" == "True" ] && echo "--use-gpu" ) \
-      $( [ "{params.pca_method}" == "bpcells" ] && echo "--precomputed_pca_f {input.pca_f}" )
+      $( [ "{params.int_use_gpu}" == "True" ] && echo "--use-gpu" )
     """
 
 
