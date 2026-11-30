@@ -872,7 +872,7 @@ if __name__ == "__main__":
     from packaging.version import Version
     if Version(sc.__version__) < Version('0.16.1'):
       raise RuntimeError('GPU integration requires rapids-singlecell >= 0.16.1; '
-        'rebuild the workflow integration environment from envs/integration.yaml')
+        'rebuild the workflow integration environment from envs/integration/integration.yaml')
     import scanpy.external as sce
     import rmm
     from rmm.allocators.cupy import rmm_cupy_allocator

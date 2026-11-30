@@ -186,7 +186,7 @@ run's calling settings, and unavailable artificial scores must not be invented.
 
 **scprocess** is a Snakemake pipeline for automated processing of single-cell and single-nuclei RNA-seq data from 10x Genomics technology. It orchestrates a series of bioinformatics steps from raw reads through QC, ambient RNA removal, dimensionality reduction, batch correction, and marker gene detection.
 
-Stack: Python 3.12 + R + Snakemake (version pinned in `envs/scprocess_*.yaml`), with conda environments managed per rule.
+Stack: Python 3.12 + R + Snakemake (version pinned in `envs/scprocess/scprocess_*.yaml`), with conda environments managed per rule.
 
 ## Common Commands
 
@@ -323,18 +323,18 @@ Built-in XGBoost classifiers are defined by manifests in `resources/xgboost/*.js
 
 ### Conda Environments
 
-Each rule specifies a `conda:` environment file from `envs/`; `rules/create_envs.smk` lists every rule environment:
-- `envs/scprocess_local.yaml` — main environment (Python, Snakemake, scanpy, polars, etc.; no h5py, so rules that read H5AD headers use `label_celltypes.yaml`); `scprocess_{slurm,lsf,pbs,sge}.yaml` are the same environment plus the scheduler's Snakemake executor plugin
-- `envs/alevin_fry.yaml` — alignment
-- `envs/rlibs.yaml` — R libraries (edgeR, fgsea, ggplot2)
-- `envs/rlibs_bpcells.yaml` — R libraries plus BPCells (edgeR.bp markers, join pseudobulks)
-- `envs/hvgs.yaml`, `envs/ambientr.yaml`, `envs/py_env.yaml` — HVG, ambient and general Python steps
-- `envs/integration.yaml` — GPU-compatible scanpy/rapids stack
-- `envs/bpcells_pca.yaml` — BPCells for disk-backed PCA (integration, zoom and join)
-- `envs/label_celltypes.yaml` — CellTypist and XGBoost prediction, and CPU XGBoost training
-- `envs/train_xgboost_gpu.yaml` — GPU XGBoost training (`use_gpu: true`)
-- `envs/tricycle.yaml` — cell-cycle scoring
-- `envs/shiny.yaml` — Shiny app build environment (BPCells, zellkonverter, shiny, shinydashboard, ComplexHeatmap, Seurat, etc.)
+Each rule specifies a `conda:` environment file from `envs/`; `rules/create_envs.smk` lists every rule environment. Envs live in `envs/<name>/<name>.yaml`, alongside a `pixi.toml`/`pixi.lock` (the regeneratable source of the yaml and pin file — not consumed by Snakemake directly) and an `envs/<name>/<name>.linux-64.pin.txt`. Snakemake natively discovers that pin file next to the yaml (same basename, `.{platform}.pin.txt` suffix) and uses it to build the env via `conda create --file` (bypassing the solver, bit-for-bit reproducible), falling back to solving the yaml if the pin is missing or fails — see `snakemake/deployment/conda.py`. The explicit-spec pin format can't represent pip-only packages, so any env with a `pip:` section needs an `envs/<name>/<name>.post-deploy.sh` to install those after either path (see `integration` and `rlibs`).
+- `envs/scprocess/scprocess_{local,slurm,lsf,pbs,sge,htcondor}.yaml` — the driver environment (Python, Snakemake, polars, jsonschema, plotly, arvados-python-client, plus `conda`/`conda-libmamba-solver` so Snakemake's own `--use-conda` has a conda to shell out to); the 5 non-`local` variants add only that scheduler's Snakemake executor plugin (`sge`'s is pip-only, installed via that yaml's `pip:` section). All 6 come from one `envs/scprocess/pixi.toml` using pixi features/environments with a shared `solve-group`, so they agree on every shared package version. No rule uses this env (not even `scprocess_local`) — it's purely the manual bootstrap env, created via the top-level `create_scprocess_env [scheduler]` script (defaults to `local`), not through Snakemake at all. `_find_env_path_from_yaml()` in the `scprocess` entrypoint matches either a `.yaml` or a `.pin.txt` Snakemake-stored spec copy when locating an already-built env (e.g. for rendering the HTML index via the `rlibs` env) — needed because pin-based builds leave a `.pin.txt` copy, not a `.yaml` one.
+- `envs/alevin_fry/alevin_fry.yaml` — alignment
+- `envs/rlibs/rlibs.yaml` — R libraries (edgeR, fgsea, ggplot2)
+- `envs/rlibs_bpcells/rlibs_bpcells.yaml` — R libraries plus BPCells (edgeR.bp markers, join pseudobulks)
+- `envs/hvgs/hvgs.yaml`, `envs/ambientr/ambientr.yaml`, `envs/py_env/py_env.yaml` — HVG, ambient and general Python steps
+- `envs/integration/integration.yaml` — GPU-compatible scanpy/rapids stack
+- `envs/bpcells_pca/bpcells_pca.yaml` — BPCells for disk-backed PCA (integration, zoom and join)
+- `envs/label_celltypes/label_celltypes.yaml` — CellTypist and XGBoost prediction, and CPU XGBoost training
+- `envs/train_xgboost_gpu/train_xgboost_gpu.yaml` — GPU XGBoost training (`use_gpu: true`)
+- `envs/tricycle/tricycle.yaml` — cell-cycle scoring
+- `envs/shiny/shiny.yaml` — Shiny app build environment (BPCells, zellkonverter, shiny, shinydashboard, ComplexHeatmap, Seurat, etc.)
 
 ### Shiny App (`resources/shiny/`)
 

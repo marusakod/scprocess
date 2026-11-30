@@ -23,67 +23,35 @@ If you plan to use `CellBender` for ambient RNA correction, you will also need A
     ```bash
      git clone https://github.com/marusakod/scprocess.git
     ```
-  
-2.  Create a Conda environment:
-    
-    Navigate into the {{sc}} directory and create a Conda environment. Choose the appropriate command based on your operating environment (local machine or one of the supported job schedulers).
 
-    === "local"
-        ```bash
-        conda env create -f envs/scprocess_local.yaml
-        ```
+2.  Add {{sc}} to your PATH.
 
-    === "SLURM"
-        ```bash
-        conda env create -f envs/scprocess_slurm.yaml
-        ```
-
-    === "LSF"
-        ```bash
-        conda env create -f envs/scprocess_lsf.yaml
-        ```
-
-    === "PBS"
-        ```bash
-        conda env create -f envs/scprocess_pbs.yaml
-        ```
-
-    === "SGE"
-        ```bash
-        conda env create -f envs/scprocess_sge.yaml
-        ```
-
-    === "HTCondor"
-        ```bash
-        conda env create -f envs/scprocess_htcondor.yaml
-        ```
-
-    If you are using a job scheduler, remember to also review the [Cluster setup](#cluster-setup) section below.
-
-
-    !!! note "Tested environments"
-        Only the `local` and `SLURM` Conda environments have been tested.
-
-3.  Add {{sc}} to your PATH. 
-    
     Open your `~/.bashrc` file and add the following line:
 
     ```bash
     export PATH=/PATH/TO/YOUR/FOLDER/scprocess:${PATH}
     ```
-    
-    Verify the installation by:
 
-    * Reloading your `~/.bashrc` file: 
-      ```bash
-      source ~/.bashrc
-      ```
-    
-    * Activating the {{sc}} Conda environment and checking for help messages:
-      ```bash
-      conda activate scprocess
-      scprocess
-      ```
+    Then reload it:
+    ```bash
+    source ~/.bashrc
+    ```
+
+3.  Create the {{sc}} Conda environment:
+
+    Run `create_scprocess_env`, optionally naming your job scheduler (defaults to `local` if omitted):
+
+    ```bash
+    create_scprocess_env [local|slurm|lsf|pbs|sge|htcondor]
+    ```
+
+    If you are using a job scheduler, remember to also review the [Cluster setup](#cluster-setup) section below.
+
+    Verify the installation by activating the {{sc}} Conda environment and checking for help messages:
+    ```bash
+    conda activate scprocess
+    scprocess
+    ```
 
 
 ## {{sc}} data directory setup

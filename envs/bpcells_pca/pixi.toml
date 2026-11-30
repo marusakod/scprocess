@@ -1,0 +1,13 @@
+[workspace]
+name = "bpcells_pca"
+channels = ["conda-forge", "bioconda"]
+platforms = ["linux-64"]
+
+[dependencies]
+r-base = "==4.4.3"
+r-bpcells = "==0.3.1"
+r-matrix = "*"
+r-hdf5r = "*"
+"r-data.table" = "*"
+"r-r.utils" = "*"
+r-yaml = "*"

@@ -5,22 +5,6 @@ suppressPackageStartupMessages({
 })
 
 
-#' Compute PCA from one or more 10x HDF5 matrices using BPCells streaming.
-#'
-#' Normalization and scaling match the project integration path: library-size
-#' normalization to 1e4, log1p, per-gene centring and unit-variance scaling,
-#' followed by an upper cap of 10. The scaled matrix remains lazy.
-#'
-#' @param counts_h5_fs One or more compatible 10x HDF5 count matrices.
-#' @param n_dims Number of principal components.
-#' @param out_pca_f Output CSV.gz containing cell_id and pca_* columns.
-#' @param coldata_f Optional cell metadata used for full-transcriptome library
-#'   sizes. When absent, selected-matrix column sums are used (join behavior).
-#' @param cells_f Optional one-column ordered cell selection file.
-#' @param exclude_mito Subtract subsets_mito_sum from total library size.
-#' @param scale_factor Library-size normalization target.
-#' @param max_value Upper cap applied after gene scaling.
-#' @param n_threads Threads for native BPCells SVD matrix-vector products.
 run_bpcells_pca <- function(
     counts_h5_fs, n_dims, out_pca_f, coldata_f = NULL, cells_f = NULL,
     exclude_mito = FALSE, scale_factor = 1e4, max_value = 10,
@@ -113,7 +97,7 @@ run_bpcells_pca <- function(
 .check_bpcells_residual_api <- function(version = utils::packageVersion("BPCells")) {
   if (as.character(version) != "0.3.1") {
     stop("Cell-cycle ridge correction requires the validated BPCells 0.3.1 ",
-         "residual API; use envs/bpcells_pca.yaml (found ", version, ").")
+         "residual API; use envs/bpcells_pca/bpcells_pca.yaml (found ", version, ").")
   }
 }
 

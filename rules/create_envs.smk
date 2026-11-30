@@ -11,7 +11,6 @@ RULE_ENV_NAMES = [
   'py_env',
   'rlibs',
   'rlibs_bpcells',
-  'scprocess_local',
   'shiny',
   'train_xgboost_gpu',
   'tricycle'
@@ -30,6 +29,6 @@ for env_name in RULE_ENV_NAMES:
     output:
       f'.scprocess_create_env_{env_name}'
     conda:
-      f'../envs/{env_name}.yaml'
+      f'../envs/{env_name}/{env_name}.yaml'
     shell:
       'touch {output}'

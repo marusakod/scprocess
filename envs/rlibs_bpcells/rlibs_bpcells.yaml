@@ -1,0 +1,42 @@
+name: rlibs_bpcells
+channels:
+- https://raw.githubusercontent.com/marusakod/edger.bp/conda-channel
+- conda-forge
+- bioconda
+- nodefaults
+dependencies:
+- r-base ==4.5.3 h502d0c9_3
+- r-bpcells ==0.3.1 r45hd5d28ae_1
+- r-edger-bp ==0.1.2 r45_0
+- sysroot_linux-64 ==2.17 h0157908_18
+- r-data.table *
+- r-matrix *
+- r-purrr *
+- r-assertthat *
+- r-yaml *
+- r-forcats *
+- r-stringr *
+- r-magrittr *
+- r-circlize *
+- r-viridis *
+- r-scales *
+- r-rcolorbrewer *
+- r-ggplot2 *
+- r-ggbeeswarm *
+- r-ggrepel *
+- r-ggh4x *
+- r-patchwork *
+- r-readxl *
+- r-strex *
+- r-seriation *
+- r-r.utils *
+- bioconductor-complexheatmap *
+- bioconductor-edger ==4.8.2 r45h262fe30_1
+- bioconductor-limma ==3.66.0 r45h01b2380_0
+- bioconductor-deseq2 *
+- bioconductor-singlecellexperiment *
+- bioconductor-scater *
+- bioconductor-biocparallel *
+- bioconductor-rhdf5 *
+- bioconductor-fgsea *
+- r-rhpcblasctl *

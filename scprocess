@@ -736,7 +736,7 @@ def _render_index(scprocess_dir, config, setup_cfg, config_path):
   """
 
   # get env
-  rlibs_f     = scprocess_dir / 'envs/rlibs.yaml'
+  rlibs_f     = scprocess_dir / 'envs/rlibs/rlibs.yaml'
   env_path    = _find_env_path_from_yaml(scprocess_dir, setup_cfg, rlibs_f)  
   if not env_path:
     raise RuntimeError("Could not find a Snakemake conda environment matching rlibs. "
@@ -823,17 +823,25 @@ def _find_env_path_from_yaml(scprocess_dir, setup_cfg, source_yaml):
   if not os.path.exists(conda_dir):
     return None
 
-  # Look for all .yaml files in the snakemake conda folder
+  # When a matching <name>.<platform>.pin.txt sits next to the yaml, Snakemake
+  # builds the env from that pin file instead and stores a ".pin.txt" copy
+  # (not ".yaml") alongside the built env. Match against either spec type.
+  source_specs = [(".yaml", source_yaml)]
+  for pin_file in sorted(source_yaml.parent.glob(f"{source_yaml.stem}.*.pin.txt")):
+    source_specs.append((".pin.txt", pin_file.resolve()))
+
+  # Look for all matching spec files in the snakemake conda folder
   for f in os.listdir(conda_dir):
-    if f.endswith(".yaml"):
-      potential_match = conda_dir / f
-      
-      # Compare the content of your rlibs.yaml with Snakemake's copy
-      if filecmp.cmp(source_yaml, potential_match, shallow=False):
-        # The env directory is the filename minus the ".yaml" extension
-        env_path = conda_dir / f.replace(".yaml", "")
-        if env_path.is_dir():
-          return env_path
+    for suffix, source_f in source_specs:
+      if f.endswith(suffix):
+        potential_match = conda_dir / f
+
+        # Compare the content of your spec file with Snakemake's copy
+        if filecmp.cmp(source_f, potential_match, shallow=False):
+          # The env directory is the filename minus the spec suffix
+          env_path = conda_dir / f[: -len(suffix)]
+          if env_path.is_dir():
+            return env_path
 
   return None
 

@@ -38,7 +38,7 @@ if TRAIN_XGB_PARAMS is not None:
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
         'train_xgboost_prepare', 'time', attempt)
     log: f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_training_metadata.csv.gz.log'
-    conda: '../envs/label_celltypes.yaml'
+    conda: '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py prepare \
@@ -111,7 +111,7 @@ if TRAIN_XGB_PARAMS is not None:
     log: f'{logs_dir}/train_xgboost/train_xgboost_{TRAIN_XGB_PARAMS["xgboost_tag"]}_{DATE_STAMP}.log'
     benchmark: f'{benchmark_dir}/train_xgboost/train_xgboost_{TRAIN_XGB_PARAMS["xgboost_tag"]}_{DATE_STAMP}.benchmark.txt'
     conda:
-      '../envs/train_xgboost_gpu.yaml' if TRAIN_XGB_PARAMS['use_gpu'] else '../envs/label_celltypes.yaml'
+      '../envs/train_xgboost_gpu/train_xgboost_gpu.yaml' if TRAIN_XGB_PARAMS['use_gpu'] else '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py train \
@@ -170,7 +170,7 @@ if TRAIN_XGB_PARAMS is not None:
     log: f'{logs_dir}/train_xgboost/train_xgboost_predict_{TRAIN_XGB_PARAMS["xgboost_tag"]}_{{chunk}}_{DATE_STAMP}.log'
     benchmark: f'{benchmark_dir}/train_xgboost/train_xgboost_predict_{TRAIN_XGB_PARAMS["xgboost_tag"]}_{{chunk}}_{DATE_STAMP}.benchmark.txt'
     conda:
-      '../envs/label_celltypes.yaml'
+      '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/label_celltypes.py xgboost_batches \
@@ -207,7 +207,7 @@ if TRAIN_XGB_PARAMS is not None:
       mem_mb  = 2048,
       runtime = 5
     log: f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_specs.log'
-    conda: '../envs/label_celltypes.yaml'
+    conda: '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py specs \
@@ -239,7 +239,7 @@ if TRAIN_XGB_PARAMS is not None:
     log: f'{logs_dir}/train_xgboost/train_xgboost_combine_{TRAIN_XGB_PARAMS["xgboost_tag"]}_{DATE_STAMP}.log'
     benchmark: f'{benchmark_dir}/train_xgboost/train_xgboost_combine_{TRAIN_XGB_PARAMS["xgboost_tag"]}_{DATE_STAMP}.benchmark.txt'
     conda:
-      '../envs/label_celltypes.yaml'
+      '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py combine \
@@ -268,7 +268,7 @@ if TRAIN_XGB_PARAMS is not None:
     log: f'{logs_dir}/train_xgboost/train_xgboost_depth_evaluation_{TRAIN_XGB_PARAMS["xgboost_tag"]}_{DATE_STAMP}.log'
     benchmark: f'{benchmark_dir}/train_xgboost/train_xgboost_depth_evaluation_{TRAIN_XGB_PARAMS["xgboost_tag"]}_{DATE_STAMP}.benchmark.txt'
     conda:
-      '../envs/label_celltypes.yaml'
+      '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py depth \

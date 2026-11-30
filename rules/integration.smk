@@ -44,7 +44,7 @@ if INT_PCA_METHOD == 'bpcells':
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'time', attempt)
     conda:
-      '../envs/bpcells_pca.yaml'
+      '../envs/bpcells_pca/bpcells_pca.yaml'
     benchmark:
       f'{benchmark_dir}/integration/preliminary_pca_{DATE_STAMP}.benchmark.txt'
     log:
@@ -105,7 +105,7 @@ if INT_PCA_METHOD == 'bpcells':
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'time', attempt)
     conda:
-      '../envs/integration.yaml'
+      '../envs/integration/integration.yaml'
     benchmark:
       f'{benchmark_dir}/integration/classify_additional_doublets_{DATE_STAMP}.benchmark.txt'
     log:
@@ -158,7 +158,7 @@ if INT_PCA_METHOD == 'bpcells':
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'time', attempt)
     conda:
-      '../envs/bpcells_pca.yaml'
+      '../envs/bpcells_pca/bpcells_pca.yaml'
     benchmark:
       f'{benchmark_dir}/integration/final_pca_{DATE_STAMP}.benchmark.txt'
     log:
@@ -216,7 +216,7 @@ if INT_PCA_METHOD == 'bpcells':
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'time', attempt)
     conda:
-      '../envs/integration.yaml'
+      '../envs/integration/integration.yaml'
     benchmark:
       f'{benchmark_dir}/integration/run_integration_{DATE_STAMP}.benchmark.txt'
     log:
@@ -276,7 +276,7 @@ else:
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'time', attempt)
     conda:
-      '../envs/integration.yaml'
+      '../envs/integration/integration.yaml'
     benchmark:
       f'{benchmark_dir}/integration/run_integration_{DATE_STAMP}.benchmark.txt'
     log:
@@ -349,7 +349,7 @@ rule make_clean_h5ads:
   log:
     f'{logs_dir}/integration/make_clean_h5ads_{{batch}}_{DATE_STAMP}.log'
   conda:
-    '../envs/integration.yaml'
+    '../envs/integration/integration.yaml'
   shell: """
     exec &>> {log}
 
@@ -401,7 +401,7 @@ checkpoint assign_prediction_chunks:
   log:
     f'{logs_dir}/integration/assign_prediction_chunks_{DATE_STAMP}.log'
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/label_celltypes.py assign_prediction_chunks \
@@ -425,7 +425,7 @@ rule convert_h5ad_to_sce:
   log:
     f'{logs_dir}/integration/convert_h5ad_to_sce_{{batch}}_{DATE_STAMP}.log'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell:"""
     exec &>> {log}
     

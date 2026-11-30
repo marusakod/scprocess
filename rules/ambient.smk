@@ -255,7 +255,7 @@ if config['ambient']['ambient_method'] in ['decontx_background', 'decontx_cluste
     log: 
       f'{logs_dir}/ambient/run_decontx_{{run}}_{DATE_STAMP}.log'
     conda: 
-      '../envs/ambientr.yaml'
+      '../envs/ambientr/ambientr.yaml'
     shell:"""
 
       exec &>> {log}
@@ -309,7 +309,7 @@ if config['ambient']['ambient_method'] == 'none':
     threads: 4
     retries: config['resources']['retries']
     conda:
-      '../envs/ambientr.yaml'
+      '../envs/ambientr/ambientr.yaml'
     resources:
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_cell_calling', 'memory', attempt, wildcards.run),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_cell_calling', 'time', attempt, wildcards.run)
@@ -362,7 +362,7 @@ rule get_barcode_qc_metrics:
   threads: 1
   retries: config['resources']['retries']
   conda:
-    '../envs/ambientr.yaml'
+    '../envs/ambientr/ambientr.yaml'
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'get_barcode_qc_metrics', 'memory', attempt, wildcards.run),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'get_barcode_qc_metrics', 'time', attempt, wildcards.run)

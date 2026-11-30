@@ -1,0 +1,26 @@
+# Match the validated CUDA-12 / RAPIDS-25.12 / RSC-0.16.1 GPU test stack.
+# Direct dependencies only: let the solver resolve compatible transitive packages.
+[workspace]
+name = "rapids_singlecell"
+channels = ["rapidsai", "nvidia", "conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+python = "==3.12"
+cuda-version = "==12.9"
+cudf = "==25.12"
+cugraph = "==25.12.02"
+cuml = "==25.12"
+cuvs = "==25.12"
+rmm = "==25.12"
+cupy = "*"
+scanpy = "==1.11.4"
+scipy = "*"
+h5py = "*"
+polars = "*"
+python-igraph = "*"
+leidenalg = "*"
+
+[pypi-dependencies]
+harmonypy = "==0.0.10"
+rapids-singlecell-cu12 = "==0.16.1"

@@ -72,8 +72,8 @@ class TestJoinLabelWildcards(unittest.TestCase):
     rule_block = self.source.split(f"rule {rule_name}:", 1)[1].split(
       f"rule {next_rule_name}:", 1
     )[0]
-    self.assertIn("'../envs/label_celltypes.yaml'", rule_block)
-    self.assertNotIn("'../envs/hvgs.yaml'", rule_block)
+    self.assertIn("'../envs/label_celltypes/label_celltypes.yaml'", rule_block)
+    self.assertNotIn("'../envs/hvgs/hvgs.yaml'", rule_block)
 
   def test_join_label_script_rules_use_label_celltypes_environment(self):
     self.assert_rule_uses_label_celltypes_environment(

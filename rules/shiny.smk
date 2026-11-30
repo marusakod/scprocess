@@ -201,7 +201,7 @@ rule build_shiny_data:
     mem_mb  = lambda wildcards, attempt, input: _shiny_data_resource('build_shiny_data', 'build_shiny_app', input, 'memory', attempt),
     runtime = lambda wildcards, attempt, input: _shiny_data_resource('build_shiny_data', 'build_shiny_app', input, 'time', attempt)
   log:   f'{logs_dir}/shiny/build_shiny_data_{_main_app_tag}_{DATE_STAMP}.log'
-  conda: '../envs/shiny.yaml'
+  conda: '../envs/shiny/shiny.yaml'
   shell: """
     exec &>> {log}
     mkdir -p {params.deploy_dir}
@@ -272,7 +272,7 @@ rule configure_shiny_app:
     mem_mb  = 1024,
     runtime = 5
   log:   f'{logs_dir}/shiny/configure_shiny_app_{_main_app_tag}_{DATE_STAMP}.log'
-  conda: '../envs/shiny.yaml'
+  conda: '../envs/shiny/shiny.yaml'
   shell: """
     exec &>> {log}
     mkdir -p {params.deploy_dir}
@@ -331,7 +331,7 @@ rule build_zoom_shiny_data:
     mem_mb  = lambda wildcards, attempt, input: _shiny_data_resource('build_zoom_shiny_data', 'build_zoom_shiny_app', input, 'memory', attempt),
     runtime = lambda wildcards, attempt, input: _shiny_data_resource('build_zoom_shiny_data', 'build_zoom_shiny_app', input, 'time', attempt)
   log:   f'{logs_dir}/shiny/build_zoom_shiny_data_{{zoom_name}}_{DATE_STAMP}.log'
-  conda: '../envs/shiny.yaml'
+  conda: '../envs/shiny/shiny.yaml'
   shell: """
     exec &>> {log}
     mkdir -p {params.deploy_dir}
@@ -407,7 +407,7 @@ rule configure_zoom_shiny_app:
     mem_mb  = 1024,
     runtime = 5
   log:   f'{logs_dir}/shiny/configure_zoom_shiny_app_{{zoom_name}}_{DATE_STAMP}.log'
-  conda: '../envs/shiny.yaml'
+  conda: '../envs/shiny/shiny.yaml'
   shell: """
     exec &>> {log}
     mkdir -p {params.deploy_dir}

@@ -28,17 +28,22 @@ def _create_envs_list():
 
 
 def test_create_envs_covers_every_rule_environment():
-    # environments named by conda: directives in workflow rules, e.g. '../envs/rlibs.yaml' -> 'rlibs'
+    # environments named by conda: directives in workflow rules, e.g. '../envs/rlibs/rlibs.yaml' -> 'rlibs'
     rule_envs = set()
     for smk_f in (ROOT / 'rules').glob('*.smk'):
         if smk_f.name == 'create_envs.smk':
             continue
-        rule_envs.update(re.findall(r"envs/([A-Za-z0-9_]+)\.yaml", smk_f.read_text()))
+        rule_envs.update(
+            re.findall(r"envs/([A-Za-z0-9_]+)/\1\.yaml", smk_f.read_text())
+        )
 
     env_names = _create_envs_list()
     assert len(env_names) == len(set(env_names))
     assert set(env_names) == rule_envs
-    assert all((ROOT / 'envs' / f'{name}.yaml').is_file() for name in env_names)
+    assert all(
+        (ROOT / 'envs' / name / f'{name}.yaml').is_file()
+        for name in env_names
+    )
 
 
 def test_create_envs_uses_run_conda_prefix(cli, tmp_path, monkeypatch):

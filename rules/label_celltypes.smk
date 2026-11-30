@@ -53,7 +53,7 @@ rule run_celltypist:
   log:
     f'{logs_dir}/label_celltypes/run_celltypist_{{model}}_{{chunk}}_{DATE_STAMP}.log'
   conda: 
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell:"""
     exec &>> {log}
 
@@ -89,7 +89,7 @@ rule run_scprocess_labeller:
   log:
     f'{logs_dir}/label_celltypes/run_scprocess_labeller_{{model}}_{{chunk}}_{DATE_STAMP}.log'
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
 
@@ -125,7 +125,7 @@ rule merge_labels:
   log:
     f'{logs_dir}/label_celltypes/merge_labels_{{labeller}}_{{model}}_{DATE_STAMP}.log'
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell:"""
     exec &>> {log}
 
@@ -156,7 +156,7 @@ if _names_entries:
     log:
       f'{logs_dir}/label_celltypes/save_cluster_names_{{labeller}}_{{model}}_{DATE_STAMP}.log'
     conda:
-      '../envs/scprocess_local.yaml'
+      '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/label_celltypes.py save_cluster_names \

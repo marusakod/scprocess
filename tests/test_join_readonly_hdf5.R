@@ -1,6 +1,6 @@
 # Run each tiny regression in its existing workflow environment:
-# envs/rlibs_bpcells.yaml: Rscript tests/test_join_readonly_hdf5.R markers
-# envs/bpcells_pca.yaml:   Rscript tests/test_join_readonly_hdf5.R pca
+# envs/rlibs_bpcells/rlibs_bpcells.yaml: Rscript tests/test_join_readonly_hdf5.R markers
+# envs/bpcells_pca/bpcells_pca.yaml:   Rscript tests/test_join_readonly_hdf5.R pca
 suppressPackageStartupMessages({
   library(BPCells)
   library(Matrix)

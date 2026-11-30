@@ -43,7 +43,7 @@ rule render_html_mapping:
   log:
     f'{logs_dir}/render_htmls/render_html_mapping_{DATE_STAMP}.log'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -110,7 +110,7 @@ if config['multiplexing']['demux_type'] == "hto":
     log:
       f'{logs_dir}/render_htmls/render_html_multiplexing_{DATE_STAMP}.log'
     conda:
-      '../envs/rlibs.yaml'
+      '../envs/rlibs/rlibs.yaml'
     shell: """
       exec &>> {log}
 
@@ -170,7 +170,7 @@ rule render_html_ambient:
   threads: 4
   retries: config['resources']['retries']
   conda:
-    '../envs/ambientr.yaml'
+    '../envs/ambientr/ambientr.yaml'
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_ambient', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_ambient', 'time', attempt)
@@ -244,7 +244,7 @@ rule render_html_qc:
   threads: 1
   retries: config['resources']['retries'] 
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_qc', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_qc', 'time', attempt)
@@ -315,7 +315,7 @@ if CAN_CALC_AMBIENT_GENES:
     threads: 1
     retries: config['resources']['retries']
     conda:
-      '../envs/rlibs.yaml'
+      '../envs/rlibs/rlibs.yaml'
     resources:
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_hvgs', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_hvgs', 'time', attempt)
@@ -380,7 +380,7 @@ if CELL_CYCLE_ENABLED:
     threads: 1
     retries: config['resources']['retries']
     conda:
-      '../envs/rlibs.yaml'
+      '../envs/rlibs/rlibs.yaml'
     resources:
       mem_mb = 4096,
       runtime = 30
@@ -431,7 +431,7 @@ rule render_html_integration:
   threads: 1
   retries: config['resources']['retries']
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_integration', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_integration', 'time', attempt)
@@ -522,7 +522,7 @@ rule render_html_marker_genes:
         f"fgsea_go_mf_f = '{input.get('fgsea_go_mf_f', '')}',"
       ]
     ).strip()
-  conda: '../envs/rlibs.yaml'
+  conda: '../envs/rlibs/rlibs.yaml'
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_marker_genes', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_marker_genes', 'time', attempt)
@@ -608,7 +608,7 @@ rule render_html_label_celltypes:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_label_celltypes', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_label_celltypes', 'time', attempt)
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   benchmark:
     f'{benchmark_dir}/render_htmls/render_html_label_celltypes_{DATE_STAMP}.benchmark.txt'
   log:
@@ -688,7 +688,7 @@ if TRAIN_XGB_PARAMS is not None:
     log: f'{logs_dir}/train_xgboost/render_html_train_xgboost_{DATE_STAMP}.log'
     benchmark: f'{benchmark_dir}/train_xgboost/render_html_train_xgboost_{DATE_STAMP}.benchmark.txt'
     conda:
-      '../envs/rlibs.yaml'
+      '../envs/rlibs/rlibs.yaml'
     shell: """
       exec &>> {log}
       # copy R scripts to code directory
