@@ -442,7 +442,8 @@ def test_join_zoom_shiny_paths(parent_fixture, tmp_path):
     out.mkdir(parents=True)
     tag = ctx['tag']
     for stem, suffix in [('h5ads_clean_paths', '.yaml'), ('joint_sample_meta', '.csv'),
-                         ('integrated_dt', '.csv.gz'), ('pb_marker_genes', '.csv.gz'), ('pb_hvgs', '.csv.gz')]:
+                         ('integrated_dt', '.csv.gz'), ('paga_nodes', '.csv'), ('paga_edges', '.csv'),
+                         ('pb_marker_genes', '.csv.gz'), ('pb_hvgs', '.csv.gz')]:
         res = '_0.2' if stem.startswith('pb_') else ''
         (out / f'{stem}_{tag}{res}_2026-09-15{suffix}').touch()
     env = {k: v for k, v in os.environ.items() if not k.startswith('SNAKEMAKE_')}

@@ -38,6 +38,17 @@ class TestShinyRuleSplit(unittest.TestCase):
     self.assertIn("get_zoom_shiny_optional_inputs", configure)
     self.assertIn("deploy_inputs   = _shiny_deploy_inputs", configure)
 
+  def test_data_rules_pass_paga_tables(self):
+    # the PAGA view of the app is built from the integration PAGA tables
+    data_blocks = [
+      rule_block(self.source, "build_shiny_data", "configure_shiny_app"),
+      rule_block(self.source, "build_zoom_shiny_data", "configure_zoom_shiny_app"),
+    ]
+    for data in data_blocks:
+      for name in ["paga_nodes_f", "paga_edges_f"]:
+        self.assertRegex(data, rf"\n    {name} += ")
+        self.assertIn(f"{name}  = '{{input.{name}}}'", data)
+
   def test_resource_lookups_name_defined_rules(self):
     # get_resources() raises at job submission for an undefined rule name, which a
     # dry run does not catch (e.g. the zoom data rule still naming build_zoom_shiny_app)

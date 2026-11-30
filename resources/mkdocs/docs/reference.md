@@ -680,7 +680,7 @@ sample_id:
 * `int_dbl_threshold_method`: method for setting the cluster-level doublet threshold - clusters exceeding this proportion of doublets are removed. `adaptive` estimates the cutoff automatically; `manual` uses a user-defined cutoff (`int_dbl_cl_prop`).
 * `int_dbl_cl_prop`: cutoff for the `manual` method. Required when `int_dbl_threshold_method` is `manual`. Should be omitted if `int_dbl_threshold_method` is `adaptive`.
 * `int_umap_n_iter`: number of steps used to optimize the UMAP layout.
-* `int_use_paga`: if `true`, initialize the UMAP using Partition-based graph abstraction (PAGA) results. PAGA graphs for all resolutions in `int_res_ls` are saved (`paga_nodes_*.csv`, `paga_edges_*.csv`) and shown in the integration report either way.
+* `int_use_paga`: if `true`, initialize the UMAP using Partition-based graph abstraction (PAGA) results. PAGA graphs for all resolutions in `int_res_ls` are saved (`paga_nodes_*.csv`, `paga_edges_*.csv`) and shown in the integration report either way; the Shiny app shows the graph at `mkr_sel_res`.
 * `int_paga_cl_res`: clustering resolution whose PAGA layout initializes the UMAP. Must be a value listed in `int_res_ls`. Only used when `int_use_paga` is `true`.
 * `int_pca_method`: `bpcells` streams normalized, scaled expression data from disk for PCA. `in_memory` loads expression matrix into memory and computes PCA via `Scanpy` (CPU) or `RAPIDS-singlecell` (GPU, if `int_use_gpu` is set).
 * `int_use_gpu`: boolean; whether to use GPU acceleration (`RAPIDS-singlecell`). If GPU is not available, `Scanpy` will be used.

@@ -13,6 +13,11 @@
   initialises the UMAP, and UMAPs are unchanged. Integration reruns once for
   existing outputs, with everything downstream.
 
+- Shiny apps show the PAGA graph at `mkr_sel_res` with the "PAGA view" switch
+  in the Explore clusters tab, omitting connectivities below 0.05 as in the
+  reports. `build_shiny_data` and `build_zoom_shiny_data` read the PAGA tables;
+  an app whose data predate them is configured without the switch.
+
 - Joined zooms accept `label_celltypes` entries matching the parent join's
   models, reusing its cell-level predictions with zoom-specific aggregation
   and report tabs. Model selection and per-zoom overrides follow project zooms;

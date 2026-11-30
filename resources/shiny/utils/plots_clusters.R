@@ -183,7 +183,8 @@ plot_cluster_paga <- function(pos_dt, mat_dt, weight_cut = 0.2, col_pal) {
     scale_linewidth_continuous(breaks = scales::pretty_breaks(), range = c(weight_cut, 4), limits = c(weight_cut, 1)) +
     scale_alpha_continuous(breaks = scales::pretty_breaks(), range = c(weight_cut, 1),  limits = c(weight_cut, 1)) +
     scale_size_continuous(
-      range  = c(1, 12),
+      range  = c(0, 12),
+      limits = c(0, NA),
       breaks = c(1e2, 3e2, 1e3, 3e3, 1e4, 3e4, 5e4) %>% sqrt,
       labels = c('100', '300', '1k', '3k', '10k', '30k', '50k')
     ) +

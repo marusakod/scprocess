@@ -180,6 +180,8 @@ rule build_shiny_data:
     h5ads_yaml_f  = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
     sample_meta_f = _sample_meta_f,
     integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
+    paga_nodes_f  = f'{int_dir}/paga_nodes_{FULL_TAG}_{DATE_STAMP}.csv',
+    paga_edges_f  = f'{int_dir}/paga_edges_{FULL_TAG}_{DATE_STAMP}.csv',
     mkrs_f        = f'{mkr_dir}/pb_marker_genes_{FULL_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.csv.gz',
     pb_hvgs_f     = f'{mkr_dir}/pb_hvgs_{FULL_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.csv.gz',
   output:
@@ -211,6 +213,8 @@ rule build_shiny_data:
       source('{scprocess_dir}/scripts/shiny.R')
       make_shiny_app_scprocess(
         integration_f = '{input.integration_f}',
+        paga_nodes_f  = '{input.paga_nodes_f}',
+        paga_edges_f  = '{input.paga_edges_f}',
         h5ads_yaml_f  = '{input.h5ads_yaml_f}',
         sample_meta_f = '{input.sample_meta_f}',
         mkrs_f        = '{input.mkrs_f}',
@@ -308,6 +312,8 @@ rule build_zoom_shiny_data:
     h5ads_yaml_f  = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
     sample_meta_f = _sample_meta_f,
     integration_f = lambda wc: f'{zoom_dir}/{wc.zoom_name}/integrated_dt_{FULL_TAG}_{wc.zoom_name}_{DATE_STAMP}.csv.gz',
+    paga_nodes_f  = lambda wc: f'{zoom_dir}/{wc.zoom_name}/paga_nodes_{FULL_TAG}_{wc.zoom_name}_{DATE_STAMP}.csv',
+    paga_edges_f  = lambda wc: f'{zoom_dir}/{wc.zoom_name}/paga_edges_{FULL_TAG}_{wc.zoom_name}_{DATE_STAMP}.csv',
     mkrs_f        = lambda wc: (f'{zoom_dir}/{wc.zoom_name}/pb_marker_genes_{FULL_TAG}_{wc.zoom_name}'
                                 f'_{ZOOM_PARAMS[wc.zoom_name]["marker_genes"]["mkr_sel_res"]}_{DATE_STAMP}.csv.gz'),
     pb_hvgs_f     = lambda wc: (f'{zoom_dir}/{wc.zoom_name}/pb_hvgs_{FULL_TAG}_{wc.zoom_name}'
@@ -341,6 +347,8 @@ rule build_zoom_shiny_data:
       source('{scprocess_dir}/scripts/shiny.R')
       make_shiny_app_scprocess(
         integration_f = '{input.integration_f}',
+        paga_nodes_f  = '{input.paga_nodes_f}',
+        paga_edges_f  = '{input.paga_edges_f}',
         h5ads_yaml_f  = '{input.h5ads_yaml_f}',
         sample_meta_f = '{input.sample_meta_f}',
         mkrs_f        = '{input.mkrs_f}',

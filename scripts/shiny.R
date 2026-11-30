@@ -9,10 +9,16 @@ suppressPackageStartupMessages({
   library("strex")
 })
 
+# PAGA view of the Explore clusters tab: connections weaker than this are not drawn, as in the
+# integration reports (PAGA_MIN_CONNECTIVITY in scripts/integration.R)
+SHINY_PAGA_WEIGHT_CUT = 0.05
+
 
 #' Build Shiny app from scprocess outputs
 #'
 #' @param integration_f  Path to integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz
+#' @param paga_nodes_f   Path to paga_nodes_{FULL_TAG}_{DATE_STAMP}.csv (PAGA for each resolution)
+#' @param paga_edges_f   Path to paga_edges_{FULL_TAG}_{DATE_STAMP}.csv
 #' @param h5ads_yaml_f   Path to h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml (maps batch -> h5ad path)
 #' @param sample_meta_f  Path to sample metadata CSV (config['project']['sample_metadata'])
 #' @param mkrs_f         Path to pb_marker_genes_{FULL_TAG}_{res}_{DATE_STAMP}.csv.gz
@@ -44,7 +50,7 @@ suppressPackageStartupMessages({
 #'                        or an object with optional keys 'palette', 'colours', and 'values'.
 #' @param n_cores        Number of data.table threads
 make_shiny_app_scprocess <- function(
-  integration_f, h5ads_yaml_f, sample_meta_f,
+  integration_f, paga_nodes_f, paga_edges_f, h5ads_yaml_f, sample_meta_f,
   mkrs_f, pb_hvgs_f, fgsea_bp_f = "", fgsea_cc_f = "", fgsea_mf_f = "",
   deploy_dir, scprocess_dir,
   app_tag, date_stamp, mkr_sel_res,
@@ -290,6 +296,12 @@ make_shiny_app_scprocess <- function(
   repel_pos_dt <- .compute_repel_positions(all_meta, centroids_dt)
   fwrite(repel_pos_dt, out_fs["out_repel_pos_f"])
 
+  # PAGA for the app's clustering, for the PAGA view of the Explore clusters tab
+  message("Processing PAGA")
+  paga_ls <- .make_shiny_paga(paga_nodes_f, paga_edges_f, cluster_col, analysis_clusters)
+  fwrite(paga_ls$mat, out_fs["out_paga_mat_f"])
+  fwrite(paga_ls$pos, out_fs["out_paga_pos_f"])
+
   # Copy annotation.csv if supplied
   if (!is.null(annot)) {
     fwrite(annot, annotation_dest)
@@ -499,7 +511,7 @@ make_shiny_app_scprocess <- function(
       sample_col   = "sample_id",
       logo_f       = NULL,
       gsets_f      = NULL,
-      include_paga = NULL
+      include_paga = list(paga_weight_cut = SHINY_PAGA_WEIGHT_CUT)
     ),
     app = list(
       app_title    = app_title,
@@ -629,6 +641,9 @@ configure_shiny_app_scprocess <- function(
   if (length(normalised_pals) > 0)
     meta_section$palettes <- normalised_pals
 
+  # PAGA view when the data build wrote the PAGA tables
+  has_paga <- all(file.exists(out_fs[c("out_paga_mat_f", "out_paga_pos_f")]))
+
   shinyconfig <- list(
     date_stamp = date_stamp,
     data_dir = "data",
@@ -636,7 +651,7 @@ configure_shiny_app_scprocess <- function(
       sample_col = "sample_id",
       logo_f = NULL,
       gsets_f = NULL,
-      include_paga = NULL
+      include_paga = if (has_paga) list(paga_weight_cut = SHINY_PAGA_WEIGHT_CUT) else NULL
     ),
     app = list(
       app_title = app_title,
@@ -801,10 +816,42 @@ configure_shiny_app_scprocess <- function(
     out_cluster_meta_f    = paste0(app_tag, "-shiny_cluster_meta-",    date_stamp, ".csv.gz"),
     out_cell_meta_f       = paste0(app_tag, "-shiny_cell_meta-",       date_stamp, ".csv.gz"),
     out_centroids_f       = paste0(app_tag, "-shiny_centroids-",       date_stamp, ".csv.gz"),
-    out_repel_pos_f       = paste0(app_tag, "-shiny_repel_pos-",       date_stamp, ".csv.gz")
+    out_repel_pos_f       = paste0(app_tag, "-shiny_repel_pos-",       date_stamp, ".csv.gz"),
+    out_paga_mat_f        = paste0(app_tag, "-shiny_paga_mat-",        date_stamp, ".csv.gz"),
+    out_paga_pos_f        = paste0(app_tag, "-shiny_paga_pos-",        date_stamp, ".csv.gz")
   )
   data_dir <- gsub("/$", "", data_dir)
   sapply(fs, function(f) file.path(data_dir, f))
+}
+
+
+# PAGA tables in the layout the app reads, for one clustering, e.g. 'RNA_snn_res.0.5':
+# positions (cluster, paga1, paga2) and a cluster x cluster matrix of connectivities with
+# n_cells, zero for unconnected pairs; rows and columns in sorted cluster order, as in the app.
+# PAGA is computed on the clean cells, so its clusters must be the app's clusters.
+.make_shiny_paga <- function(paga_nodes_f, paga_edges_f, cluster_col, analysis_clusters) {
+  nodes_dt <- fread(paga_nodes_f, colClasses = list(character = "cluster")) %>%
+    .[ cluster_res == cluster_col ]
+  edges_dt <- fread(paga_edges_f, colClasses = list(character = c("cluster_1", "cluster_2"))) %>%
+    .[ cluster_res == cluster_col ]
+  assert_that(nrow(nodes_dt) > 0,
+    msg = paste("PAGA nodes table has no rows for", cluster_col, ":", paga_nodes_f))
+
+  clusters <- sort(nodes_dt$cluster)
+  assert_that(identical(clusters, sort(analysis_clusters)),
+    msg = paste("PAGA clusters for", cluster_col, "differ from the clusters in the integration table"))
+  nodes_dt <- nodes_dt[ match(clusters, cluster) ]
+  pos_dt   <- nodes_dt[, .(cluster, paga1 = paga_x, paga2 = paga_y) ]
+
+  # each pair is stored once, so fill both halves of the matrix
+  conn_mat <- matrix(0, length(clusters), length(clusters), dimnames = list(clusters, clusters))
+  pairs    <- cbind(match(edges_dt$cluster_1, clusters), match(edges_dt$cluster_2, clusters))
+  assert_that(!anyNA(pairs), msg = "PAGA edges refer to clusters missing from the nodes table")
+  conn_mat[ pairs ]            <- edges_dt$connectivity
+  conn_mat[ pairs[, c(2, 1)] ] <- edges_dt$connectivity
+  mat_dt   <- cbind(nodes_dt[, .(cluster, n_cells) ], as.data.table(conn_mat))
+
+  list(mat = mat_dt, pos = pos_dt)
 }
 
 
