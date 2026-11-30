@@ -521,6 +521,25 @@ def test_join_zoom_reuses_model_selection_and_overrides(labelled_parent):
     assert get_join_zoom_source_selection_parameters(cfg, ctx) == before
 
 
+def test_join_zoom_all_label_entries(labelled_parent):
+    parent, spec, scdata, config_f, *_ = labelled_parent
+    spec['label_celltypes'] = 'all'
+    spec['marker_genes'] = {'mkr_sel_res': 0.5}
+
+    # the parent's default hi_res_cl (RNA_snn_res.2) must be one of the zoom's clusterings
+    spec['integration'] = {'int_res_ls': [0.5]}
+    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+    with pytest.raises(ValueError, match="add its resolution to the zoom's int_res_ls"):
+        resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+
+    # with that resolution, every parent model is shown with the parent's settings
+    spec['integration'] = {'int_res_ls': [0.5, 2]}
+    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+    cfg, _ = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+    assert [(e['model'], e['hi_res_cl'], e['min_cl_prop']) for e in cfg['label_celltypes']] == [
+        ('test_model', 'RNA_snn_res.2', 0.7), ('other_model', 'RNA_snn_res.2', 0.7)]
+
+
 @pytest.mark.parametrize('change,match', [
     ({'model': 'missing'}, 'expected exactly one entry'),
     ({'hi_res_cl': 'RNA_snn_res.99'}, 'is not a clustering'),

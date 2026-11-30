@@ -160,12 +160,13 @@
   this way; one selected by `celltypist` or `scprocess` labels still shows the
   entry that defined it, and can add more. Each entry names a `labeller` and
   `model` of the project and can set `hi_res_cl`, `min_cl_prop`,
-  `label_specs_f` and `coarse_label_specs_f` for the zoom only. The predictions
-  are re-aggregated over the zoom's own high-resolution clusters, and no
-  classifier is rerun; `hi_res_cl` must be a clustering of the zoom. The report
-  shows the labels in their own Cell type labelling section, after the
-  clustering diagnostics, with a tab for each labeller and model when there are
-  several.
+  `label_specs_f` and `coarse_label_specs_f` for the zoom only;
+  `label_celltypes: all` shows every project entry with its project settings.
+  The predictions are re-aggregated over the zoom's own high-resolution
+  clusters, and no classifier is rerun; `hi_res_cl` must be a clustering of
+  the zoom. The report shows the labels in their own Cell type labelling
+  section, after the clustering diagnostics, with a tab for each labeller and
+  model when there are several.
 - The aggregated labels file of a zoom is now written for each labeller and
   model, as `aggregated_labels_FULL_TAG_ZOOM_LABELLER_MODEL_DATE.csv.gz`, and
   always from the project's predictions for the cells in the zoom. Zooms

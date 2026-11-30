@@ -1354,7 +1354,8 @@ def _get_one_zoom_parameters(zoom_yaml_f, zoom_schema_f, config):
 
   # the zoom's label_celltypes entries only refine the project's entries, so keep them out of
   # the merge below, which would replace the project's whole list
-  label_overrides = zoom_config.pop('label_celltypes', [])
+  label_overrides = _get_zoom_label_selection(zoom_config.pop('label_celltypes', []),
+    config.get('label_celltypes', []), f"zoom '{zoom_config['zoom']['name']}'")
 
   # start with defaults, overwrite with config values
   defaults      = config.copy()
@@ -2444,7 +2445,8 @@ def check_join_zoom_config(parent, spec, scprocess_dir, scdata_dir):
   schema_f = pathlib.Path(scprocess_dir) / 'resources/schemas/join.schema.json'
   cfg = check_join_config(cfg, schema_f, scdata_dir)
   # Reuse project-zoom selection and override checks for the parent join's models.
-  overrides = spec.get('label_celltypes', [])
+  overrides = _get_zoom_label_selection(spec.get('label_celltypes', []),
+    parent.get('label_celltypes', []), f"Joined zoom '{name}'")
   label_keys = [(entry['labeller'], entry['model']) for entry in overrides]
   if len(label_keys) != len(set(label_keys)):
     raise ValueError(f"Joined zoom '{name}': duplicate label_celltypes entry")
@@ -2763,6 +2765,18 @@ def get_shiny_targets(config, scprocess_dir, scdata_dir, dryrun, zoom_name=None)
   return [str(docs_dir / f"shiny_zoom_{zoom_name}" / f".shiny_built_{date_stamp}")], proj_dir
 
 
+def _get_zoom_label_selection(zoom_label_celltypes, parent_label_celltypes, zoom_desc):
+  """Return a zoom's label_celltypes list; 'all' selects every entry of the parent config, e.g.
+  'all' with parent entries celltypist/A and scprocess/B -> [{'labeller': 'celltypist', 'model': 'A'},
+  {'labeller': 'scprocess', 'model': 'B'}], each then shown with the parent's settings.
+  """
+  if zoom_label_celltypes != 'all':
+    return zoom_label_celltypes
+  if not parent_label_celltypes:
+    raise ValueError(f"{zoom_desc}: label_celltypes: all needs label_celltypes entries in the parent config")
+  return [{'labeller': entry['labeller'], 'model': entry['model']} for entry in parent_label_celltypes]
+
+
 def get_zoom_label_entries(zoom_params, labeller_params, zoom_name):
   """Return the label_celltypes entries shown in a zoom report, with the zoom's settings applied.
 
@@ -2808,7 +2822,8 @@ def get_zoom_label_entries(zoom_params, labeller_params, zoom_name):
       raise ValueError(
         f"Zoom '{zoom_name}': hi_res_cl {entry['hi_res_cl']} of label_celltypes {labeller}/{model} "
         f"is not a clustering of the zoom; choose one of {', '.join(cluster_cols)} "
-        "(set by integration.int_res_ls)")
+        "(set by integration.int_res_ls): add its resolution to the zoom's int_res_ls, or set "
+        "hi_res_cl for this model in the zoom's label_celltypes list")
     entries.append(entry)
 
   return entries

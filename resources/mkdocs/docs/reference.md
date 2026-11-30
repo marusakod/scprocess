@@ -808,7 +808,7 @@ In this section, users can provide multiple YAML files, each specifying paramete
 
 * `qc`: `dbl_min_feats`, `dbl_min_counts`, `dbl_dbr_sd`, `dbl_clusters`, `exclude_mito`
 * `integration`: `int_batch_var`, `int_dbl_res`, `int_dbl_cl_prop`, `int_dbl_threshold_method`, `int_sce_outs`
-* `label_celltypes`: only `labeller` and `model`, which must match a project entry, and `hi_res_cl`, `min_cl_prop`, `label_specs_f` and `coarse_label_specs_f`. Project predictions are re-aggregated over the zoom clusters, not recomputed.
+* `label_celltypes`: only `labeller` and `model`, which must match a project entry, and `hi_res_cl`, `min_cl_prop`, `label_specs_f` and `coarse_label_specs_f`; or `all` for every project entry with its project settings. Project predictions are re-aggregated over the zoom clusters, not recomputed.
 * `shiny`: `app_tag`
 
 Additional parameters include:

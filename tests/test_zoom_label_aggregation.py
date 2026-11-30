@@ -13,6 +13,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 from label_celltypes import aggregate_predictions
 from scprocess_utils import (
+    _get_zoom_label_selection,
     get_zoom_label_entries,
     get_zoom_label_entry,
     get_zoom_parent_labels_f,
@@ -117,6 +118,11 @@ def test_label_celltypes_block_schema():
          "label_specs_f": "specs.csv", "coarse_label_specs_f": "coarse_specs.csv"},
     ]
     jsonschema.validate({**_zoom_cfg(), "label_celltypes": entries}, schema)
+
+    # or every project entry
+    jsonschema.validate({**_zoom_cfg(), "label_celltypes": "all"}, schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({**_zoom_cfg(), "label_celltypes": "some"}, schema)
     jsonschema.validate({**_zoom_cfg(labels_source="celltypist", model="M"),
                          "label_celltypes": entries[:1]}, schema)
 
@@ -143,6 +149,23 @@ def _zoom_params(labels_source="clusters", overrides=(), int_res_ls=(0.5, 1, 2),
     zoom = {"labels_source": labels_source, "_label_overrides": list(overrides)}
     zoom.update(extra)
     return {"z": {"zoom": zoom, "integration": {"int_res_ls": list(int_res_ls)}}}
+
+
+def test_all_selects_every_parent_entry():
+    parent = _parent_entries()
+
+    # 'all' lists each parent model once, so each is shown with the parent's settings
+    assert _get_zoom_label_selection("all", parent, "zoom 'z'") == [
+        {"labeller": "celltypist", "model": "A"}, {"labeller": "celltypist", "model": "B"}]
+    params = _zoom_params(overrides=_get_zoom_label_selection("all", parent, "zoom 'z'"))
+    assert [(e["model"], e["min_cl_prop"]) for e in get_zoom_label_entries(params, parent, "z")] == [
+        ("A", 0.5), ("B", 0.5)]
+
+    # a list is used as it is; 'all' needs entries in the parent config
+    listed = [{"labeller": "celltypist", "model": "B"}]
+    assert _get_zoom_label_selection(listed, parent, "zoom 'z'") == listed
+    with pytest.raises(ValueError, match="needs label_celltypes entries"):
+        _get_zoom_label_selection("all", [], "zoom 'z'")
 
 
 def test_zoom_without_label_entries_shows_no_labels():
