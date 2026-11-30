@@ -66,15 +66,18 @@ def test_cli_default_override_and_rejection(integration, command, value):
                 and n.test.left.id == '__name__')
     body = ast.Module(body=main.body, type_ignores=[])
     argv = ['integration.py', command]
-    # The split BPCells integration entry points require explicit input flags.
+    # The split BPCells integration entry points require explicit input flags, and every
+    # final integration writes the PAGA tables.
     required = {
+        'run_integration': 'paga_nodes_f paga_edges_f',
+        'run_zoom_integration': 'paga_nodes_f paga_edges_f',
         'run_preliminary_integration': (
             'hvg_mat_f dbl_hvg_mat_f precomputed_pca_f sample_qc_f coldata_f '
             'demux_type embedding n_dims cl_method dbl_res dbl_cl_prop '
             'doublet_f clean_cells_f batch_var'),
         'run_final_integration': (
             'precomputed_pca_f doublet_f coldata_f embedding n_dims cl_method '
-            'theta res_ls_concat integration_f batch_var'),
+            'theta res_ls_concat integration_f batch_var paga_nodes_f paga_edges_f'),
     }
     for name in required.get(command, '').split():
         argv += ['--' + name, '2' if name in ('n_dims', 'dbl_res', 'dbl_cl_prop', 'theta') else 'unused']

@@ -44,6 +44,8 @@ qc_lu         = c('no. of UMIs', 'no. of genes', 'mito pct.', 'spliced pct.', 'd
 
 # define integration inputs
 integration_f = "${integration_f}"
+paga_nodes_f  = "${paga_nodes_f}"
+paga_edges_f  = "${paga_edges_f}"
 int_embedding = "${int_embedding}"
 demux_type    = "${demux_type}"
 batch_var     = "${batch_var}"
@@ -92,6 +94,8 @@ int_dt        = int_all[ !is.na(UMAP1) ] %>%
   .[, c(batch_var, "cell_id", "embedding", "UMAP1", "UMAP2",
     intersect(c("tricycle_pc1", "tricycle_pc2", "tricycle_theta"), names(int_all)),
     str_subset(names(int_all), "RNA_snn_res")), with = FALSE]
+paga_nodes_dt = fread(paga_nodes_f)
+paga_edges_dt = fread(paga_edges_f)
 ```
 
 ```{r extract_clusters, include = FALSE}
@@ -139,6 +143,18 @@ for (res in res_ls) {
   g_dens  = plot_umap_density(int_dt[, .(cell_id, UMAP1, UMAP2) ])
   g       = g_cl + g_dens
   print(g)
+  cat('\n\n')
+}
+```
+
+## Cluster connectivity (PAGA){.tabset}
+
+Using a k-nearest neighbors network, `PAGA` summarizes cell-level links into a weighted graph of cell clusters, assigning each cluster pair an edge connectivity score. Higher edge connectivity indicates greater similarity between clusters. In the plot, nodes represent clusters and edge width shows connectivity. Edges with connectivity below `r PAGA_MIN_CONNECTIVITY` are omitted.
+
+```{r plot_paga, fig.height = 7, fig.width = 8, results = "asis"}
+for (res in res_ls) {
+  cat('### ', res, '\n')
+  print(plot_paga_graph(paga_nodes_dt, paga_edges_dt, paste0('RNA_snn_res.', res)))
   cat('\n\n')
 }
 ```

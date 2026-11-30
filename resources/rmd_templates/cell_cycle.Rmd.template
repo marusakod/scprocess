@@ -39,7 +39,7 @@ report_data = load_cell_cycle_report_data(
 
 ## Expression around theta
 
-For known cell cycle markers, expression is averaged across cells in angular bins around the origin. The right panel showes these averaged expressions as a function of theta. The lines are circular LOESS smooths of bin means, weighted by their cell counts. Colours group the canonical markers by their expected cell-cycle phase; CDKN1A (gene encoding p21 which acts as inhibitor of cyclin-dependent kinase complexes stopping cell cycle progression at the G1/S and G2/M transitions) is shown neutrally as a checkpoint diagnostic.
+For known cell cycle markers, expression is averaged across cells in angular bins around the origin. The right panel shows these averaged expressions as a function of theta. The lines are circular LOESS smooths of bin means, weighted by their cell counts. Colours group the canonical markers by their expected cell-cycle phase; CDKN1A (gene encoding p21 which acts as inhibitor of cyclin-dependent kinase complexes stopping cell cycle progression at the G1/S and G2/M transitions) is shown neutrally as a checkpoint diagnostic.
 
 The left panel provides the corresponding tricycle projection coloured by theta. Grey radial lines mark tricycle's approximate phase boundaries: G1/G0 wraps from $1.75\pi$ through zero to $0.25\pi$, G1/S spans $0.25\pi$-$0.5\pi$, S spans $0.5\pi$-$\pi$, and G2/M spans $\pi$-$1.75\pi$. The grey vertical lines mark the same boundaries on the expression plot (right panel).
 

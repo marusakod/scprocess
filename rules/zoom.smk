@@ -961,7 +961,9 @@ rule zoom_run_integration:
     sample_qc_f   = f'{zoom_dir}/{{zoom_name}}/zoom_{BATCH_VAR}_statistics_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv',
     pca_f         = zoom_pca_input
   output:
-    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
+    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    paga_nodes_f  = f'{zoom_dir}/{{zoom_name}}/paga_nodes_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv',
+    paga_edges_f  = f'{zoom_dir}/{{zoom_name}}/paga_edges_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv'
   params:
     demux_type            = config['multiplexing']['demux_type'],
     exclude_mito          = config['qc']['exclude_mito'],
@@ -1005,6 +1007,8 @@ rule zoom_run_integration:
       --theta         {params.zoom_int_theta} \
       --res_ls_concat "{params.zoom_int_res_ls}" \
       --integration_f {output.integration_f} \
+      --paga_nodes_f  {output.paga_nodes_f} \
+      --paga_edges_f  {output.paga_edges_f} \
       --batch_var     {params.batch_var} \
       --paga-cl-res={params.zoom_int_paga_cl_res:q} \
       --precomputed_pca_f={params.precomputed_pca_f:q} \
@@ -1694,6 +1698,8 @@ rule render_html_zoom:
     pb_empty_f            = f'{pb_dir}/pb_empties_{FULL_TAG}_{DATE_STAMP}.rds',
     zoom_cell_hvgs_f      = f'{zoom_dir}/{{zoom_name}}/hvg_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
     zoom_int_f            = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    zoom_paga_nodes_f     = f'{zoom_dir}/{{zoom_name}}/paga_nodes_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv',
+    zoom_paga_edges_f     = f'{zoom_dir}/{{zoom_name}}/paga_edges_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv',
     zoom_pb_plot_data_f   = f'{zoom_dir}/{{zoom_name}}/pb_plot_data_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
     zoom_pb_hvgs_f        = f'{zoom_dir}/{{zoom_name}}/pb_hvgs_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
     zoom_mkrs_f           = f'{zoom_dir}/{{zoom_name}}/pb_marker_genes_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
@@ -1810,6 +1816,8 @@ rule render_html_zoom:
       zoom_qc_max_splice = '{params.zoom_qc_max_splice}',
       cell_hvgs_f       = '{input.zoom_cell_hvgs_f}',
       int_f             = '{input.zoom_int_f}',
+      paga_nodes_f      = '{input.zoom_paga_nodes_f}',
+      paga_edges_f      = '{input.zoom_paga_edges_f}',
       pb_plot_data_f    = '{input.zoom_pb_plot_data_f}',
       mkrs_f            = '{input.zoom_mkrs_f}',
       pb_hvgs_f         = '{input.zoom_pb_hvgs_f}',

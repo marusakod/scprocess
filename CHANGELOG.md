@@ -4,6 +4,15 @@
 
 ### Features
 
+- Integration saves PAGA for every resolution in `int_res_ls`, for projects,
+  zooms and joins, next to the integration table: `paga_nodes_*.csv` (one row
+  per cluster: size and PAGA layout position) and `paga_edges_*.csv` (one row
+  per connected pair of clusters: connectivity, and whether the pair is in the
+  PAGA spanning tree). The integration, zoom and join reports show the PAGA
+  graph for each resolution. `int_use_paga` still only decides whether PAGA
+  initialises the UMAP, and UMAPs are unchanged. Integration reruns once for
+  existing outputs, with everything downstream.
+
 - Joined zooms accept `label_celltypes` entries matching the parent join's
   models, reusing its cell-level predictions with zoom-specific aggregation
   and report tabs. Model selection and per-zoom overrides follow project zooms;

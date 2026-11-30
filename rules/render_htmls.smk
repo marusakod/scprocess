@@ -412,6 +412,8 @@ rule render_html_integration:
     r_utils_f     = f"{code_dir}/utils.R",
     qc_dt_f       = f'{qc_dir}/qc_all_samples_{FULL_TAG}_{DATE_STAMP}.csv.gz',
     integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
+    paga_nodes_f  = f'{int_dir}/paga_nodes_{FULL_TAG}_{DATE_STAMP}.csv',
+    paga_edges_f  = f'{int_dir}/paga_edges_{FULL_TAG}_{DATE_STAMP}.csv',
     doublet_real_f = f'{dbl_dir}/scDblFinder_real_all_runs_{FULL_TAG}_{DATE_STAMP}.csv.gz'
   output:
     r_int_f     = f"{code_dir}/integration.R",
@@ -465,6 +467,8 @@ rule render_html_integration:
       doublet_real_f   = '{input.doublet_real_f}',
       threads         =  {threads},
       integration_f   = '{input.integration_f}',
+      paga_nodes_f    = '{input.paga_nodes_f}',
+      paga_edges_f    = '{input.paga_edges_f}',
       int_res_ls_str  = '{params.int_res_ls_str}',
       int_dbl_cl_prop =  {params.int_dbl_cl_prop},
       int_embedding   = '{params.int_embedding}',

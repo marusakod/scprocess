@@ -126,6 +126,8 @@ JOIN_CYCLE_ARGS = (
   f"out_regression_genes_f = '{joint_cycle_genes_f}'"
 ) if DO_CYCLE_CORRECTION else ''
 joint_integration_f = f"{join_int_dir}/integrated_dt_{JOIN_TAG}_{DATE_STAMP}.csv.gz"
+joint_paga_nodes_f  = f"{join_int_dir}/paga_nodes_{JOIN_TAG}_{DATE_STAMP}.csv"
+joint_paga_edges_f  = f"{join_int_dir}/paga_edges_{JOIN_TAG}_{DATE_STAMP}.csv"
 joint_h5ads_yaml_f  = f"{join_int_dir}/h5ads_clean_paths_{JOIN_TAG}_{DATE_STAMP}.yaml"
 h5ads_dir           = f"{join_int_dir}/h5ads"
 
@@ -428,7 +430,9 @@ rule join_integration:
     coldata_f    = joint_coldata_f,
     pca_f        = joint_pca_f if INT_PCA_METHOD == 'bpcells' else []
   output:
-    integration_f = joint_integration_f
+    integration_f = joint_integration_f,
+    paga_nodes_f  = joint_paga_nodes_f,
+    paga_edges_f  = joint_paga_edges_f
   params:
     embedding         = config['integration']['int_embedding'],
     n_dims            = INT_N_DIMS,
@@ -468,6 +472,8 @@ rule join_integration:
       --batch_var_concat "{params.batch_var_concat}" \
       --res_ls_concat    "{params.res_ls_concat}" \
       --integration_f    {output.integration_f} \
+      --paga_nodes_f     {output.paga_nodes_f} \
+      --paga_edges_f     {output.paga_edges_f} \
       --paga-cl-res={params.paga_cl_res:q} \
       --precomputed_pca_f={params.precomputed_pca_f:q} \
       {JOIN_RETAIN_METADATA} \
@@ -958,6 +964,8 @@ rule join_save_cluster_names:
 rule join_render_html:
   input:
     integration_f = joint_integration_f,
+    paga_nodes_f  = joint_paga_nodes_f,
+    paga_edges_f  = joint_paga_edges_f,
     qc_f          = joint_qc_f,
     sample_meta_f = joint_sample_meta_f,
     mkrs_f        = mkrs_f,
@@ -1068,6 +1076,8 @@ rule join_render_html:
       mkr_gsea_cut     =  {params.mkr_gsea_cut},
       mkr_adjust_project_id = {params.mkr_adjust_project_id},
       integration_f    = '{params.integration_f}',
+      paga_nodes_f     = '{input.paga_nodes_f}',
+      paga_edges_f     = '{input.paga_edges_f}',
       qc_f             = '{params.qc_f}',
       sample_meta_f    = '{input.sample_meta_f}',
       mkrs_f           = '{params.mkrs_f}',

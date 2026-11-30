@@ -168,7 +168,8 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
 
   } else if (sel_rule == 'integration') {
     req_names = c('your_name', 'affiliation', 'short_tag', 
-      'date_stamp', 'threads', 'qc_dt_f', 'doublet_real_f', 'integration_f', 'int_embedding', 'int_res_ls_str',
+      'date_stamp', 'threads', 'qc_dt_f', 'doublet_real_f', 'integration_f',
+      'paga_nodes_f', 'paga_edges_f', 'int_embedding', 'int_res_ls_str',
       'int_dbl_cl_prop', 'demux_type', 'batch_var')
 
     assert_that(all(req_names %in% add_args_names))
@@ -241,7 +242,8 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
       'zoom_qc_min_counts', 'zoom_qc_max_counts', 'zoom_qc_min_feats', 'zoom_qc_max_feats',
       'zoom_qc_min_mito', 'zoom_qc_max_mito',
       'zoom_qc_min_splice', 'zoom_qc_max_splice',
-      'cell_hvgs_f', 'int_f', 'pb_plot_data_f', 'pb_hvgs_f', 'mkrs_f', 'empty_gs_f', 'pb_empty_f',
+      'cell_hvgs_f', 'int_f', 'paga_nodes_f', 'paga_edges_f',
+      'pb_plot_data_f', 'pb_hvgs_f', 'mkrs_f', 'empty_gs_f', 'pb_empty_f',
       'fgsea_go_bp_f','fgsea_go_cc_f', 'fgsea_go_mf_f', 'int_res_ls',
       'custom_mkr_names', 'custom_mkr_paths', 'mkr_not_ok_re', 'mkr_min_cpm_mkr', 'mkr_sel_res',
       'mkr_min_cells', 'mkr_gsea_var', 'mkr_gsea_cut', 'ref_txome', 'batch_var', 'do_gsea')
@@ -319,7 +321,7 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
       'label_f_ls', 'labeller_ls', 'model_ls', 'hi_res_cl_ls', 'min_cl_prop_ls',
       'label_specs_f_ls', 'coarse_label_specs_f_ls',
       'mkr_min_cpm_mkr', 'mkr_min_cells', 'mkr_gsea_cut', 'mkr_adjust_project_id',
-      'integration_f', 'qc_f', 'sample_meta_f', 'mkrs_f', 'pb_hvgs_f',
+      'integration_f', 'paga_nodes_f', 'paga_edges_f', 'qc_f', 'sample_meta_f', 'mkrs_f', 'pb_hvgs_f',
       'pb_plot_data_f',
       'fgsea_go_bp_f', 'fgsea_go_cc_f', 'fgsea_go_mf_f')
 
@@ -344,8 +346,8 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
     do_labels = nzchar(add_args[['label_f_ls']])
     if (do_labels) {
       label_section_title = "## Cell type labelling{.tabset}"
-      label_section_txt   = paste0("Raw cell-type predictions were aggregated predictions were then",
-        " aggregated at the level of high-resolution clusters via majority voting. The tabs below show how well",
+      label_section_txt   = paste0("Raw cell-type predictions were aggregated",
+        " at the level of high-resolution clusters via majority voting. The tabs below show how well",
         " cell-type predictions align with clusters as well as with individual source projects.")
     } else {
       label_section_title = ""

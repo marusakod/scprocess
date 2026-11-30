@@ -69,6 +69,8 @@ zoom_qc_min_splice    = "${zoom_qc_min_splice}"
 zoom_qc_max_splice    = "${zoom_qc_max_splice}"
 cell_hvgs_f   = "${cell_hvgs_f}"
 int_f         = "${int_f}"
+paga_nodes_f  = "${paga_nodes_f}"
+paga_edges_f  = "${paga_edges_f}"
 pb_plot_data_f = "${pb_plot_data_f}"
 pb_hvgs_f     = "${pb_hvgs_f}"
 mkrs_f        = "${mkrs_f}"
@@ -143,6 +145,8 @@ integration_all = fread(int_f)
 int_dt      = integration_all[ !is.na(UMAP1) ] %>% 
   .[, c(unique(c(batch_var, "sample_id")), "cell_id", "embedding", "UMAP1", "UMAP2", 
     str_subset(names(integration_all), "RNA_snn_res")), with = FALSE]
+paga_nodes_dt = fread(paga_nodes_f)
+paga_edges_dt = fread(paga_edges_f)
 ```
 
 ```{r extract_sel_cls, include = FALSE}
@@ -407,6 +411,18 @@ for (res in res_ls) {
   g_dens  = plot_umap_density(int_dt[, .(cell_id, UMAP1, UMAP2) ])
   g       = g_cl + g_dens
   print(g)
+  cat('\n\n')
+}
+```
+
+### Cluster connectivity (PAGA){.tabset}
+
+Using a k-nearest neighbors network, `PAGA` summarizes cell-level links into a weighted graph of cell clusters, assigning each cluster pair an edge connectivity score. Higher edge connectivity indicates greater similarity between clusters. In the plot, nodes represent clusters and edge width shows connectivity. Edges with connectivity below `r PAGA_MIN_CONNECTIVITY` are omitted.
+
+```{r plot_paga, fig.height = 7, fig.width = 8, results = "asis"}
+for (res in res_ls) {
+  cat('#### ', res, '\n')
+  print(plot_paga_graph(paga_nodes_dt, paga_edges_dt, paste0('RNA_snn_res.', res)))
   cat('\n\n')
 }
 ```

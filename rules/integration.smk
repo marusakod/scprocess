@@ -197,7 +197,9 @@ if INT_PCA_METHOD == 'bpcells':
       coldata_f  = f'{qc_dir}/coldata_dt_all_cells_{FULL_TAG}_{DATE_STAMP}.csv.gz',
       tricycle_f = TRICYCLE_SCORES_F if CELL_CYCLE_ENABLED else []
     output:
-      integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz'
+      integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
+      paga_nodes_f  = f'{int_dir}/paga_nodes_{FULL_TAG}_{DATE_STAMP}.csv',
+      paga_edges_f  = f'{int_dir}/paga_edges_{FULL_TAG}_{DATE_STAMP}.csv'
     params:
       int_embedding   = config['integration']['int_embedding'],
       int_cl_method   = config['integration']['int_cl_method'],
@@ -235,6 +237,8 @@ if INT_PCA_METHOD == 'bpcells':
         --theta             {params.int_theta} \
         --res_ls_concat     "{params.int_res_ls}" \
         --integration_f     {output.integration_f} \
+        --paga_nodes_f      {output.paga_nodes_f} \
+        --paga_edges_f      {output.paga_edges_f} \
         --batch_var         {params.int_batch_var} \
         --tricycle_f={params.tricycle_f:q} \
         --paga-cl-res={params.int_paga_cl_res:q} \
@@ -252,7 +256,9 @@ else:
       coldata_f     = f'{qc_dir}/coldata_dt_all_cells_{FULL_TAG}_{DATE_STAMP}.csv.gz',
       tricycle_f    = TRICYCLE_SCORES_F if CELL_CYCLE_ENABLED else []
     output:
-      integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz'
+      integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
+      paga_nodes_f  = f'{int_dir}/paga_nodes_{FULL_TAG}_{DATE_STAMP}.csv',
+      paga_edges_f  = f'{int_dir}/paga_edges_{FULL_TAG}_{DATE_STAMP}.csv'
     params:
       demux_type      = config['multiplexing']['demux_type'],
       exclude_mito    = config['qc']['exclude_mito'],
@@ -301,6 +307,8 @@ else:
         --theta         {params.int_theta} \
         --res_ls_concat "{params.int_res_ls}" \
         --integration_f {output.integration_f} \
+        --paga_nodes_f  {output.paga_nodes_f} \
+        --paga_edges_f  {output.paga_edges_f} \
         --batch_var     {params.int_batch_var} \
         --tricycle_f={params.tricycle_f:q} \
         --paga-cl-res={params.int_paga_cl_res:q} \

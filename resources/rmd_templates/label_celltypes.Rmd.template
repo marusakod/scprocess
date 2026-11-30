@@ -102,7 +102,7 @@ for (ii in seq_along(guess_f_ls)) {
 
 ## Predicted cell types over UMAP{.tabset}
 
-The same UMAP is coloured by predicted cell lables and by cluster assignments. Each tab shows one labeller and model. 
+The same UMAP is coloured by predicted cell labels and by cluster assignments. Each tab shows one labeller and model. 
 
 ```{r plot_preds_over_umap, fig.height = 5, fig.width = 12, results = 'asis'}
 for (ii in seq_along(guess_f_ls)) {

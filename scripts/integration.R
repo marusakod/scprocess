@@ -18,6 +18,60 @@ suppressPackageStartupMessages({
 
 
 
+# PAGA connections weaker than this are not drawn, so that the main connections stand out
+PAGA_MIN_CONNECTIVITY = 0.05
+
+# PAGA graph for one clustering, e.g. res_col 'RNA_snn_res.0.5': each cluster at its PAGA layout
+# position, coloured as in plot_umap_cluster and sized by sqrt(number of cells); edge width shows
+# PAGA connectivity
+plot_paga_graph <- function(nodes_dt, edges_dt, res_col) {
+  # clusters, with colours in sorted cluster order as in plot_umap_cluster
+  nodes_dt  = nodes_dt[ cluster_res == res_col ] %>% .[, cluster := factor(cluster) ]
+  cl_cols   = rep(nice_cols, times = 10)[ seq_along(levels(nodes_dt$cluster)) ] %>%
+    setNames(levels(nodes_dt$cluster))
+
+  # edges, with the positions of both clusters
+  pos_dt    = nodes_dt[, .(cluster = as.character(cluster), paga_x, paga_y) ]
+  edges_dt  = edges_dt[ (cluster_res == res_col) & (connectivity >= PAGA_MIN_CONNECTIVITY) ] %>%
+    .[, `:=`(cluster_1 = as.character(cluster_1), cluster_2 = as.character(cluster_2)) ] %>%
+    merge(pos_dt[, .(cluster_1 = cluster, x1 = paga_x, y1 = paga_y) ], by = 'cluster_1') %>%
+    merge(pos_dt[, .(cluster_2 = cluster, x2 = paga_x, y2 = paga_y) ], by = 'cluster_2')
+
+  # node size from zero, with legend breaks on a geometric scale, e.g. 100, 300, 1k, 3k, 10k
+  size_breaks = .geometric_breaks(max(nodes_dt$n_cells))
+
+  ggplot() +
+    geom_segment(data = edges_dt, aes(x = x1, y = y1, xend = x2, yend = y2,
+      linewidth = connectivity), colour = 'grey50', lineend = 'round') +
+    geom_point(data = nodes_dt, aes(x = paga_x, y = paga_y, size = sqrt(n_cells), fill = cluster),
+      shape = 21, colour = 'grey20') +
+    geom_text(data = nodes_dt, aes(x = paga_x, y = paga_y, label = cluster), size = 3) +
+    scale_linewidth_continuous(range = c(0.3, 3), limits = c(PAGA_MIN_CONNECTIVITY, 1),
+      breaks = pretty_breaks(), name = 'connectivity') +
+    scale_size_continuous(range = c(0, 15), limits = c(0, NA), breaks = sqrt(size_breaks),
+      labels = .short_count_labels(size_breaks), name = 'no. cells') +
+    scale_fill_manual(values = cl_cols, guide = 'none') +
+    coord_equal(clip = 'off') +
+    theme_void() +
+    theme(plot.margin = margin(10, 10, 10, 10)) +
+    labs(title = sprintf('res = %s', sub('RNA_snn_res.', '', res_col, fixed = TRUE)))
+}
+
+
+# up to five values of the sequence 1, 3, 10, 30, ... that do not exceed max_value,
+# e.g. 14000 -> 100, 300, 1000, 3000, 10000
+.geometric_breaks <- function(max_value) {
+  breaks = as.vector(outer(c(1, 3), 10^(0:8)))
+  breaks[ breaks <= max_value ] %>% tail(5)
+}
+
+# counts written briefly, e.g. 300 -> '300', 3000 -> '3k', 2e6 -> '2M'
+.short_count_labels <- function(counts) {
+  ifelse(counts >= 1e6, paste0(counts / 1e6, 'M'),
+    ifelse(counts >= 1e3, paste0(counts / 1e3, 'k'), as.character(counts)))
+}
+
+
 plot_umap_density <- function(input_dt) {
   # eps         = 0.001
   umap_dt     = copy(input_dt) %>%

@@ -4,6 +4,7 @@ source('scripts/render_htmls.R')
 args = list(your_name = 'test', affiliation = 'test', short_tag = 'test',
   date_stamp = '2026-04-01', threads = 1L, qc_dt_f = 'qc.csv.gz',
   doublet_real_f = 'scores.csv.gz', integration_f = 'integration.csv.gz',
+  paga_nodes_f = 'paga_nodes.csv', paga_edges_f = 'paga_edges.csv',
   int_embedding = 'harmony', int_res_ls_str = '0.2', int_dbl_cl_prop = 0.5,
   demux_type = 'none', batch_var = 'sample_id')
 params = do.call(get_sub_ls, c(list(rule = 'integration', proj_dir = tempdir()), args))

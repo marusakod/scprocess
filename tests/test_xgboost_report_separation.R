@@ -27,7 +27,8 @@ zoom_names = c('your_name', 'affiliation', 'short_tag', 'date_stamp',
   'zoom_original_lbls_f', 'zoom_lbls_col', 'zoom_sel_labels',
   'zoom_qc_min_counts', 'zoom_qc_max_counts', 'zoom_qc_min_feats', 'zoom_qc_max_feats',
   'zoom_qc_min_mito', 'zoom_qc_max_mito', 'zoom_qc_min_splice', 'zoom_qc_max_splice',
-  'cell_hvgs_f', 'int_f', 'pb_plot_data_f', 'pb_hvgs_f', 'mkrs_f', 'empty_gs_f', 'pb_empty_f',
+  'cell_hvgs_f', 'int_f', 'paga_nodes_f', 'paga_edges_f',
+  'pb_plot_data_f', 'pb_hvgs_f', 'mkrs_f', 'empty_gs_f', 'pb_empty_f',
   'fgsea_go_bp_f', 'fgsea_go_cc_f', 'fgsea_go_mf_f', 'int_res_ls',
   'custom_mkr_names', 'custom_mkr_paths', 'mkr_not_ok_re', 'mkr_min_cpm_mkr', 'mkr_sel_res',
   'mkr_min_cells', 'mkr_gsea_var', 'mkr_gsea_cut', 'ref_txome', 'batch_var', 'do_gsea')
@@ -42,7 +43,7 @@ join_names = c('your_name', 'affiliation', 'join_name', 'join_tag',
   'label_f_ls', 'labeller_ls', 'model_ls', 'hi_res_cl_ls', 'min_cl_prop_ls',
   'label_specs_f_ls', 'coarse_label_specs_f_ls',
   'mkr_min_cpm_mkr', 'mkr_min_cells', 'mkr_gsea_cut', 'mkr_adjust_project_id',
-  'integration_f', 'qc_f', 'sample_meta_f', 'mkrs_f', 'pb_hvgs_f', 'pb_plot_data_f',
+  'integration_f', 'paga_nodes_f', 'paga_edges_f', 'qc_f', 'sample_meta_f', 'mkrs_f', 'pb_hvgs_f', 'pb_plot_data_f',
   'fgsea_go_bp_f', 'fgsea_go_cc_f', 'fgsea_go_mf_f')
 
 # the join's report text reads the metadata columns of the joint sample metadata
