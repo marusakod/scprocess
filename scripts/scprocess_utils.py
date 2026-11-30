@@ -2325,30 +2325,28 @@ def get_label_specs_paths(entry, config, scdata_dir):
   else:
     entry['coarse_label_specs_f'] = str(default_coarse_specs_f) if default_coarse_specs_f.is_file() else ''
 
-  entry['label_map_f'] = _get_label_map_f(
-    entry['label_specs_f'], entry['coarse_label_specs_f'], class_names_f)
+  _check_label_specs(entry['label_specs_f'], entry['coarse_label_specs_f'], class_names_f)
 
   return entry
 
 
-def _get_label_map_f(label_specs_f, coarse_label_specs_f, class_names_f = None):
-  """Return label_specs_f if it maps fine labels to coarse labels, otherwise ''.
+def _check_label_specs(label_specs_f, coarse_label_specs_f, class_names_f = None):
+  """Read the label specification tables so that errors are found before the workflow runs.
 
-  Reading the tables also checks them, against the model's labels when class_names_f is
-  given. A style-only specification table must not enable coarse-label mapping.
+  The tables are checked against the model's labels when class_names_f is given. Whether
+  grouped labels are added is decided when predictions are aggregated: only a label table
+  with a coarse_label column adds them.
   """
-  from train_xgboost import read_label_specs, label_mapping
+  from train_xgboost import read_label_specs
 
   if not (label_specs_f or coarse_label_specs_f):
-    return ''
+    return
 
   class_names = pl.read_csv(class_names_f)['label'].to_list() if class_names_f else None
-  fine_specs, _ = read_label_specs(
+  read_label_specs(
     label_specs_f        = label_specs_f or None,
     coarse_label_specs_f = coarse_label_specs_f or None,
     labels               = class_names)
-
-  return label_specs_f if label_specs_f and label_mapping(fine_specs) else ''
 
 
 # --- join parameter helpers ---
@@ -2802,10 +2800,9 @@ def get_zoom_label_entries(zoom_params, labeller_params, zoom_name):
       if key in ['hi_res_cl', 'min_cl_prop', 'label_specs_f', 'coarse_label_specs_f']}
     entry.update(zoom_settings)
 
-    # zoom specification tables can add or remove the grouping into coarse labels
+    # specification tables given for the zoom are checked like the project's
     if {'label_specs_f', 'coarse_label_specs_f'} & set(zoom_settings):
-      entry['label_map_f'] = _get_label_map_f(
-        entry.get('label_specs_f') or '', entry.get('coarse_label_specs_f') or '', entry.get('cls_f'))
+      _check_label_specs(entry['label_specs_f'], entry['coarse_label_specs_f'], entry.get('cls_f'))
     if entry['hi_res_cl'] not in cluster_cols:
       raise ValueError(
         f"Zoom '{zoom_name}': hi_res_cl {entry['hi_res_cl']} of label_celltypes {labeller}/{model} "

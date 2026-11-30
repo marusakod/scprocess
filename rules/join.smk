@@ -898,16 +898,15 @@ rule join_merge_labels:
   input:
     pred_fs       = _join_merge_labels_inputs,
     integration_f = joint_integration_f,
-    label_map_f   = lambda wildcards: (
-      _get_labeller_entry(wildcards.labeller, wildcards.model).get('label_map_f') or [])
+    label_specs_f = lambda wildcards: _get_labeller_entry(wildcards.labeller, wildcards.model)['label_specs_f'] or []
   output:
     pred_out_f    = f"{join_lbl_dir}/labels_{{labeller}}_model_{{model}}_{JOIN_TAG}_{DATE_STAMP}.csv.gz"
   params:
     hi_res_cl   = lambda wildcards: _get_labeller_entry(wildcards.labeller, wildcards.model)['hi_res_cl'],
     min_cl_prop = lambda wildcards: _get_labeller_entry(wildcards.labeller, wildcards.model)['min_cl_prop'],
 
-    # An absent optional input becomes an empty argument for the CLI.
-    label_map_f = lambda wildcards, input: str(input.label_map_f)
+    # no label specification table: an empty argument for the CLI
+    label_specs_f = lambda wildcards, input: str(input.label_specs_f)
   threads: 4
   retries: config['resources']['retries']
   resources:
@@ -922,16 +921,14 @@ rule join_merge_labels:
   shell: """
     exec &>> {log}
 
-    # the label map is optional: pass --label_map_f only when there is one
-    label_map_f={params.label_map_f:q}
     python3 {scprocess_dir}/scripts/label_celltypes.py aggregate_predictions \
       {input.pred_fs} \
       --int_f           {input.integration_f} \
       --hi_res_cl       {params.hi_res_cl} \
       --min_cl_prop     {params.min_cl_prop} \
       --batch_var       sample_id \
-      --agg_f           {output.pred_out_f} \
-      ${{label_map_f:+--label_map_f "$label_map_f"}}
+      --label_specs_f={params.label_specs_f:q} \
+      --agg_f           {output.pred_out_f}
     """
 
 

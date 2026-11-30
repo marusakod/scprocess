@@ -1,4 +1,4 @@
-"""Run the production aggregation rule with absent and space-containing maps."""
+"""Run the production aggregation rule without a label specification table and with one whose path has a space."""
 import json
 import os
 from pathlib import Path
@@ -10,8 +10,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize('map_name', [None, 'label map.csv'])
-def test_join_merge_label_map_argument(tmp_path, map_name):
+@pytest.mark.parametrize('specs_name', [None, 'label specs.csv'])
+def test_join_merge_label_specs_argument(tmp_path, specs_name):
   rules = (ROOT / 'rules/join.smk').read_text()
   body = rules.split('rule join_merge_labels:', 1)[1].split(
     'rule join_save_cluster_names:', 1)[0]
@@ -21,17 +21,17 @@ def test_join_merge_label_map_argument(tmp_path, map_name):
 import json
 from pathlib import Path
 p = argparse.ArgumentParser()
-p.add_argument('--label_map_f')
+p.add_argument('--label_specs_f')
 p.add_argument('--agg_f')
 a, other = p.parse_known_args()
-Path(a.agg_f).write_text(json.dumps(a.label_map_f))
+Path(a.agg_f).write_text(json.dumps(a.label_specs_f))
 ''')
   for name in ('pred.csv', 'integration.csv'):
     (tmp_path / name).touch()
   entry = {'hi_res_cl': 'RNA_snn_res.2', 'min_cl_prop': 0.2}
-  if map_name:
-    (tmp_path / map_name).touch()
-    entry['label_map_f'] = map_name
+  entry['label_specs_f'] = specs_name or ''
+  if specs_name:
+    (tmp_path / specs_name).touch()
   (tmp_path / 'rules').mkdir()
   (tmp_path / 'envs').symlink_to(ROOT / 'envs', target_is_directory=True)
   snakefile = tmp_path / 'rules/Snakefile'
@@ -56,4 +56,5 @@ rule join_merge_labels:{body}
     '--profile', 'none', '--workflow-profile', 'none', '--nolock', target,
   ], text=True, capture_output=True, timeout=45, env=env)
   assert run.returncode == 0, run.stdout + run.stderr
-  assert json.loads((tmp_path / target).read_text()) == map_name
+  # without a table the argument is passed empty, which means no table
+  assert json.loads((tmp_path / target).read_text()) == (specs_name or '')

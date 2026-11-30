@@ -1172,11 +1172,11 @@ def write_label_specifications(cls_f, counts_f, predictions_f, output_dir, *,
 
   # Read cell-level predictions lazily; only the grouped counts are collected.
   # Coarse labels are a direct lookup of fine labels, without another vote.
-  label_map = label_mapping(fine_specs)
-  if label_map:
+  fine_to_coarse = label_mapping(fine_specs)
+  if fine_to_coarse:
     predictions_df = pl.scan_csv(predictions_f,
       schema_overrides = {'label': pl.String, 'predicted_label': pl.String})
-    evaluation_df = _evaluation_counts(predictions_df, label_map = label_map)
+    evaluation_df = _evaluation_counts(predictions_df, fine_to_coarse = fine_to_coarse)
   else:
     # No mapping is a valid choice; write empty coarse-evaluation tables.
     evaluation_df = pl.DataFrame(schema = {
@@ -1188,7 +1188,7 @@ def write_label_specifications(cls_f, counts_f, predictions_f, output_dir, *,
     label_column_name = 'coarse_label')
 
 
-def _evaluation_counts(predictions_df, label_map = None):
+def _evaluation_counts(predictions_df, fine_to_coarse = None):
 
   # Input has one row per cell. Keep processing lazy until the final count table.
   if isinstance(predictions_df, pl.DataFrame):
@@ -1211,10 +1211,10 @@ def _evaluation_counts(predictions_df, label_map = None):
       .alias('split'))
 
   # Optional coarse evaluation maps both reference and predicted labels directly.
-  if label_map:
+  if fine_to_coarse:
     predictions_df = predictions_df.with_columns(
-      pl.col('label').replace(label_map),
-      pl.col('predicted_label').replace(label_map))
+      pl.col('label').replace(fine_to_coarse),
+      pl.col('predicted_label').replace(fine_to_coarse))
 
   # Output has one row per (split, reference label, predicted label), with a cell count.
   counts_df = predictions_df.group_by(['split', 'label', 'predicted_label']).len()

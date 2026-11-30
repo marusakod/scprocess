@@ -237,7 +237,7 @@ def _run_xgboost_one_batch(sel_batch, batch_var, model_name, adata_f, *, model, 
   return pred_df.cast(pred_schema)
 
 
-def aggregate_predictions(pred_fs, int_f, hi_res_cl, min_cl_prop, batch_var, label_map_f = None):
+def aggregate_predictions(pred_fs, int_f, hi_res_cl, min_cl_prop, batch_var, label_specs_f = None):
   # load integration, check cluster column is there
   int_df = pl.read_csv(int_f)
   if not hi_res_cl in int_df:
@@ -298,15 +298,17 @@ def aggregate_predictions(pred_fs, int_f, hi_res_cl, min_cl_prop, batch_var, lab
     out_cols.insert(1, batch_var)
   agg_df = data_df.join(hi_res_lu, on = "hi_res_cl", how = "left").select(out_cols)
 
-  if label_map_f and pathlib.Path(label_map_f).is_file():
+  # grouped labels when the entry's label specification table maps labels to coarse labels;
+  # a table that only sets order and colours adds no grouped columns
+  if label_specs_f:
     from train_xgboost import read_label_specs, label_mapping
-    records, _ = read_label_specs(label_specs_f = label_map_f)
-    label_map = label_mapping(records)
-    if not label_map:
+    records, _ = read_label_specs(label_specs_f = label_specs_f)
+    fine_to_coarse = label_mapping(records)
+    if not fine_to_coarse:
       return agg_df
     agg_df = agg_df.with_columns(
-      pl.col('predicted_label_naive').replace(label_map).alias('coarse_predicted_label_naive'),
-      pl.col('predicted_label_agg').replace(label_map).alias('coarse_predicted_label_agg'),
+      pl.col('predicted_label_naive').replace(fine_to_coarse).alias('coarse_predicted_label_naive'),
+      pl.col('predicted_label_agg').replace(fine_to_coarse).alias('coarse_predicted_label_agg'),
     )
 
   return agg_df
@@ -433,7 +435,7 @@ def main():
   agg_prsr.add_argument("--hi_res_cl",    type = str)
   agg_prsr.add_argument("--min_cl_prop",  type = float)
   agg_prsr.add_argument("--batch_var",    type = str)
-  agg_prsr.add_argument("--label_map_f",  type = str, default = None)
+  agg_prsr.add_argument("--label_specs_f", type = str, default = None)
   agg_prsr.add_argument("--agg_f",        type = str)
 
   # save_cluster_names arguments
@@ -488,7 +490,7 @@ def main():
       raise ValueError("min_cl_prop must be greater than or equal to 0 and strictly less than 1")
 
     # run
-    agg_df = aggregate_predictions(pred_fs, int_f, args.hi_res_cl, args.min_cl_prop, args.batch_var, label_map_f = args.label_map_f)
+    agg_df = aggregate_predictions(pred_fs, int_f, args.hi_res_cl, args.min_cl_prop, args.batch_var, label_specs_f = args.label_specs_f)
 
     # save
     with gzip.open(args.agg_f, 'wb') as f:

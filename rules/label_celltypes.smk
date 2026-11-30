@@ -106,14 +106,15 @@ rule run_scprocess_labeller:
 rule merge_labels:
   input:
     pred_fs       = _get_labelling_pred_fs,
-    integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz'
+    integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
+    label_specs_f = lambda wildcards: _get_labeller_entry(wildcards.labeller, wildcards.model)['label_specs_f'] or []
   output:
     pred_out_f    = f'{lbl_dir}/labels_{{labeller}}_model_{{model}}_{FULL_TAG}_{DATE_STAMP}.csv.gz'
   params:
     pred_fs_ls    = lambda wildcards, input: input.pred_fs,
     hi_res_cl     = lambda wildcards: _get_labeller_entry(wildcards.labeller, wildcards.model)["hi_res_cl"],
     min_cl_prop   = lambda wildcards: _get_labeller_entry(wildcards.labeller, wildcards.model)["min_cl_prop"],
-    label_map_f   = lambda wildcards: _get_labeller_entry(wildcards.labeller, wildcards.model).get("label_map_f", ""),
+    label_specs_f = lambda wildcards, input: str(input.label_specs_f),
     batch_var     = BATCH_VAR
   threads: 4
   retries: config['resources']['retries']
@@ -135,8 +136,8 @@ rule merge_labels:
       --hi_res_cl       {params.hi_res_cl} \
       --min_cl_prop     {params.min_cl_prop} \
       --batch_var       {params.batch_var} \
-      --agg_f           {output.pred_out_f} \
-      $( [ "{params.label_map_f}" != "" ] && echo "--label_map_f {params.label_map_f}" )
+      --label_specs_f={params.label_specs_f:q} \
+      --agg_f           {output.pred_out_f}
     """
 
 

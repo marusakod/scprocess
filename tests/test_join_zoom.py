@@ -548,7 +548,6 @@ def test_join_zoom_relative_label_specs(labelled_parent):
     config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
     cfg, _ = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
     assert cfg['label_celltypes'][0]['label_specs_f'] == str(specs_f)
-    assert cfg['label_celltypes'][0]['label_map_f'] == str(specs_f)
 
 
 def test_join_zoom_label_dag_uses_parent_predictions(labelled_parent, tmp_path):

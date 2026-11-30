@@ -29,7 +29,7 @@ def test_join_without_classifiers_needs_no_registry(tmp_path):
 
 def test_join_xgboost_defaults_without_celltypist_registry(tmp_path, monkeypatch):
   # Isolate registry lookup while checking defaults and the returned metadata.
-  # label_specs_f/coarse_label_specs_f/label_map_f are resolved separately by
+  # label_specs_f/coarse_label_specs_f are resolved separately by
   # get_label_specs_paths, from entry['cls_f'] and files under scdata_dir --
   # with none present under tmp_path, they should resolve to ''.
   def model_paths(entry, scdata_dir):
@@ -47,4 +47,3 @@ def test_join_xgboost_defaults_without_celltypist_registry(tmp_path, monkeypatch
   assert labeller_entries[0]['save_cluster_names_file'] is False
   assert labeller_entries[0]['label_specs_f'] == ''
   assert labeller_entries[0]['coarse_label_specs_f'] == ''
-  assert labeller_entries[0]['label_map_f'] == ''

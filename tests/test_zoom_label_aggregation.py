@@ -56,6 +56,24 @@ def test_reaggregate_preaggregated_labels_against_zoom_clusters(tmp_path):
     assert result["predicted_label_agg"].to_list() == ["A", "A", "A", "A"]
     assert result["prop_hi_res_cl"].to_list() == [1.0, 2 / 3, 2 / 3, 2 / 3]
 
+    # a specification table with coarse labels adds grouped columns, e.g. A -> group_AB
+    specs_f = tmp_path / "label_specs.csv"
+    specs_f.write_text("label,coarse_label\nA,group_AB\nB,group_AB\n")
+    grouped = aggregate_predictions(
+        [str(labels_f)], str(integration_f), "RNA_snn_res.2", 0.5, "sample_id",
+        label_specs_f = str(specs_f)
+    ).sort("cell_id")
+    assert grouped["coarse_predicted_label_naive"].to_list() == ["group_AB"] * 4
+    assert grouped["coarse_predicted_label_agg"].to_list() == ["group_AB"] * 4
+
+    # a table that only sets colours adds no grouped columns
+    style_f = tmp_path / "style_specs.csv"
+    style_f.write_text("label,colour\nA,#112233\nB,#445566\n")
+    style_only = aggregate_predictions(
+        [str(labels_f)], str(integration_f), "RNA_snn_res.2", 0.5, "sample_id",
+        label_specs_f = str(style_f))
+    assert "coarse_predicted_label_agg" not in style_only.columns
+
 
 def test_save_cluster_names_requires_classifier_labels():
     with open(SCHEMA_F) as fh:
@@ -115,9 +133,9 @@ def test_label_celltypes_block_schema():
 def _parent_entries():
     return [
         {"labeller": "celltypist", "model": "A", "hi_res_cl": "RNA_snn_res.2", "min_cl_prop": 0.5,
-         "label_map_f": "/maps/A.csv"},
+         "label_specs_f": "/specs/A.csv", "coarse_label_specs_f": ""},
         {"labeller": "celltypist", "model": "B", "hi_res_cl": "RNA_snn_res.1", "min_cl_prop": 0.5,
-         "label_map_f": ""},
+         "label_specs_f": "", "coarse_label_specs_f": ""},
     ]
 
 
@@ -135,7 +153,7 @@ def test_zoom_without_label_entries_shows_no_labels():
 
 
 def test_cluster_zoom_shows_its_entries_with_zoom_settings_applied(tmp_path):
-    # a zoom specification table with coarse labels becomes the zoom's label map
+    # a zoom specification table replaces the project's for this zoom
     specs_f = tmp_path / "B_label_specs.csv"
     specs_f.write_text("label,coarse_label\nT cell,Immune\n")
     overrides = [
@@ -147,9 +165,9 @@ def test_cluster_zoom_shows_its_entries_with_zoom_settings_applied(tmp_path):
     entries = get_zoom_label_entries(params, _parent_entries(), "z")
 
     # order follows the zoom's list; unset settings are inherited from the project's entry
-    assert [(e["model"], e["hi_res_cl"], e["min_cl_prop"], e["label_map_f"]) for e in entries] == [
+    assert [(e["model"], e["hi_res_cl"], e["min_cl_prop"], e["label_specs_f"]) for e in entries] == [
         ("B", "RNA_snn_res.1", 0.2, str(specs_f)),
-        ("A", "RNA_snn_res.0.5", 0.5, "/maps/A.csv"),
+        ("A", "RNA_snn_res.0.5", 0.5, "/specs/A.csv"),
     ]
     assert get_zoom_label_entry(params, _parent_entries(), "z", "celltypist", "A")["hi_res_cl"] == "RNA_snn_res.0.5"
     assert [p.split("/")[-1] for p in get_zoom_report_labels_fs(
@@ -161,14 +179,14 @@ def test_cluster_zoom_shows_its_entries_with_zoom_settings_applied(tmp_path):
     assert _parent_entries()[1]["min_cl_prop"] == 0.5
 
 
-def test_zoom_style_only_specs_do_not_group_labels(tmp_path):
+def test_zoom_specs_are_checked(tmp_path):
+    # a table without a label column is rejected when the zoom's entries are resolved
     specs_f = tmp_path / "A_label_specs.csv"
-    specs_f.write_text("label,colour\nT cell,#112233\n")
+    specs_f.write_text("name,colour\nT cell,#112233\n")
     overrides = [{"labeller": "celltypist", "model": "A", "label_specs_f": str(specs_f)}]
 
-    entry = get_zoom_label_entries(_zoom_params(overrides=overrides), _parent_entries(), "z")[0]
-
-    assert (entry["label_specs_f"], entry["label_map_f"]) == (str(specs_f), "")
+    with pytest.raises(ValueError, match="must have a 'label' column"):
+        get_zoom_label_entries(_zoom_params(overrides=overrides), _parent_entries(), "z")
 
 
 def test_label_selected_zoom_always_shows_the_entry_that_defined_it():

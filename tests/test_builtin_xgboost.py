@@ -58,7 +58,7 @@ def test_install_and_resolve_identity(tmp_path, monkeypatch, setup_tools):
         model_id='human_cns-v1', model_sha256=manifest['files'][model.name])
     pl.DataFrame(dict(model=['human_cns'], model_f=[str(model)],
         cls_f=[str(dest / 'human_cns_allowed_cls.csv')],
-        genes_f=[str(dest / 'human_cns_selected_genes.txt')], label_map_f=[''])).write_csv(dest.parent / 'xgboost_models.csv')
+        genes_f=[str(dest / 'human_cns_selected_genes.txt')])).write_csv(dest.parent / 'xgboost_models.csv')
     entry = get_xgboost_model_paths({'model': 'human_cns'}, tmp_path / 'scdata')
     assert entry['model_id'] == 'human_cns-v1'
     model.write_text('changed')

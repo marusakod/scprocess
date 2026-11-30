@@ -273,7 +273,9 @@ rule zoom_aggregate_labels:
     # all cells of the project; joining to the zoom integration keeps just the cells in the zoom
     labels_f      = lambda wildcards: get_zoom_parent_labels_f(
       PROJ_DIR, SHORT_TAG, FULL_TAG, DATE_STAMP, wildcards.labeller, wildcards.model),
-    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
+    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    label_specs_f = lambda wildcards: get_zoom_label_entry(
+      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name, wildcards.labeller, wildcards.model)['label_specs_f'] or []
   output:
     labels_f      = f'{zoom_dir}/{{zoom_name}}/aggregated_labels_{FULL_TAG}_{{zoom_name}}_{{labeller}}_{{model}}_{DATE_STAMP}.csv.gz'
   wildcard_constraints:
@@ -283,8 +285,7 @@ rule zoom_aggregate_labels:
       ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name, wildcards.labeller, wildcards.model)['hi_res_cl'],
     min_cl_prop   = lambda wildcards: get_zoom_label_entry(
       ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name, wildcards.labeller, wildcards.model)['min_cl_prop'],
-    label_map_f   = lambda wildcards: get_zoom_label_entry(
-      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name, wildcards.labeller, wildcards.model).get('label_map_f', ''),
+    label_specs_f = lambda wildcards, input: str(input.label_specs_f),
     batch_var     = BATCH_VAR
   threads: 4
   retries: config['resources']['retries']
@@ -308,8 +309,8 @@ rule zoom_aggregate_labels:
       --hi_res_cl       {params.hi_res_cl} \
       --min_cl_prop     {params.min_cl_prop} \
       --batch_var       {params.batch_var} \
-      --agg_f           {output.labels_f} \
-      $( [ "{params.label_map_f}" != "" ] && echo "--label_map_f {params.label_map_f}" )
+      --label_specs_f={params.label_specs_f:q} \
+      --agg_f           {output.labels_f}
     """
 
 

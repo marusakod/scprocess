@@ -22,9 +22,12 @@
   one canvas with equal panel widths, reserving separate space for legends.
   Narrow views stack the maps while keeping both panels square.
 
-- Join label aggregation accepts an absent optional label map. Previously the
-  generated command passed a bare `--label_map_f` flag and failed before
-  aggregation for classifiers without a mapping file.
+- Label aggregation in projects, zooms and joins reads each `label_celltypes`
+  entry's `label_specs_f` directly; grouped labels are added only when that
+  table has a `coarse_label` column. The internal `label_map_f` setting is
+  removed. Join aggregation no longer fails for classifiers without a
+  specification table. Aggregation reruns once for existing outputs, and
+  after any edit to a label specification table, including colour-only edits.
 
 ### Breaking changes and migration
 
