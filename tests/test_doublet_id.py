@@ -72,7 +72,7 @@ def test_merge_doublet_diagnostics_cli_avoids_snakemake_serialization():
 
 def test_qc_rule_passes_optional_doublet_parameters_and_outputs():
   qc_rule = (ROOT / "rules" / "qc.smk").read_text()
-  sample_qc = (ROOT / "scripts" / "SampleQC.R").read_text()
+  sample_qc = (ROOT / "scripts" / "qc_doublet_id.R").read_text()
 
   assert re.search(r"dbl_dbr_sd\s*=\s*\{params.dbl_dbr_sd\}", qc_rule)
   assert re.search(r"dbl_clusters\s*=\s*\{params.dbl_clusters\}", qc_rule)
@@ -84,7 +84,7 @@ def test_qc_rule_passes_optional_doublet_parameters_and_outputs():
 def test_qc_report_combines_doublet_diagnostics_from_readable_csv_inputs():
   rule = (ROOT / "rules" / "render_htmls.smk").read_text()
   template = (
-    ROOT / "resources" / "rmd_templates" / "SampleQC.Rmd.template"
+    ROOT / "resources" / "rmd_templates" / "qc_doublet_id.Rmd.template"
   ).read_text()
 
   assert "scDblFinder_real_all_runs" in rule
@@ -92,7 +92,8 @@ def test_qc_report_combines_doublet_diagnostics_from_readable_csv_inputs():
   assert "scDblFinder_summary_all_runs" in rule
   assert "rule render_html_doublet_id:" not in rule
   assert "readRDS" not in template
-  assert "source('code/doublet_id.R')" in template
+  assert "source('code/qc_doublet_id.R')" in template
+  assert "code/doublet_id.R" not in template and "/doublet_id.R" not in rule
   assert template.index("## Doublet identification") < template.index(
     "## Sample QC metrics"
   )

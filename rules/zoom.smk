@@ -1773,7 +1773,7 @@ rule render_html_zoom:
     exec &>> {log}
 
     cp {scprocess_dir}/scripts/utils.R {input.r_utils_f}
-    cp {scprocess_dir}/scripts/SampleQC.R $(dirname {input.r_utils_f})/qc.R
+    cp {scprocess_dir}/scripts/qc_doublet_id.R $(dirname {input.r_utils_f})/qc_doublet_id.R
 
     template_f=$(realpath {input.rmd_template_f})
     rule="zoom"

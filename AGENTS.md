@@ -171,7 +171,8 @@ The complete pre-removal implementation is in immutable tag v0.5.0, commit
     git show v0.5.0:resources/rmd_templates/SampleQC.Rmd.template
     git show v0.5.0:rules/join.smk
 
-Also compare scripts/doublet_id.R for the newly required diagnostics. Restore
+Also compare the doublet report helpers at the end of scripts/qc_doublet_id.R
+(load_doublet_id_data) for the newly required diagnostics. Restore
 only the needed reader/report support after discussing the scope with Will;
 do not revert current numerical processing or package changes wholesale. The
 old reports explicitly marked missing diagnostics and unverified historical
@@ -287,7 +288,7 @@ Python scripts are invoked by Snakemake rules using the `script:` directive. Key
 R scripts are invoked via `script:` directive or called in shell blocks:
 
 - `mapping.R` — Converts alevin-fry output to per-sample h5 files; handles Flex (probe_id) and OCM (overhang) barcode splitting. For flex/OCM, the filtered matrix is passed in-memory via `precomputed_mat` to avoid h5 round-trip issues.
-- `SampleQC.R` — QC metrics, doublet identification (`main_doublet_id`), filtering (`main_filter_qc`, on the per-run cell table from `main_doublet_id`; no counts) and QC visualization.
+- `qc_doublet_id.R` — QC metrics, doublet identification (`main_doublet_id`), filtering (`main_filter_qc`, on the per-run cell table from `main_doublet_id`; no counts), QC visualization and the doublet-identification report helpers (`load_doublet_id_data` and the plotting functions after it).
 - `marker_genes.R` — Marker report plotting and expression helpers shared with classifier reports.
 - `marker_genes_edger_bp.R` — The single edgeR.bp marker backend for projects, joins and zooms: BPCells pseudobulks, persisted TMM preparation, streamed fitting and compact report expression data.
 - `label_celltypes.R` — R-side cell labeling utilities.

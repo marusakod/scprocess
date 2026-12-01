@@ -237,8 +237,7 @@ rule render_html_qc:
     dbl_dbr_sd_label    = 'scDblFinder default' if config['qc']['dbl_dbr_sd'] is None else config['qc']['dbl_dbr_sd'],
     dbl_clusters_label  = 'scDblFinder default' if config['qc']['dbl_clusters'] is None else str(config['qc']['dbl_clusters']).lower()
   output:
-    r_qc_f          = f"{code_dir}/qc.R",
-    r_doublet_f     = f'{code_dir}/doublet_id.R',
+    r_qc_doublet_id_f = f"{code_dir}/qc_doublet_id.R",
     rmd_f           = f"{rmd_dir}/{SHORT_TAG}_qc.Rmd",
     html_f          = f"{docs_dir}/{SHORT_TAG}_qc.html"
   threads: 1
@@ -257,11 +256,10 @@ rule render_html_qc:
 
     # copy R code over
     echo "copying relevant R files over"
-    cp {scprocess_dir}/scripts/SampleQC.R {output.r_qc_f}
-    cp {scprocess_dir}/scripts/doublet_id.R {output.r_doublet_f}
+    cp {scprocess_dir}/scripts/qc_doublet_id.R {output.r_qc_doublet_id_f}
 
     # define rule and template
-    template_f={scprocess_dir}/resources/rmd_templates/SampleQC.Rmd.template
+    template_f={scprocess_dir}/resources/rmd_templates/qc_doublet_id.Rmd.template
     rule="qc"
 
     # rendering html

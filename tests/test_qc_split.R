@@ -2,7 +2,7 @@
 # QC filtering works from the table of cells with doublet calls alone, and a run excluded by
 # cellbender (empty table) gives empty outputs
 
-source('scripts/SampleQC.R')
+source('scripts/qc_doublet_id.R')
 source('scripts/utils.R')
 
 tmp_dir = tempfile('qc-split-')

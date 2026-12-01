@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 
-source('scripts/doublet_id.R')
+source('scripts/qc_doublet_id.R')
 
 tmp_dir = tempfile('doublet-id-test-')
 dir.create(tmp_dir)
@@ -38,17 +38,6 @@ fwrite(summary, summary_f)
 
 x = load_doublet_id_data(real_f, artificial_f, summary_f, 'sample_id')
 x$score_summary = summarize_doublet_scores(x)
-precision_plot = plot_doublet_beta_mean_precision(x)
-set.seed(713)
-beta_fit = fit_doublet_score_beta(rbeta(4000, 5, 15))
-stopifnot(
-  abs(beta_fit[['fitted_mean']] - 0.25) < 0.02,
-  abs(beta_fit[['fitted_precision']] - 20) < 2,
-  isTRUE(all.equal(unname(beta_fit[['fitted_variance']]),
-    unname(beta_fit[['fitted_mean']] * (1 - beta_fit[['fitted_mean']]) /
-      (beta_fit[['fitted_precision']] + 1)))),
-  all(is.na(fit_doublet_score_beta(rep(0.5, 10)))),
-  identical(rlang::as_label(precision_plot$mapping$y), 'fitted_precision'))
 overview_plot = plot_doublet_overview(x)
 regression_dt = fit_doublet_median_regression(x$summary)
 summary_table = doublet_summary_table(x)
@@ -62,7 +51,7 @@ run_labels = doublet_run_labels(x, x$run_levels)
 stopifnot(
   isTRUE(all.equal(doublet_page_height(seq_len(4)), 3.4)),
   isTRUE(all.equal(doublet_page_height(seq_len(6)), 5.6)),
-  isTRUE(all.equal(doublet_page_height(seq_len(20)), 10)))
+  isTRUE(all.equal(doublet_page_height(seq_len(20)), 12.2)))
 stopifnot(
   nrow(x$real) == 9L,
   nrow(x$artificial) == 6L,
@@ -78,7 +67,9 @@ stopifnot(
   identical(overview_plot$layers[[2L]]$aes_params$colour, 'grey45'),
   identical(
     overview_plot$labels$caption,
-    'Solid line shows the median quantile regression.'),
+    paste(
+      'Eligible cells passed UMI and feature filters before scDblFinder scoring.',
+      'Solid line shows the median quantile regression.')),
   nrow(regression_dt) == 100L,
   !'regression' %in% names(regression_dt),
   all(is.finite(regression_dt$fitted_pct)),

@@ -4,7 +4,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 QC_SMK = (ROOT / 'rules' / 'qc.smk').read_text()
-SAMPLE_QC_R = (ROOT / 'scripts' / 'SampleQC.R').read_text()
+SAMPLE_QC_R = (ROOT / 'scripts' / 'qc_doublet_id.R').read_text()
 
 
 def _rule_block(name):

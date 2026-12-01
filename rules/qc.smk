@@ -91,7 +91,7 @@ rule run_doublet_id_one_run:
   shell: """
     exec &>> {log}
 
-    Rscript --vanilla -e "source('{scprocess_dir}/scripts/SampleQC.R'); source('{scprocess_dir}/scripts/utils.R'); \
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/qc_doublet_id.R'); source('{scprocess_dir}/scripts/utils.R'); \
       main_doublet_id( \
         run_name         = '{wildcards.run}', \
         metadata_f       = '{input.metadata_f}', \
@@ -147,7 +147,7 @@ rule filter_qc_one_run:
   shell: """
     exec &>> {log}
 
-    Rscript --vanilla -e "source('{scprocess_dir}/scripts/SampleQC.R'); source('{scprocess_dir}/scripts/utils.R'); \
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/qc_doublet_id.R'); source('{scprocess_dir}/scripts/utils.R'); \
       main_filter_qc( \
         run_name         = '{wildcards.run}', \
         cuts_f           = '{input.cuts_f}', \
@@ -229,7 +229,7 @@ rule merge_qc:
     exec &>> {log}
 
     QC_LIST="{input.qc_fs}" COL_LIST="{input.coldata_fs}" \
-      Rscript --vanilla -e "source('{scprocess_dir}/scripts/SampleQC.R'); \
+      Rscript --vanilla -e "source('{scprocess_dir}/scripts/qc_doublet_id.R'); \
         qc_files  = trimws(strsplit(Sys.getenv('QC_LIST'), ' ')[[1]]); \
         col_files = trimws(strsplit(Sys.getenv('COL_LIST'), ' ')[[1]]); \
         merge_qc_files( \

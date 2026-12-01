@@ -25,8 +25,7 @@ knitr::opts_knit$set(root.dir = '..', base.dir = '../public/', base.url = '')
 
 ```{r setup_helpers, cache=FALSE, include = FALSE}
 source('code/utils.R')
-source('code/qc.R')
-source('code/doublet_id.R')
+source('code/qc_doublet_id.R')
 n_cores     = ${threads}
 setDTthreads(n_cores)
 ```
