@@ -11,7 +11,7 @@ import yaml
 
 from scripts.join_zoom import select_cells, write_csv
 from scripts.scprocess_utils import (get_join_zoom_specs, check_join_zoom_config,
-  get_join_zoom_parameters, get_join_zoom_source_selection_parameters)
+  get_join_zoom_parameters, get_join_zoom_source_selection_parameters, get_shiny_app_tag)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,7 +37,7 @@ def parent_fixture(tmp_path):
               'projects': {}, 'zoom': ['zoom.yaml'],
               'integration': {'int_n_dims': 2, 'int_use_gpu': False, 'int_umap_n_iter': 2222},
               'hvg': {'hvg_n_hvgs': 10}, 'marker_genes': {'mkr_do_gsea': False},
-              'shiny': {'app_tag': 'parent-app', 'annotation_csv': 'old-clusters.csv'}}
+              'shiny': {'annotation_csv': 'old-clusters.csv'}}
     manifest = {}
     for pid, sample in [('p_a', 's1'), ('p_b', 's2')]:
         source = tmp_path / pid
@@ -99,7 +99,7 @@ def test_parameters_inherit_settings_and_isolate_outputs(parent_fixture):
     assert parent == original
     assert config['integration']['int_umap_n_iter'] == 2222
     assert config['integration']['int_use_gpu'] is False
-    assert config['shiny']['app_tag'] == 'atlas_join_zoom_neurons'
+    assert get_shiny_app_tag(config) == 'atlas_join_zoom_neurons'
     assert 'annotation_csv' not in config['shiny']
     assert ctx['out_dir'].endswith('/output/atlas_join_zoom/neurons')
     assert ctx['logs_dir'].endswith('/.log/join_zoom/neurons')
@@ -115,7 +115,7 @@ def test_parameters_inherit_settings_and_isolate_outputs(parent_fixture):
     ('shiny', 'app_title', 'Updated title', False),
     ('integration', 'int_umap_n_iter', 3333, False),
     ('integration', 'int_n_dims', 3, True),
-    ('integration', 'int_batch_var', 'project_id', True),
+    ('integration', 'int_batch_var', ['sample_id', 'project_id'], True),
     ('qc', 'qc_min_cells', 3, True),
     ('zoom', 'sel_labels', ['cl2'], True),
 ])
@@ -243,11 +243,11 @@ def test_mismatched_paga_resolution_is_rejected(parent_fixture):
         resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
 
 
-def test_app_tag_collision_is_rejected(parent_fixture):
+def test_app_tag_is_not_a_joined_zoom_setting(parent_fixture):
     parent, spec, _, config_f, *_ = parent_fixture
-    spec['shiny'] = {'app_tag': 'parent-app'}
+    spec['shiny'] = {'app_tag': 'my-app'}
     config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
-    with pytest.raises(ValueError, match='shares shiny.app_tag'):
+    with pytest.raises(ValueError, match='app_tag'):
         get_join_zoom_specs(parent, ROOT)
 
 
@@ -456,7 +456,7 @@ def test_join_zoom_shiny_paths(parent_fixture, tmp_path):
     output = proc.stdout + proc.stderr
     assert proc.returncode == 0, output
     assert 'public/shiny_atlas_join_zoom_neurons/' in output
-    assert 'public/shiny_parent-app/' not in output
+    assert 'public/shiny_atlas/' not in output
 
 
 @pytest.mark.parametrize('mode', ['within_sample', 'global'])

@@ -52,6 +52,19 @@
 
 ### Breaking changes and migration
 
+- In joins and joined zooms, `integration.int_batch_var` can only be
+  `[sample_id]` (the default) or `[sample_id, project_id]`; the schema rejects
+  other values, including a plain string such as `sample_id`. `int_theta` is a
+  single value or a list with one value per batch variable, in the same order
+  (`[sample_id, project_id]` takes `[theta_sample, theta_project]`).
+- `shiny.app_tag` is removed from project and join configs, and the schemas
+  reject it. It only named the app's folder and files, so it is now fixed: the
+  project's `short_tag`, the join's `join.name`, and `JOIN_join_zoom_ZOOM` for a
+  joined zoom. Project zoom apps are unchanged (`public/shiny_zoom_ZOOM`).
+  Delete the key from existing configs. An app built under a custom tag is
+  rebuilt under the new name the next time `-r shiny` runs; the old
+  `public/shiny_*` folder and its data files are left in place. Joins that
+  share one `proj_dir` need distinct `join.name` values.
 - `--create-envs` moves from `scprocess run` to `scprocess setup --create-envs`.
   It creates every rule environment once, without a project config or
   reference data; with `-n` it now only lists them.

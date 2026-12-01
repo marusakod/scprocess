@@ -69,11 +69,8 @@
           "default": 0.1
         },
         "int_batch_var": {
-          "oneOf": [
-            { "type": "string" },
-            { "type": "array", "items": { "type": "string" } }
-          ],
-          "default": "sample_id"
+          "enum": [["sample_id"], ["sample_id", "project_id"]],
+          "default": ["sample_id"]
         },
         "int_n_dims":       { "type": "integer", "default": 50 },
         "int_umap_n_iter": { "type": "integer", "minimum": 1, "default": 2000 },
@@ -127,7 +124,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "app_tag":        { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$", "description": "Machine-safe app identifier used in the deployment directory and generated filenames; defaults to join.name" },
         "app_title":      { "type": "string" },
         "email":          { "type": "string" },
         "keyword":        { "type": "string",  "default": "cells" },

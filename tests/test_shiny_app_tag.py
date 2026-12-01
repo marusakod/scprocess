@@ -1,5 +1,4 @@
 import json
-import re
 import unittest
 from pathlib import Path
 
@@ -20,22 +19,10 @@ class TestShinyAppTag(unittest.TestCase):
       "source_project",
     )
 
-  def test_configured_tag_overrides_default(self):
-    self.assertEqual(
-      get_shiny_app_tag({
-        "join": {"name": "joined_cells"},
-        "shiny": {"app_tag": "T_NK.app-v2"},
-      }),
-      "T_NK.app-v2",
-    )
-
-  def test_project_and_join_schemas_use_machine_safe_pattern(self):
-    for schema_name in ("config.schema.json", "join.schema.json"):
+  def test_app_tag_is_not_a_setting(self):
+    for schema_name in ("config.schema.json", "join.schema.json", "zoom.schema.json"):
       schema = json.loads((ROOT / "resources/schemas" / schema_name).read_text())
-      app_tag = schema["properties"]["shiny"]["properties"]["app_tag"]
-      pattern = re.compile(app_tag["pattern"])
-      self.assertIsNotNone(pattern.fullmatch("csf_T_NK.join-v2"))
-      self.assertIsNone(pattern.fullmatch("csf T/NK"))
+      self.assertNotIn("app_tag", schema["properties"]["shiny"]["properties"])
 
   def test_main_rules_use_tag_for_directory_sentinels_data_and_logs(self):
     source = (ROOT / "rules/shiny.smk").read_text()

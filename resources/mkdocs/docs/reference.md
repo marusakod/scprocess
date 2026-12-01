@@ -321,7 +321,7 @@ This is an example config file for {{scrun}} with all parameters and their defau
       cluster_majority_vote_min_purity: 0.5
       test_group_var:
       test_groups:
-      validation_group_var: batch
+      validation_group_var: sample_id
       validation_fraction: 0.2
       validation_balancing_groups: []
       sampling_balancing_groups: []
@@ -334,7 +334,6 @@ This is an example config file for {{scrun}} with all parameters and their defau
       n_run_mapping_flex: 8
       n_run_marker_genes: 8
     shiny:
-      app_tag:
       app_title:
       email:
       keyword: cells
@@ -501,7 +500,7 @@ This is an example config file for {{scrun}} with all parameters and their defau
       cluster_majority_vote_min_purity: 0.5
       test_group_var: sample_id
       test_groups: [sample1, sample2]
-      validation_group_var: batch [**how can this be**?]
+      validation_group_var: sample_id
       validation_fraction: 0.2
       validation_balancing_groups: [treatment]
       sampling_balancing_groups: [treatment]
@@ -517,7 +516,6 @@ This is an example config file for {{scrun}} with all parameters and their defau
       n_run_mapping_flex: 8
       n_run_marker_genes: 8
     shiny:
-      app_tag: test_project
       app_title: My Project
       email: me@example.com
       keyword: cells
@@ -743,7 +741,7 @@ sample_id:
 * `min_cells_per_label`: minimum number of cells required to keep a label for training. Labels with fewer cells are excluded.
 * `test_group_var`: metadata column that defines the values to hold out completely from training and validation. Must be supplied together with `test_groups`.
 * `test_groups`: values of `test_group_var`.
-* `validation_group_var`: metadata column that defines the groups kept together when splitting data for validation. [**How can the default be `batch`?**]
+* `validation_group_var`: metadata column that defines the groups kept together when splitting data for validation. Default is the variable that was used for batch correction, `int_batch_var`.
 * `validation_fraction`: fraction of groups assigned to the validation set.
 * `validation_balancing_groups`: metadata columns (other than `validation_group_var`) representing sample groups that should appear in both the validation and training sets. If multiple columns are given, every combination of their values is identified, and each combination is ensured to contribute to both sets.
 * `train_cells_per_label`: maximum number of cells selected per label after groups are assigned.
@@ -773,7 +771,6 @@ sample_id:
 
 ##### shiny
 
-* `app_tag`: app identifier used for directory and file names. 
 * `app_title`: title displayed in the Shiny app header.
 * `email`: contact email shown in the app footer.
 * `keyword`: short word used in plot axis labels and descriptions (e.g. `"cells"`, `"nuclei"`).
@@ -809,7 +806,6 @@ In this section, users can provide multiple YAML files, each specifying paramete
 * `qc`: `dbl_min_feats`, `dbl_min_counts`, `dbl_dbr_sd`, `dbl_clusters`, `exclude_mito`
 * `integration`: `int_batch_var`, `int_dbl_res`, `int_dbl_cl_prop`, `int_dbl_threshold_method`, `int_sce_outs`
 * `label_celltypes`: only `labeller` and `model`, which must match a project entry, and `hi_res_cl`, `min_cl_prop`, `label_specs_f` and `coarse_label_specs_f`; or `all` for every project entry with its project settings. Project predictions are re-aggregated over the zoom clusters, not recomputed.
-* `shiny`: `app_tag`
 
 Additional parameters include:
 
@@ -1082,7 +1078,7 @@ Additional parameters include:
 The config file for {{scjoin}} requires `join` and `projects` section and can optionally contain `hvg`, `integration`, `marker_genes`, `label_celltypes`, `train_xgboost`, and `shiny` sections with same parameters as the {{scrun}} config file, with the following exceptions:
 
 * `hvg`: `hvg_method`, `hvg_chunk_size`, `hvg_exclude_ambient_genes`, `hvg_exclude_from_file`,and `hvg_metadata_split_var` are not available
-* `integration`: `int_dbl_res`, `int_dbl_cl_prop`, `int_dbl_threshold_method` and `int_sce_outs` are not available
+* `integration`: `int_dbl_res`, `int_dbl_cl_prop`, `int_dbl_threshold_method` and `int_sce_outs` are not available; `int_batch_var` can only be `[sample_id]` (default) or `[sample_id, project_id]`, the latter also correcting for differences between source projects
 * `label_celltypes`: `min_cl_size` is not available
 * `marker_genes`: `mkr_adjust_project_id` is specific to {{scjoin}}: boolean specifying whether the marker gene model fits a `project_id` term alongside `cluster`, correcting for systematic baseline differences between source projects when computing markers from the joint pseudobulks. Default: `false`.
 
@@ -1111,7 +1107,7 @@ hvg:
 integration:
   int_pca_method: bpcells
   int_embedding: harmony
-# arrays can be used for `int_batch_var` and `int_theta` to configure multiple Harmony covariates. When both values are arrays, they must have the same length so that each batch variable has a corresponding theta value.
+# int_batch_var can be [sample_id] (default) or [sample_id, project_id]. int_theta can be a single value, or a list with one value per batch variable, in the same order, e.g. [0.1, 1].
 label_celltypes:
   - labeller: celltypist
     model: Immune_All_Low
@@ -1119,8 +1115,9 @@ train_xgboost:
   annots_f: /path/to/annotations.csv.gz
   xgboost_tag: my_classifier
 shiny:
-  app_tag: my_join
   app_title: My Joint Analysis
+zoom:
+  - /path/to/cd8_t_cells_zoom_params.yaml
 ```
 
 #### join
@@ -1137,6 +1134,18 @@ shiny:
 #### projects
 
 Mapping containing at least two source projects. Each entry requires `config` - the path to a completed project config, and may specify `zoom_name` to join a completed zoom instead of the full project.
+
+#### zoom
+
+In this section, users can provide multiple YAML files, each specifying parameters for repeating HVG selection, integration and marker gene detection of {{scjoin}} on a subset of cells. Paths should be absolute or relative to `proj_dir`. The zoom configs require a `zoom` section and can optionally contain the sections below. Only the parameters listed below can be set in each section. Unless set in the zoom config, `hvg`, `integration`, `marker_genes`, `resources` and `shiny` parameters are taken from the {{scjoin}} config.
+
+Allowed parameters:
+
+* `zoom`: `name`, `labels_source`, `model`, `labels_col`, `sel_labels`, `custom_labels_f` and `exclude: sample_id`, as for zooms in {{scrun}}.
+* `qc`: `qc_min_cells`, `qc_min_counts`, `qc_max_counts`, `qc_min_feats`, `qc_max_feats`, `qc_min_mito`, `qc_max_mito`, `qc_min_splice` and `qc_max_splice`, as for zooms in {{scrun}}.
+* `hvg`: `hvg_n_hvgs`, `hvg_chunk_size` and `hvg_exclude_from_file`.
+* `integration`, `marker_genes`, `resources`: any parameter of the same section in the {{scjoin}} config.
+* `shiny`: same parameters as in the {{scjoin}} config. `app_title` and `annotation_csv` are not taken from the {{scjoin}} config.
 
 #### resources  
 

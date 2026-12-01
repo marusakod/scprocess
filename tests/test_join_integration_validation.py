@@ -23,8 +23,8 @@ class TestJoinIntegrationValidation(unittest.TestCase):
     with self.assertRaisesRegex(ValueError, 'must have matching lengths'):
       _check_join_integration_parameters(config)
 
-  def test_scalar_and_array_remain_supported(self):
-    for batch_var, theta in [(['sample_id', 'project_id'], 0.1), ('sample_id', [0.1])]:
+  def test_scalar_and_array_theta_are_supported(self):
+    for batch_var, theta in [(['sample_id', 'project_id'], 0.1), (['sample_id'], [0.1])]:
       with self.subTest(batch_var=batch_var, theta=theta):
         _check_join_integration_parameters({'integration': {
           'int_batch_var': batch_var,
@@ -33,8 +33,8 @@ class TestJoinIntegrationValidation(unittest.TestCase):
 
   def test_gpu_multiple_batch_variables_do_not_warn_about_cpu_fallback(self):
     config = {'integration': {
-      'int_batch_var': ['project_id', 'sample_id'],
-      'int_theta': [1.0, 0.1],
+      'int_batch_var': ['sample_id', 'project_id'],
+      'int_theta': [0.1, 1.0],
       'int_embedding': 'harmony',
       'int_use_gpu': True,
     }}
@@ -69,6 +69,20 @@ class TestJoinIntegrationValidation(unittest.TestCase):
       with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'require'):
         _check_join_integration_parameters({'integration': {
           'int_batch_var': 'sample_id', 'int_theta': 0.1, key: 1}})
+
+  def test_batch_variable_choices_in_schema(self):
+    import json
+    import jsonschema
+    schema = json.loads((ROOT / 'resources/schemas/join.schema.json').read_text())[
+      'properties']['integration']
+    self.assertEqual(schema['properties']['int_batch_var']['default'], ['sample_id'])
+    for batch_var in (['sample_id'], ['sample_id', 'project_id']):
+      with self.subTest(batch_var=batch_var):
+        jsonschema.validate({'int_use_paga': False, 'int_batch_var': batch_var}, schema)
+    for batch_var in ('sample_id', [], ['project_id'], ['project_id', 'sample_id'],
+                      ['sample_id', 'donor_id'], ['sample_id', 'project_id', 'donor_id']):
+      with self.subTest(batch_var=batch_var), self.assertRaises(jsonschema.ValidationError):
+        jsonschema.validate({'int_use_paga': False, 'int_batch_var': batch_var}, schema)
 
   def test_cycle_schema_constraints(self):
     import json

@@ -565,7 +565,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "app_tag":      { "type": "string",  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
         "app_title":    { "type": "string" },
         "email":        { "type": "string" },
         "keyword":      { "type": "string", "default": "cells" },

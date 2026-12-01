@@ -1049,15 +1049,13 @@ def _check_shiny_parameters(config):
 
 
 def get_shiny_app_tag(config):
-  """Return the configured main-app tag or its context-specific default."""
-  shiny_cfg = config.get('shiny', {})
+  """Return the tag naming the main app's directory and files: the project's short_tag, or
+  the join's name (a joined zoom's name is set to JOIN_join_zoom_ZOOM by check_join_zoom_config)."""
   if 'join' in config:
-    default_tag = config['join']['name']
-  elif 'project' in config:
-    default_tag = config['project']['short_tag']
-  else:
-    raise KeyError("Config must contain either a 'project' or 'join' section")
-  return shiny_cfg.get('app_tag', default_tag)
+    return config['join']['name']
+  if 'project' in config:
+    return config['project']['short_tag']
+  raise KeyError("Config must contain either a 'project' or 'join' section")
 
 
 # check parameters for hvgs
@@ -2399,12 +2397,6 @@ def get_join_zoom_specs(config, scprocess_dir):
       raise ValueError(f'Duplicate joined zoom name: {name}')
     spec['_config_f'] = str(path.resolve())
     specs[name] = spec
-  tags = {config.get('shiny', {}).get('app_tag', config['join']['name']): 'parent join'}
-  for name, spec in specs.items():
-    tag = spec.get('shiny', {}).get('app_tag', config['join']['name'] + '_join_zoom_' + name)
-    if tag in tags:
-      raise ValueError(f'Joined zoom {name} shares shiny.app_tag={tag!r} with {tags[tag]}')
-    tags[tag] = name
   return specs
 
 
@@ -2434,14 +2426,11 @@ def check_join_zoom_config(parent, spec, scprocess_dir, scdata_dir):
   cfg['hvg'] = {'hvg_n_hvgs': hvg.get('hvg_n_hvgs', 2000)}
   if cfg['integration'].get('int_use_paga') is False:
     cfg['integration'].pop('int_paga_cl_res', None)
-  # Do not inherit parent app identifiers or cluster annotations for new clusters.
-  for key in ('app_tag', 'app_title', 'annotation_csv'):
+  # Do not inherit the parent app title or cluster annotations for new clusters.
+  for key in ('app_title', 'annotation_csv'):
     cfg['shiny'].pop(key, None)
   cfg['shiny'].update(spec.get('shiny', {}))
-  cfg['shiny'].setdefault('app_tag', tag)
   cfg['shiny'].setdefault('app_title', f"{parent['join']['name']}: {name}")
-  if cfg['shiny']['app_tag'] == parent.get('shiny', {}).get('app_tag', parent['join']['name']):
-    raise ValueError('Joined zoom shiny.app_tag must differ from the parent app tag')
   schema_f = pathlib.Path(scprocess_dir) / 'resources/schemas/join.schema.json'
   cfg = check_join_config(cfg, schema_f, scdata_dir)
   # Reuse project-zoom selection and override checks for the parent join's models.
