@@ -15,7 +15,6 @@
         }}
       ]
     },
-    "label_celltypes": {"$ref": "zoom.schema.json#/properties/label_celltypes"},
     "qc": {"$ref": "zoom.schema.json#/properties/qc"},
     "hvg": {
       "type": "object", "additionalProperties": false,

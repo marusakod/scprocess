@@ -494,87 +494,87 @@ def labelled_parent(parent_fixture):
     parent['label_celltypes'] = [
         {'labeller': 'celltypist', 'model': model, 'min_cl_prop': 0.7}
         for model in ['test_model', 'other_model']]
-    spec['label_celltypes'] = [
-        {'labeller': 'celltypist', 'model': 'test_model',
-         'hi_res_cl': 'RNA_snn_res.0.5', 'min_cl_prop': 0.2}]
     config_f.write_text(yaml.safe_dump(parent))
     config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
     return parent_fixture
 
 
-def test_join_zoom_reuses_model_selection_and_overrides(labelled_parent):
+def test_join_zoom_shows_every_label_entry_of_the_join(labelled_parent):
     parent, spec, scdata, config_f, *_ = labelled_parent
     original = copy.deepcopy(parent)
     cfg, ctx = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
     assert parent == original
-    assert len(cfg['label_celltypes']) == 1
-    entry = cfg['label_celltypes'][0]
-    assert entry['model'] == 'test_model'
-    assert entry['hi_res_cl'] == 'RNA_snn_res.0.5'
-    assert entry['min_cl_prop'] == 0.2
-    source = ctx['label_sources'][('celltypist', 'test_model')]
-    assert source.endswith('/output/atlas_join/labels_celltypist_model_test_model_atlas_join_2026-09-15.csv.gz')
-    # Changing only label settings must not invalidate selected source cells.
+
+    # every model of the join, with the join's settings
+    assert [(e['model'], e['hi_res_cl'], e['min_cl_prop']) for e in cfg['label_celltypes']] == [
+        ('test_model', 'RNA_snn_res.2', 0.7), ('other_model', 'RNA_snn_res.2', 0.7)]
+
+    # the join's predictions of each model are re-aggregated over the zoom, not recomputed
+    for model in ['test_model', 'other_model']:
+        source = ctx['label_sources'][('celltypist', model)]
+        assert source.endswith(f'/output/atlas_join/labels_celltypist_model_{model}_atlas_join_2026-09-15.csv.gz')
+
+
+def test_join_zoom_label_settings_do_not_change_the_selected_cells(labelled_parent):
+    parent, spec, scdata, config_f, *_ = labelled_parent
+    cfg, ctx = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
     before = get_join_zoom_source_selection_parameters(cfg, ctx)
-    spec['label_celltypes'][0]['min_cl_prop'] = 0.8
-    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+
+    # changing only a label setting of the join must not invalidate the zoom's source cells
+    parent['label_celltypes'][0]['min_cl_prop'] = 0.8
     cfg, ctx = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
     assert get_join_zoom_source_selection_parameters(cfg, ctx) == before
 
 
-def test_join_zoom_all_label_entries(labelled_parent):
+def test_join_zoom_label_hi_res_cl_must_be_a_clustering_of_the_zoom(labelled_parent):
     parent, spec, scdata, config_f, *_ = labelled_parent
-    spec['label_celltypes'] = 'all'
     spec['marker_genes'] = {'mkr_sel_res': 0.5}
 
-    # the parent's default hi_res_cl (RNA_snn_res.2) must be one of the zoom's clusterings
+    # the join's default hi_res_cl (RNA_snn_res.2) is not among the zoom's resolutions
     spec['integration'] = {'int_res_ls': [0.5]}
     config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
     with pytest.raises(ValueError, match="add its resolution to the zoom's int_res_ls"):
         resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
 
-    # with that resolution, every parent model is shown with the parent's settings
+    # with that resolution every model of the join is shown
     spec['integration'] = {'int_res_ls': [0.5, 2]}
     config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
     cfg, _ = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
-    assert [(e['model'], e['hi_res_cl'], e['min_cl_prop']) for e in cfg['label_celltypes']] == [
-        ('test_model', 'RNA_snn_res.2', 0.7), ('other_model', 'RNA_snn_res.2', 0.7)]
+    assert [e['model'] for e in cfg['label_celltypes']] == ['test_model', 'other_model']
 
 
-@pytest.mark.parametrize('change,match', [
-    ({'model': 'missing'}, 'expected exactly one entry'),
-    ({'hi_res_cl': 'RNA_snn_res.99'}, 'is not a clustering'),
-])
-def test_join_zoom_rejects_invalid_label_entry(labelled_parent, change, match):
-    parent, spec, scdata, config_f, *_ = labelled_parent
-    spec['label_celltypes'][0].update(change)
-    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
-    with pytest.raises(ValueError, match=match):
-        resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
-
-
-def test_join_zoom_rejects_duplicate_label_entries(labelled_parent):
-    parent, spec, scdata, config_f, *_ = labelled_parent
-    spec['label_celltypes'].append({**spec['label_celltypes'][0], 'min_cl_prop': 0.8})
-    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
-    with pytest.raises(ValueError, match='duplicate label_celltypes'):
-        resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
-
-
-def test_join_zoom_relative_label_specs(labelled_parent):
-    parent, spec, scdata, config_f, *_ = labelled_parent
-    specs_f = config_f.parent / 'label specs.csv'
-    specs_f.write_text('label,coarse_label\nA,B\n')
-    spec['label_celltypes'][0]['label_specs_f'] = specs_f.name
+def test_join_zoom_selected_by_labels_lists_that_model_first(labelled_parent):
+    parent, spec, scdata, config_f, cells, *_ = labelled_parent
+    labels_f = config_f.parent / 'output/atlas_join/labels_celltypist_model_other_model_atlas_join_2026-09-15.csv.gz'
+    write_csv(cells.select('cell_id'), labels_f)
+    spec['zoom'].update(labels_source='celltypist', model='other_model')
     config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
     cfg, _ = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
-    assert cfg['label_celltypes'][0]['label_specs_f'] == str(specs_f)
+    assert [e['model'] for e in cfg['label_celltypes']] == ['other_model', 'test_model']
+
+
+def test_join_zoom_of_a_join_without_labels_shows_none(parent_fixture):
+    parent, _, scdata, *_ = parent_fixture
+    cfg, ctx = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+    assert cfg['label_celltypes'] == []
+    assert ctx['label_sources'] == {}
+
+
+@pytest.mark.parametrize('label_celltypes', ['all', [{'labeller': 'celltypist', 'model': 'test_model'}]])
+def test_join_zoom_rejects_its_own_label_celltypes(labelled_parent, label_celltypes):
+    parent, spec, _, config_f, *_ = labelled_parent
+    spec['label_celltypes'] = label_celltypes
+    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+    with pytest.raises(ValueError, match='label_celltypes'):
+        get_join_zoom_specs(parent, ROOT)
 
 
 def test_join_zoom_label_dag_uses_parent_predictions(labelled_parent, tmp_path):
     parent, _, scdata, config_f, cells, *_ = labelled_parent
-    source_f = config_f.parent / 'output/atlas_join/labels_celltypist_model_test_model_atlas_join_2026-09-15.csv.gz'
-    write_csv(cells.select('cell_id'), source_f)
+    source_fs = [config_f.parent / f'output/atlas_join/labels_celltypist_model_{model}_atlas_join_2026-09-15.csv.gz'
+                 for model in ['test_model', 'other_model']]
+    for source_f in source_fs:
+        write_csv(cells.select('cell_id'), source_f)
     env = {k: v for k, v in os.environ.items() if not k.startswith('SNAKEMAKE_')}
     env.update(SCPROCESS_DATA_DIR=str(scdata), XDG_CACHE_HOME=str(tmp_path / 'cache'))
     proc = subprocess.run([
@@ -586,9 +586,11 @@ def test_join_zoom_label_dag_uses_parent_predictions(labelled_parent, tmp_path):
     output = proc.stdout + proc.stderr
     assert proc.returncode == 0, output
     assert 'rule join_merge_labels:' in output
-    assert str(source_f) in output
+    for source_f in source_fs:
+        assert str(source_f) in output
     assert 'rule join_render_html:' in output
     for rule in ['join_assign_prediction_chunks', 'join_extract_labels', 'join_run_celltypist']:
         assert f'{rule}:' not in output
-    assert '--hi_res_cl       RNA_snn_res.0.5' in output
-    assert '--min_cl_prop     0.2' in output
+    # the join's settings, not zoom-specific ones
+    assert '--hi_res_cl       RNA_snn_res.2' in output
+    assert '--min_cl_prop     0.7' in output

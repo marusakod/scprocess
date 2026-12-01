@@ -1350,11 +1350,6 @@ def _get_one_zoom_parameters(zoom_yaml_f, zoom_schema_f, config):
   # check file is ok
   _validate_object_against_schema(zoom_config, zoom_schema_f, "zoom config")
 
-  # the zoom's label_celltypes entries only refine the project's entries, so keep them out of
-  # the merge below, which would replace the project's whole list
-  label_overrides = _get_zoom_label_selection(zoom_config.pop('label_celltypes', []),
-    config.get('label_celltypes', []), f"zoom '{zoom_config['zoom']['name']}'")
-
   # start with defaults, overwrite with config values
   defaults      = config.copy()
   defaults.pop('hvg', None)
@@ -1403,19 +1398,6 @@ def _get_one_zoom_parameters(zoom_yaml_f, zoom_schema_f, config):
   # store original labels path for the filtering rule's input
   zoom_config['zoom']['_original_labels_f'] = labels_f
   zoom_config['zoom']['sel_labels'] = sel_labels
-
-  # label_celltypes entries of the zoom: a labeller and model can appear once, and label
-  # specification tables are files in the project; matching them to the project's entries is done
-  # in get_zoom_label_entries
-  label_keys = [(entry['labeller'], entry['model']) for entry in label_overrides]
-  if len(label_keys) != len(set(label_keys)):
-    raise ValueError(
-      f"zoom '{zoom_config['zoom']['name']}': label_celltypes lists the same labeller and model twice")
-  for entry in label_overrides:
-    for key in ['label_specs_f', 'coarse_label_specs_f']:
-      if key in entry:
-        entry[key] = str(_check_path_exists_in_project(entry[key], config, what = "file"))
-  zoom_config['zoom']['_label_overrides'] = label_overrides
 
   # point labels_f to the filtered labels output (produced by zoom_filter_cells_qc rule)
   zoom_name = zoom_config['zoom']['name']
@@ -2412,141 +2394,232 @@ def get_join_zoom_source_selection_parameters(config, zoom_params):
   }
 
 
-def check_join_zoom_config(parent, spec, scprocess_dir, scdata_dir):
-  """Validate inherited join settings and the selected zoom overrides."""
-  spec = copy.deepcopy(spec)
-  name = spec['zoom']['name']
-  tag = parent['join']['name'] + '_join_zoom_' + name
-  cfg = copy.deepcopy(parent)
+def check_join_zoom_config(parent_config, zoom_spec, scprocess_dir, scdata_dir):
+  """Return the join config of one joined zoom: the parent join's settings, overridden by the
+  zoom's own sections and validated as a join config.
+
+  The returned join name is the zoom's tag, e.g. zoom 'neurons' of join 'atlas' ->
+  'atlas_join_zoom_neurons'. The rules name the zoom's outputs, report and Shiny app from
+  join.name, so this keeps the zoom apart from the parent join.
+  """
+  zoom_spec     = copy.deepcopy(zoom_spec)
+  zoom_name     = zoom_spec['zoom']['name']
+  zoom_tag      = parent_config['join']['name'] + '_join_zoom_' + zoom_name
+  join_schema_f = pathlib.Path(scprocess_dir) / 'resources/schemas/join.schema.json'
+
+  # start from the parent join, without its zooms, classifier training and labels: the zoom's
+  # labels are set below
+  zoom_config = copy.deepcopy(parent_config)
   for key in ('zoom', 'train_xgboost', 'label_celltypes'):
-    cfg.pop(key, None)
+    zoom_config.pop(key, None)
+
+  # the zoom's sections override the parent's setting by setting, e.g. parent integration
+  # {'int_n_dims': 50, 'int_use_gpu': True} and zoom integration {'int_n_dims': 30}
+  # -> {'int_n_dims': 30, 'int_use_gpu': True}
   for section in ('hvg', 'integration', 'marker_genes', 'resources', 'shiny'):
-    cfg.setdefault(section, {}).update(spec.get(section, {}))
-  hvg = {'hvg_method': 'sample', 'hvg_chunk_size': 2000, **cfg['hvg']}
-  cfg['hvg'] = {'hvg_n_hvgs': hvg.get('hvg_n_hvgs', 2000)}
-  if cfg['integration'].get('int_use_paga') is False:
-    cfg['integration'].pop('int_paga_cl_res', None)
-  # Do not inherit the parent app title or cluster annotations for new clusters.
+    zoom_config.setdefault(section, {}).update(zoom_spec.get(section, {}))
+
+  # join validation only knows hvg_n_hvgs, so the other HVG settings are kept aside until it is done
+  zoom_hvg           = {'hvg_method': 'sample', 'hvg_chunk_size': 2000, **zoom_config['hvg']}
+  zoom_config['hvg'] = {'hvg_n_hvgs': zoom_hvg.get('hvg_n_hvgs', 2000)}
+
+  # int_paga_cl_res is only allowed when PAGA is on
+  if zoom_config['integration'].get('int_use_paga') is False:
+    zoom_config['integration'].pop('int_paga_cl_res', None)
+
+  # the zoom has new clusters, so the parent's app title and cluster annotations do not carry
+  # over; the zoom's own are applied again after dropping them
   for key in ('app_title', 'annotation_csv'):
-    cfg['shiny'].pop(key, None)
-  cfg['shiny'].update(spec.get('shiny', {}))
-  cfg['shiny'].setdefault('app_title', f"{parent['join']['name']}: {name}")
-  schema_f = pathlib.Path(scprocess_dir) / 'resources/schemas/join.schema.json'
-  cfg = check_join_config(cfg, schema_f, scdata_dir)
-  # Reuse project-zoom selection and override checks for the parent join's models.
-  overrides = _get_zoom_label_selection(spec.get('label_celltypes', []),
-    parent.get('label_celltypes', []), f"Joined zoom '{name}'")
-  label_keys = [(entry['labeller'], entry['model']) for entry in overrides]
-  if len(label_keys) != len(set(label_keys)):
-    raise ValueError(f"Joined zoom '{name}': duplicate label_celltypes entry")
-  for entry in overrides:
-    for key in ['label_specs_f', 'coarse_label_specs_f']:
-      if key not in entry:
-        continue
-      path = pathlib.Path(entry[key])
-      path = path if path.is_absolute() else pathlib.Path(parent['join']['proj_dir']) / path
-      if not path.is_file():
-        raise FileNotFoundError(path)
-      entry[key] = str(path)
-  label_selection = {name: {
-    'zoom': {**spec['zoom'], '_label_overrides': overrides},
-    'integration': cfg['integration'],
-  }}
-  parent_entries = get_join_labeller_parameters(copy.deepcopy(parent), schema_f, scdata_dir)
-  cfg['label_celltypes'] = get_zoom_label_entries(label_selection, parent_entries, name)
-  if cfg['integration']['int_n_dims'] < 1:
+    zoom_config['shiny'].pop(key, None)
+  zoom_config['shiny'].update(zoom_spec.get('shiny', {}))
+  zoom_config['shiny'].setdefault('app_title', f"{parent_config['join']['name']}: {zoom_name}")
+
+  # validate as a join config, which also fills in the join defaults
+  zoom_config = check_join_config(zoom_config, join_schema_f, scdata_dir)
+
+  # cell-type labels shown in the zoom report
+  zoom_config['label_celltypes'] = _get_join_zoom_label_entries(
+    parent_config, zoom_spec, zoom_config, join_schema_f, scdata_dir)
+
+  # settings that have to agree with each other
+  _check_join_zoom_parameters(zoom_config)
+
+  # QC thresholds of the zoom, applied to the QC metrics of the parent join
+  zoom_qc = {'qc_min_cells': 10, **zoom_spec.get('qc', {})}
+  _validate_qc_bounds(zoom_qc, f'joined zoom {zoom_name} qc')
+
+  # name the zoom by its tag, and bring back the settings kept aside above
+  zoom_hvg['hvg_n_hvgs']      = zoom_config['hvg']['hvg_n_hvgs']
+  zoom_config['join']['name'] = zoom_tag
+  zoom_config['hvg']          = zoom_hvg
+  zoom_config['qc']           = zoom_qc
+
+  return zoom_config
+
+
+def _get_join_zoom_label_entries(parent_config, zoom_spec, zoom_config, join_schema_f, scdata_dir):
+  """Return the label_celltypes entries shown in a joined zoom's report: every entry of the
+  parent join, with the join's settings. The join's predictions are re-aggregated over the
+  zoom's clusters; no classifier is run.
+  """
+  zoom_name      = zoom_spec['zoom']['name']
+  parent_entries = get_join_labeller_parameters(copy.deepcopy(parent_config), join_schema_f, scdata_dir)
+
+  # get_zoom_label_entries takes the parameters of zooms keyed by zoom name, as for project zooms
+  zoom_params    = {zoom_name: {'zoom': zoom_spec['zoom'], 'integration': zoom_config['integration']}}
+
+  return get_zoom_label_entries(zoom_params, parent_entries, zoom_name)
+
+
+def _check_join_zoom_parameters(zoom_config):
+  """Check that a joined zoom's settings agree with each other: the PAGA and marker gene
+  resolutions must be among the clustering resolutions, and there must be more HVGs than PCs.
+  """
+  integration = zoom_config['integration']
+
+  if integration['int_n_dims'] < 1:
     raise ValueError('integration.int_n_dims must be positive')
-  if (cfg['integration']['int_use_paga']
-      and cfg['integration']['int_paga_cl_res'] not in cfg['integration']['int_res_ls']):
+  if integration['int_use_paga'] and integration['int_paga_cl_res'] not in integration['int_res_ls']:
     raise ValueError('integration.int_paga_cl_res must occur in integration.int_res_ls; or disable int_use_paga')
-  if cfg['marker_genes']['mkr_sel_res'] not in cfg['integration']['int_res_ls']:
+  if zoom_config['marker_genes']['mkr_sel_res'] not in integration['int_res_ls']:
     raise ValueError('marker_genes.mkr_sel_res must occur in integration.int_res_ls')
-  hvg['hvg_n_hvgs'] = cfg['hvg']['hvg_n_hvgs']
-  if hvg['hvg_n_hvgs'] <= cfg['integration']['int_n_dims']:
+  if zoom_config['hvg']['hvg_n_hvgs'] <= integration['int_n_dims']:
     raise ValueError('Joined zoom needs more HVGs than integration.int_n_dims')
-  qc = {'qc_min_cells': 10, **spec.get('qc', {})}
-  _validate_qc_bounds(qc, f'joined zoom {name} qc')
-  cfg['join']['name'] = tag
-  cfg['hvg'] = hvg
-  cfg['qc'] = qc
-  return cfg
 
 
-def get_join_zoom_parameters(parent, config, spec):
-  """Resolve source files, batches and output paths for one joined zoom."""
-  name = spec['zoom']['name']
-  root = pathlib.Path(parent['join']['proj_dir']).resolve()
-  parent_tag = parent['join']['name'] + '_join'
-  date = parent['join']['date_stamp']
-  parent_dir = root / 'output' / parent_tag
-  out_dir = root / 'output' / (parent_tag + '_zoom') / name
-  tag = parent_tag + '_zoom_' + name
-  hvg = config['hvg']
-  qc = config['qc']
-  paths = {
-    'integration': parent_dir / f'integrated_dt_{parent_tag}_{date}.csv.gz',
-    'coldata': parent_dir / f'joint_coldata_{parent_tag}_{date}.csv.gz',
-    'metadata': parent_dir / f'joint_sample_meta_{parent_tag}_{date}.csv',
-    'qc': parent_dir / f'joint_qc_{parent_tag}_{date}.csv.gz',
-    'manifest': parent_dir / f'h5ads_clean_paths_{parent_tag}_{date}.yaml',
-  }
-  selection = spec['zoom']
-  source = selection['labels_source']
-  if source == 'clusters':
-    labels_f = paths['integration']
-  elif source == 'custom':
-    labels_f = pathlib.Path(selection['custom_labels_f'])
-    labels_f = labels_f if labels_f.is_absolute() else root / labels_f
-  else:
-    model = selection['model']
-    labels_f = parent_dir / f'labels_{source}_model_{model}_{parent_tag}_{date}.csv.gz'
-  paths['labels'] = labels_f
-  for key, path in paths.items():
-    if not path.is_file():
-      raise FileNotFoundError(f'Completed parent join {key} input not found: {path}')
-  exclude_f = hvg.get('hvg_exclude_from_file')
+def get_join_zoom_parameters(parent_config, zoom_config, zoom_spec):
+  """Resolve source files, batches and output paths for one joined zoom.
+
+  parent_config is the parent join's config, zoom_config the zoom's own (from
+  check_join_zoom_config) and zoom_spec the zoom's yaml. The returned dictionary has the parent
+  join's input files ('paths'), the batches to select cells from, the zoom's output locations,
+  and the parent's predictions for each label_celltypes entry ('label_sources').
+  """
+  zoom_name   = zoom_spec['zoom']['name']
+  root        = pathlib.Path(parent_config['join']['proj_dir']).resolve()
+  date_stamp  = parent_config['join']['date_stamp']
+  project_ids = list(parent_config['projects'])
+
+  # the completed parent join, and where the zoom writes
+  parent_tag  = parent_config['join']['name'] + '_join'
+  parent_dir  = root / 'output' / parent_tag
+  zoom_tag    = parent_tag + '_zoom_' + zoom_name
+  out_dir     = root / 'output' / (parent_tag + '_zoom') / zoom_name
+  source_dir  = out_dir / 'sources'
+
+  # files of the parent join that the zoom reads
+  paths = _get_join_zoom_parent_paths(zoom_spec, root, parent_dir, parent_tag, date_stamp)
+
+  # the gene exclusion file is relative to the join's proj_dir; it is resolved in place, so the
+  # zoom's config and these parameters keep sharing the same HVG settings
+  zoom_hvg  = zoom_config['hvg']
+  exclude_f = zoom_hvg.get('hvg_exclude_from_file')
   if exclude_f:
-    path = pathlib.Path(exclude_f)
-    path = path if path.is_absolute() else root / path
+    exclude_f = pathlib.Path(exclude_f)
+    exclude_f = exclude_f if exclude_f.is_absolute() else root / exclude_f
+    if not exclude_f.is_file():
+      raise FileNotFoundError(exclude_f)
+    zoom_hvg['hvg_exclude_from_file'] = str(exclude_f)
+
+  # batches of the parent join, one source table of each kind per source project
+  batches        = _get_join_zoom_batches(paths['manifest'], project_ids, out_dir)
+  source_project = {
+    'project_ids':    project_ids,
+    'project_cfgs':   {},
+    'batch_keys':     [batch['key'] for batch in batches.values()],
+    'hvg_fs':         [str(out_dir / 'zoom_hvgs.csv.gz')],
+    'h5ads_yaml_fs':  [str(source_dir / f'{i}.h5ads.yaml') for i in range(len(project_ids))],
+    'integrated_fs':  [str(source_dir / f'{i}.cells.csv.gz') for i in range(len(project_ids))],
+    'sample_meta_fs': [str(source_dir / f'{i}.samples.csv') for i in range(len(project_ids))],
+    'qc_all_fs':      [str(source_dir / f'{i}.qc.csv.gz') for i in range(len(project_ids))],
+  }
+
+  # the parent's predictions for each label_celltypes entry of the join, by labeller and model,
+  # e.g. one celltypist entry with model 'A' -> {('celltypist', 'A'): '<parent_dir>/labels_celltypist_model_A_...csv.gz'}
+  label_sources = {
+    (entry['labeller'], entry['model']): str(_get_join_labels_f(
+      parent_dir, parent_tag, date_stamp, entry['labeller'], entry['model']))
+    for entry in zoom_config['label_celltypes']}
+
+  return {
+    'name':          zoom_name,
+    'tag':           zoom_tag,
+    'out_dir':       str(out_dir),
+    'logs_dir':      str(root / '.log/join_zoom' / zoom_name),
+    'benchmark_dir': str(root / '.resources/join_zoom' / zoom_name),
+    'config_f':      zoom_spec['_config_f'],
+    'paths':         {role: str(path) for role, path in paths.items()},
+    'selection':     zoom_spec['zoom'],
+    'qc':            zoom_config['qc'],
+    'hvg':           zoom_hvg,
+    'batches':       batches,
+    'project':       source_project,
+    'selected_f':    str(out_dir / 'selected_cells.csv.gz'),
+    'summary_f':     str(out_dir / 'selection_summary.csv'),
+    'label_sources': label_sources,
+  }
+
+
+def _get_join_zoom_parent_paths(zoom_spec, root, parent_dir, parent_tag, date_stamp):
+  """Return the files of the completed parent join that a joined zoom reads, by role, after
+  checking that they all exist. The labels file used to select cells depends on labels_source:
+  the parent's clusters, one of its label_celltypes predictions, or a custom file given
+  relative to the join's proj_dir.
+  """
+  paths = {
+    'integration': parent_dir / f'integrated_dt_{parent_tag}_{date_stamp}.csv.gz',
+    'coldata':     parent_dir / f'joint_coldata_{parent_tag}_{date_stamp}.csv.gz',
+    'metadata':    parent_dir / f'joint_sample_meta_{parent_tag}_{date_stamp}.csv',
+    'qc':          parent_dir / f'joint_qc_{parent_tag}_{date_stamp}.csv.gz',
+    'manifest':    parent_dir / f'h5ads_clean_paths_{parent_tag}_{date_stamp}.yaml',
+  }
+
+  # file with the labels used to select cells
+  selection = zoom_spec['zoom']
+  source    = selection['labels_source']
+  if source == 'clusters':
+    paths['labels'] = paths['integration']
+  elif source == 'custom':
+    labels_f        = pathlib.Path(selection['custom_labels_f'])
+    paths['labels'] = labels_f if labels_f.is_absolute() else root / labels_f
+  else:
+    paths['labels'] = _get_join_labels_f(parent_dir, parent_tag, date_stamp, source, selection['model'])
+
+  for role, path in paths.items():
     if not path.is_file():
-      raise FileNotFoundError(path)
-    hvg['hvg_exclude_from_file'] = str(path)
-  with open(paths['manifest']) as fh:
+      raise FileNotFoundError(f'Completed parent join {role} input not found: {path}')
+
+  return paths
+
+
+def _get_join_labels_f(parent_dir, parent_tag, date_stamp, labeller, model):
+  """Return the parent join's cell-level predictions file for one labeller and model."""
+  return parent_dir / f'labels_{labeller}_model_{model}_{parent_tag}_{date_stamp}.csv.gz'
+
+
+def _get_join_zoom_batches(manifest_f, project_ids, out_dir):
+  """Return the batches of the parent join's H5AD manifest, numbered '0', '1', ... for use in
+  wildcard paths, each with the file listing its selected cells, e.g. a manifest with batch
+  'p_a_s1' -> {'0': {'key': 'p_a_s1', 'path': ..., 'project_id': 'p_a',
+  'cells_f': '<out_dir>/batch_cells/0.csv.gz'}}.
+  """
+  with open(manifest_f) as fh:
     manifest = yaml.safe_load(fh)
-  pids = list(parent['projects'])
+
+  # every batch must come from one of the joined projects; relative H5AD paths are relative to
+  # the manifest
   for key, entry in manifest.items():
-    if not isinstance(entry, dict) or entry.get('project_id') not in pids:
+    if not isinstance(entry, dict) or entry.get('project_id') not in project_ids:
       raise ValueError(f'Parent joined H5AD manifest lacks a valid project_id for {key}')
-    path = pathlib.Path(entry['path'])
-    entry['path'] = str(path if path.is_absolute() else paths['manifest'].parent / path)
-  # Safe numeric IDs for wildcard paths; never parse identifiers on underscores.
+    h5ad_f        = pathlib.Path(entry['path'])
+    entry['path'] = str(h5ad_f if h5ad_f.is_absolute() else manifest_f.parent / h5ad_f)
+
+  # numeric IDs for wildcard paths; never parse identifiers on underscores
   batches = {str(i): {'key': key, **entry} for i, (key, entry) in enumerate(manifest.items())}
   for i, batch in batches.items():
     batch['cells_f'] = str(out_dir / 'batch_cells' / f'{i}.csv.gz')
-  source_dir = out_dir / 'sources'
-  proj = {
-    'project_ids': pids, 'project_cfgs': {}, 'batch_keys': list(manifest),
-    'hvg_fs': [str(out_dir / 'zoom_hvgs.csv.gz')],
-    'h5ads_yaml_fs': [str(source_dir / f'{i}.h5ads.yaml') for i in range(len(pids))],
-    'integrated_fs': [str(source_dir / f'{i}.cells.csv.gz') for i in range(len(pids))],
-    'sample_meta_fs': [str(source_dir / f'{i}.samples.csv') for i in range(len(pids))],
-    'qc_all_fs': [str(source_dir / f'{i}.qc.csv.gz') for i in range(len(pids))],
-  }
-  parameters = {
-    'name': name, 'tag': tag, 'out_dir': str(out_dir),
-    'logs_dir': str(root / '.log/join_zoom' / name),
-    'benchmark_dir': str(root / '.resources/join_zoom' / name),
-    'config_f': spec['_config_f'], 'paths': {k: str(v) for k, v in paths.items()},
-    'selection': selection, 'qc': qc, 'hvg': hvg, 'batches': batches, 'project': proj,
-    'selected_f': str(out_dir / 'selected_cells.csv.gz'),
-    'summary_f': str(out_dir / 'selection_summary.csv'),
-    'label_sources': {
-      (entry['labeller'], entry['model']): str(parent_dir /
-        f"labels_{entry['labeller']}_model_{entry['model']}_{parent_tag}_{date}.csv.gz")
-      for entry in config.get('label_celltypes', [])
-    },
-  }
-  return parameters
+
+  return batches
 
 
 def get_join_project_parameters(config):
@@ -2754,66 +2827,38 @@ def get_shiny_targets(config, scprocess_dir, scdata_dir, dryrun, zoom_name=None)
   return [str(docs_dir / f"shiny_zoom_{zoom_name}" / f".shiny_built_{date_stamp}")], proj_dir
 
 
-def _get_zoom_label_selection(zoom_label_celltypes, parent_label_celltypes, zoom_desc):
-  """Return a zoom's label_celltypes list; 'all' selects every entry of the parent config, e.g.
-  'all' with parent entries celltypist/A and scprocess/B -> [{'labeller': 'celltypist', 'model': 'A'},
-  {'labeller': 'scprocess', 'model': 'B'}], each then shown with the parent's settings.
-  """
-  if zoom_label_celltypes != 'all':
-    return zoom_label_celltypes
-  if not parent_label_celltypes:
-    raise ValueError(f"{zoom_desc}: label_celltypes: all needs label_celltypes entries in the parent config")
-  return [{'labeller': entry['labeller'], 'model': entry['model']} for entry in parent_label_celltypes]
-
-
 def get_zoom_label_entries(zoom_params, labeller_params, zoom_name):
-  """Return the label_celltypes entries shown in a zoom report, with the zoom's settings applied.
-
-  A zoom selected by celltypist or scprocess labels always shows the entry that defined it.
-  Entries in the zoom's own label_celltypes add to that, and set hi_res_cl, min_cl_prop,
-  label_specs_f and coarse_label_specs_f for the zoom only; everything else comes from the
-  project's entry with the same labeller and model, e.g. a project entry with min_cl_prop 0.5
-  and a zoom entry with min_cl_prop 0.2 -> the project entry with min_cl_prop 0.2.
+  """Return the label_celltypes entries shown in a zoom report: every entry of the project (or
+  join) config, with its settings. A zoom selected by celltypist or scprocess labels lists the
+  entry that defined its cells first, e.g. a zoom selected by celltypist/B, with entries
+  celltypist/A and celltypist/B -> B, A. Without entries in the project config there are none.
   """
-  zoom_cfg  = zoom_params[zoom_name]['zoom']
-  overrides = {(entry['labeller'], entry['model']): entry
-    for entry in zoom_cfg.get('_label_overrides', [])}
+  zoom_cfg = zoom_params[zoom_name]['zoom']
+  entries  = [dict(entry) for entry in labeller_params]
 
-  # the entry that defined a label-selected zoom comes first, then the zoom's own entries
-  keys = list(overrides)
+  # the entry that defined a label-selected zoom comes first
   if zoom_cfg['labels_source'] in ['celltypist', 'scprocess']:
-    source_key = (zoom_cfg['labels_source'], zoom_cfg['model'])
-    keys = [source_key] + [key for key in keys if key != source_key]
+    source_key     = (zoom_cfg['labels_source'], zoom_cfg['model'])
+    source_entries = [entry for entry in entries if (entry['labeller'], entry['model']) == source_key]
+    if not source_entries:
+      raise ValueError(
+        f"Zoom '{zoom_name}': its cells are selected by {source_key[0]}/{source_key[1]} labels, "
+        "which are not an entry of label_celltypes")
+    other_entries = [entry for entry in entries if (entry['labeller'], entry['model']) != source_key]
+    entries       = source_entries + other_entries
 
-  # clustering columns of the zoom, e.g. int_res_ls [0.5, 1] -> RNA_snn_res.0.5, RNA_snn_res.1
+  # each entry aggregates over one clustering of the zoom, so that must exist, e.g. int_res_ls
+  # [0.5, 1] -> RNA_snn_res.0.5, RNA_snn_res.1
   cluster_cols = [f"RNA_snn_res.{res:g}"
     for res in zoom_params[zoom_name]['integration']['int_res_ls']]
-
-  entries = []
-  for labeller, model in keys:
-    matches = [entry for entry in labeller_params
-      if entry['labeller'] == labeller and entry.get('model') == model]
-    if len(matches) != 1:
-      raise ValueError(
-        f"Zoom '{zoom_name}': expected exactly one entry of the project's label_celltypes for "
-        f"{labeller}/{model}, got {len(matches)}")
-
-    # project entry, then the zoom's own settings
-    entry          = dict(matches[0])
-    zoom_settings  = {key: value for key, value in overrides.get((labeller, model), {}).items()
-      if key in ['hi_res_cl', 'min_cl_prop', 'label_specs_f', 'coarse_label_specs_f']}
-    entry.update(zoom_settings)
-
-    # specification tables given for the zoom are checked like the project's
-    if {'label_specs_f', 'coarse_label_specs_f'} & set(zoom_settings):
-      _check_label_specs(entry['label_specs_f'], entry['coarse_label_specs_f'], entry.get('cls_f'))
+  for entry in entries:
     if entry['hi_res_cl'] not in cluster_cols:
       raise ValueError(
-        f"Zoom '{zoom_name}': hi_res_cl {entry['hi_res_cl']} of label_celltypes {labeller}/{model} "
-        f"is not a clustering of the zoom; choose one of {', '.join(cluster_cols)} "
-        "(set by integration.int_res_ls): add its resolution to the zoom's int_res_ls, or set "
-        "hi_res_cl for this model in the zoom's label_celltypes list")
-    entries.append(entry)
+        f"Zoom '{zoom_name}': hi_res_cl {entry['hi_res_cl']} of label_celltypes "
+        f"{entry['labeller']}/{entry['model']} is not a clustering of the zoom; choose one of "
+        f"{', '.join(cluster_cols)} (set by integration.int_res_ls): add its resolution to the "
+        "zoom's int_res_ls, or change hi_res_cl of this model in the label_celltypes of the "
+        "project (join) config")
 
   return entries
 

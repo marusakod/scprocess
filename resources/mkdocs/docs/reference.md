@@ -712,7 +712,7 @@ sample_id:
     + `celltypist` uses one of the models available in [`CellTypist`](https://www.celltypist.org/models) for annotation.
     + `scprocess`: uses an `XGBoost` classifier for cell type annotation.
 * `model`: determines the model to be used based on the selected `labeller`. For list of all available `CellTypist` models see `$SCPROCESS_DATA_DIR/celltypist/celltypist_models.csv`. For a list of all available `scprocess` classifiers see `$SCPROCESS_DATA_DIR/xgboost/xgboost_models.csv`.
-* `hi_res_cl`: name of a column containing high-resolution clustering results. It must follow the pattern `"RNA_snn_res.n"` where `n` should be replaced with one of the values in `int_res_ls`.
+* `hi_res_cl`: name of a column containing high-resolution clustering results. It must follow the pattern `"RNA_snn_res.n"` where `n` should be replaced with one of the values in `int_res_ls`. In zooms, `hi_res_cl` also has to be one of the zoom's `int_res_ls` values.
 * `min_cl_prop`: minimum fraction of a cluster sharing its most frequent predicted label for that label to be assigned to the whole cluster.
 * `min_cl_size`: minimum number of cells in a cluster required for that cluster to be labeled.
 * `label_specs_f`: CSV file with one row per label, listed in the desired display order. Required column: `label`. Optional columns: `colour` and `coarse_label`. Should be absolute or relative to `proj_dir`. If omitted, {{sc}} looks for `$SCPROCESS_DATA_DIR/celltypist/{model}_label_specs.csv` (if `labeller` is `celltypist`) or `$SCPROCESS_DATA_DIR/xgboost/{model}/{model}_label_specs.csv` (if `labeller` is `scprocess`);
@@ -801,11 +801,10 @@ sample_id:
 
 ##### zoom
 
-In this section, users can provide multiple YAML files, each specifying parameters for repeating certain steps of {{sc}} on a subset of cells. The zoom configs can optionally contain `qc`, `hvg`, `integration`, `marker_genes`, `label_celltypes`, `train_xgboost`, and `shiny` sections with same parameters as main project-level config file, with the following exceptions:
+In this section, users can provide multiple YAML files, each specifying parameters for repeating certain steps of {{sc}} on a subset of cells. The zoom configs can optionally contain `qc`, `hvg`, `integration`, `marker_genes`, `train_xgboost`, and `shiny` sections with same parameters as main project-level config file, with the following exceptions:
 
 * `qc`: `dbl_min_feats`, `dbl_min_counts`, `dbl_dbr_sd`, `dbl_clusters`, `exclude_mito`
 * `integration`: `int_batch_var`, `int_dbl_res`, `int_dbl_cl_prop`, `int_dbl_threshold_method`, `int_sce_outs`
-* `label_celltypes`: only `labeller` and `model`, which must match a project entry, and `hi_res_cl`, `min_cl_prop`, `label_specs_f` and `coarse_label_specs_f`; or `all` for every project entry with its project settings. Project predictions are re-aggregated over the zoom clusters, not recomputed.
 
 Additional parameters include:
 

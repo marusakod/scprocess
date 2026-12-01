@@ -18,10 +18,10 @@
   reports. `build_shiny_data` and `build_zoom_shiny_data` read the PAGA tables;
   an app whose data predate them is configured without the switch.
 
-- Joined zooms accept `label_celltypes` entries matching the parent join's
-  models, reusing its cell-level predictions with zoom-specific aggregation
-  and report tabs. Model selection and per-zoom overrides follow project zooms;
-  no fresh classifier inference is performed.
+- Joined zoom reports show the labels of every `label_celltypes` entry of the
+  parent join, with the join's settings, with a tab for each labeller and
+  model. The join's cell-level predictions are re-aggregated over the zoom's
+  clusters; no classifier is run, so the join must be labelled first.
 
 ### Fixes
 
@@ -52,6 +52,14 @@
 
 ### Breaking changes and migration
 
+- Zoom and joined-zoom configs no longer accept `label_celltypes`: remove the
+  key. Every zoom report shows all `label_celltypes` entries of its project (or
+  join), with their settings; a project or join without entries gives zooms
+  without labels. Each entry's `hi_res_cl` (default `RNA_snn_res.2`) must be
+  one of the zoom's `int_res_ls` resolutions, so add it there, or change
+  `hi_res_cl` in the project or join config. A zoom can no longer set
+  `hi_res_cl`, `min_cl_prop` or label specification tables for itself, and a
+  zoom of a join needs the join labelled first.
 - In joins and joined zooms, `integration.int_batch_var` can only be
   `[sample_id]` (the default) or `[sample_id, project_id]`; the schema rejects
   other values, including a plain string such as `sample_id`. `int_theta` is a
@@ -181,19 +189,14 @@
 
 ### Features
 
-- A zoom config can have a `label_celltypes` list, like the project config, to
-  choose which of the project's `label_celltypes` entries its report shows. A
-  zoom selected by `clusters` or `custom` labels can now show cell-type labels
-  this way; one selected by `celltypist` or `scprocess` labels still shows the
-  entry that defined it, and can add more. Each entry names a `labeller` and
-  `model` of the project and can set `hi_res_cl`, `min_cl_prop`,
-  `label_specs_f` and `coarse_label_specs_f` for the zoom only;
-  `label_celltypes: all` shows every project entry with its project settings.
-  The predictions are re-aggregated over the zoom's own high-resolution
-  clusters, and no classifier is rerun; `hi_res_cl` must be a clustering of
-  the zoom. The report shows the labels in their own Cell type labelling
-  section, after the clustering diagnostics, with a tab for each labeller and
-  model when there are several.
+- Zoom reports show the labels of every `label_celltypes` entry of the project,
+  with the project's settings, including for zooms selected by `clusters` or
+  `custom` labels. A zoom selected by `celltypist` or `scprocess` labels lists
+  the entry that defined it first. The predictions are re-aggregated over the
+  zoom's own high-resolution clusters, and no classifier is rerun. The report
+  shows the labels in their own Cell type labelling section, after the
+  clustering diagnostics, with a tab for each labeller and model when there
+  are several.
 - The aggregated labels file of a zoom is now written for each labeller and
   model, as `aggregated_labels_FULL_TAG_ZOOM_LABELLER_MODEL_DATE.csv.gz`, and
   always from the project's predictions for the cells in the zoom. Zooms

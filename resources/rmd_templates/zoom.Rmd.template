@@ -274,7 +274,7 @@ post_lbls_df    = fread(zoom_lbls_f)
 post_cell_ids   = post_lbls_df[ get(zoom_lbls_col) %chin% sel_labels_vec ]$cell_id
 
 # label_celltypes entries shown in the report: one aggregated labels file per entry (none if the
-# zoom has no label_celltypes entry); the entries are given as space-separated lists, in the same order
+# project has no label_celltypes entry); the entries are given as space-separated lists, in the same order
 zoom_label_files_ls = str_split(zoom_label_files, " ")[[1]] %>% .[ nzchar(.) ]
 do_label_celltypes  = length(zoom_label_files_ls) > 0
 
@@ -485,7 +485,7 @@ for (meta_var in metadata_vars) {
 
 
 ```{r setup_zoom_labels, eval = do_label_celltypes, include = FALSE}
-# one entry per label_celltypes entry of the zoom: the project's cell-level predictions for the
+# one entry per label_celltypes entry of the project: the project's cell-level predictions for the
 # cells in this zoom, re-aggregated over the zoom's own high-resolution clusters
 zoom_label_labellers_ls = str_split(zoom_label_labellers, " ")[[1]]
 zoom_label_models_ls    = str_split(zoom_label_models, " ")[[1]]
