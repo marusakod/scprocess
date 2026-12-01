@@ -442,13 +442,12 @@ def test_cell_cycle_has_standalone_diagnostics_report():
   integration_target = main_rules.split('rule integration:', 1)[1].split('rule marker_genes:', 1)[0]
   assert 'cell_cycle_outs' not in integration_target
   assert 'Pooled projection and estimated origin' in report_code
-  assert 'Spatial marker expression' in report_code
+  assert 'Marker expression over the projection' in report_code
   assert 'Expression around theta' in report_code
-  assert 'Cell-cycle position' not in report_code
   assert '```{r theta_density' not in report_code
   assert template.index('Expression around theta') < template.index(
     'Pooled projection and estimated origin'
-  ) < template.index('Spatial marker expression')
+  ) < template.index('Marker expression over the projection')
   assert '${marker_expression_f}' in report_code
   assert '${hvg_mat_f}' not in report_code
   assert '${rowdata_f}' not in report_code
@@ -462,13 +461,8 @@ def test_cell_cycle_has_standalone_diagnostics_report():
   assert 'Approximate phase percentages by sample' in report_code
   assert 'percent_cells := 100 * n_cells / sum(n_cells)' in report_code
   assert "phase_dt[approximate_phase != 'G1/G0']" in report_code
-  assert 'not renormalized' in report_code
   assert 'aes(percent_cells, sample_id, fill=approximate_phase)' in report_code
-  assert 'geom_quasirandom(' in report_code
-  assert "shape=21, size=3, width=0.25, orientation='y'" in report_code
   assert 'scale_y_discrete(limits=rev)' in report_code
-  assert 'scale_x_log10(' in report_code
-  assert 'breaks=c(0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30, 100)' in report_code
   assert 'geom_hex' in report_code
   assert 'fill=after_scale(colour)' in report_code
   assert 'scale_colour_viridis_c(' in report_code

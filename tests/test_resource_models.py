@@ -204,4 +204,4 @@ def test_flex_models_are_twice_the_3v3_models():
         assert chem_models['flex'][field] == pytest.approx(2 * chem_models['3v3'][field], rel=1e-6)
       assert chem_models['flex']['model_var'] == chem_models['3v3']['model_var']
       checked += 1
-  assert checked == 7
+  assert checked == 10
