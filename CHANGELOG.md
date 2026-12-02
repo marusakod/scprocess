@@ -4,6 +4,12 @@
 
 ### Features
 
+- The classifier training report has an introduction, describes what each plot
+  shows and how to read it, names the config parameters that change each
+  result, and ends with the R session information, as the other reports do. The
+  numbers of the depth evaluation in its text come from the training constants.
+  Results are unchanged.
+
 - Integration saves PAGA for every resolution in `int_res_ls`, for projects,
   zooms and joins, next to the integration table: `paga_nodes_*.csv` (one row
   per cluster: size and PAGA layout position) and `paga_edges_*.csv` (one row

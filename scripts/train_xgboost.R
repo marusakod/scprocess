@@ -23,6 +23,51 @@ XGBOOST_SPLIT_LABELS = c(XGBOOST_CELL_GROUPS, excluded = 'Excluded labels',
   unsupported = 'Insufficient training support', unlabeled = 'Unlabelled cells')
 
 
+# Everything the report reads, as one list. The cell tables have one row per cell:
+# - xgboost_dt: the sampled fitting data, with split, reference and predicted labels and UMAP coordinates;
+# - val_dt: the validation cells of xgboost_dt;
+# - fulldata_dt: every integrated cell, including the annotated cells omitted by the sampling caps.
+# gain_dt and label_gain_dt have one row per gene, over all labels and within each label.
+# label_order is the order of the labels in plots and tables, and label_style their colours and, when
+# the label specifications define them, the coarse labels.
+load_xgboost_report_data <- function(predictions_f, gain_f, label_gain_f, model_card_f, label_counts_f,
+  fulldata_predictions_f, depth_evaluation_f, integration_f) {
+
+  # Read saved predictions and coordinates; no model fitting or inference is run.
+  preds_dt            = fread(predictions_f)
+  gain_dt             = fread(gain_f)
+  label_gain_dt       = fread(label_gain_f)
+  feature_selection   = read_xgboost_feature_selection(model_card_f)
+  model_configuration = jsonlite::fromJSON(model_card_f)$configuration
+  depth_dt            = read_xgboost_depth_evaluation(depth_evaluation_f)
+  int_dt              = fread(integration_f, select = c('cell_id', 'UMAP1', 'UMAP2'))
+
+  # Labels from most to least abundant, then in the order of the label specifications.
+  label_order = fread(label_counts_f)[order(-len)]$label
+  label_style = resolve_label_style(predictions_f, label_order)
+  label_order = label_style$order
+
+  # The sampled fitting data, with the UMAP coordinates of its cells.
+  xgboost_dt = merge(preds_dt, int_dt, by = 'cell_id', all.x = TRUE)[!is.na(UMAP1)]
+  xgboost_dt = apply_xgboost_style(xgboost_dt, label_style)
+  val_dt     = xgboost_dt[split == 'validation']
+
+  # Each row is one integrated cell, including cells omitted by the sampling caps.
+  fulldata_dt = fread(fulldata_predictions_f)
+  fulldata_dt[!selected & split %in% c('train', 'validation'), split := 'development_holdout']
+  fulldata_dt = merge(fulldata_dt, int_dt, by = 'cell_id', all.x = TRUE)[!is.na(UMAP1)]
+  fulldata_dt = apply_xgboost_style(fulldata_dt, label_style)
+
+  report_data = list(xgboost_dt = xgboost_dt, val_dt = val_dt, fulldata_dt = fulldata_dt,
+    gain_dt = gain_dt, label_gain_dt = label_gain_dt, depth_dt = depth_dt,
+    feature_selection = feature_selection, model_configuration = model_configuration,
+    label_order = label_order, label_style = label_style,
+    has_coarse = length(label_style$mapping) > 0,
+    predictions_f = predictions_f, fulldata_predictions_f = fulldata_predictions_f)
+  return(report_data)
+}
+
+
 plot_train_test_split <- function(xgboost_dt) {
 
   # Both panels use the same cells and hex grid. Each cell contributes one vote.
@@ -218,6 +263,12 @@ plot_gain_curve <- function(gain_dt, gain_threshold, n_selected_genes) {
 # logCPM values and the CPM axis breaks must use the same value.
 XGBOOST_PB_PSEUDO_COUNT = 10
 
+# Genes shown in the top-gene plots: the genes with the highest gain overall, a page of them at a
+# time, and the genes with the highest gain within each label.
+XGBOOST_TOP_GENES           = 100
+XGBOOST_TOP_GENES_PER_PAGE  = 10
+XGBOOST_TOP_GENES_PER_LABEL = 10
+
 # Expression of the plotted genes for the top-gene plots. The pseudobulk h5ad has
 # one row per label and batch (obs: label, batch, n_cells, lib_size) and only the
 # genes the report plots. lib_size is the total count over all genes, so logCPMs
@@ -312,6 +363,11 @@ XGBOOST_DEPTH_HIGHLIGHT_ACCURACY = 0.9
 # Depth (UMIs) of the confusion matrix; one of DEPTH_EVALUATION_UMIS in train_xgboost.py.
 XGBOOST_DEPTH_CONFUSION_UMIS = 500
 
+# Cells per label evaluated, and the UMIs a cell needs to be thinned; DEPTH_EVALUATION_CELLS_PER_LABEL
+# and DEPTH_EVALUATION_MIN_UMIS in train_xgboost.py. They are used to describe the evaluation.
+XGBOOST_DEPTH_EVALUATION_CELLS_PER_LABEL = 200
+XGBOOST_DEPTH_EVALUATION_MIN_UMIS        = 2000
+
 
 describe_depth_augmentation <- function(model_configuration) {
 
@@ -405,4 +461,170 @@ plot_depth_accuracy_by_label <- function(depth_dt, label_colours,
       legend.position = 'bottom') +
     labs(x = 'UMIs per cell', y = 'Accuracy')
   return(plot)
+}
+
+
+# Tab loops of the report
+
+# Column of the reference labels, and their plotting order and colours, for the labels or the coarse labels.
+get_reference_col <- function(coarse) {
+  return(if (coarse) 'coarse_true' else 'label')
+}
+
+get_label_plot_order <- function(report_data, coarse) {
+  return(if (coarse) report_data$label_style$coarse_order else report_data$label_order)
+}
+
+get_label_colours <- function(report_data, coarse) {
+  return(if (coarse) report_data$label_style$coarse_colours else report_data$label_style$colours)
+}
+
+
+# Calls render_view(coarse) for the labels and, when the label specifications define coarse labels, for
+# the coarse labels, each under its own heading, e.g. heading_level 3 gives '### Labels' and '### Coarse'.
+# With nested_tabs the heading starts a tabset for the views inside it.
+render_label_views <- function(has_coarse, render_view, heading_level = 3, nested_tabs = FALSE) {
+
+  for (coarse in c(FALSE, if (has_coarse) TRUE)) {
+    cat('\n\n', strrep('#', heading_level), ' ', if (coarse) 'Coarse' else 'Labels',
+      if (nested_tabs) ' {.tabset}', '\n\n', sep = '')
+    render_view(coarse)
+  }
+}
+
+
+# Calls render_cells(cells_dt) for the annotated cells of each cell group (train, validation, ...),
+# each under its own heading. The annotated cells are those with a value in the reference label column.
+render_cell_group_tabs <- function(fulldata_dt, reference_col, render_cells, heading_level = 4) {
+
+  for (split_code in names(XGBOOST_CELL_GROUPS)) {
+    cat('\n\n', strrep('#', heading_level), ' ', XGBOOST_CELL_GROUPS[split_code], '\n\n', sep = '')
+    cells_dt = fulldata_dt[split == split_code & !is.na(get(reference_col))]
+    if (nrow(cells_dt)) {
+      render_cells(cells_dt)
+    } else {
+      cat('No annotated cells in this group.\n\n')
+    }
+  }
+}
+
+
+render_xgboost_pred_true_umaps <- function(report_data) {
+
+  render_label_views(report_data$has_coarse, function(coarse) {
+    print(plot_pred_true_umap(report_data$val_dt, coarse = coarse,
+      label_colours = get_label_colours(report_data, coarse)))
+  })
+}
+
+
+render_xgboost_confusion_matrices <- function(report_data) {
+
+  render_label_views(report_data$has_coarse, nested_tabs = TRUE, render_view = function(coarse) {
+    plot_order = get_label_plot_order(report_data, coarse)
+    render_cell_group_tabs(report_data$fulldata_dt, get_reference_col(coarse), function(cells_dt) {
+      print(plot_xgboost_confusion(cells_dt, plot_order, coarse = coarse))
+    })
+  })
+}
+
+
+render_xgboost_metrics_tables <- function(report_data) {
+
+  render_label_views(report_data$has_coarse, nested_tabs = TRUE, render_view = function(coarse) {
+    plot_order = get_label_plot_order(report_data, coarse)
+    render_cell_group_tabs(report_data$fulldata_dt, get_reference_col(coarse), function(cells_dt) {
+      metrics_dt = get_metrics_dt(cells_dt, coarse = coarse)
+      metrics_dt[, Class := factor(Class, levels = plot_order)]
+      cat(format_xgboost_metrics_table(metrics_dt[order(Class)]), '\n\n')
+    })
+  })
+}
+
+
+# Precision and recall of the validation cells, with full and zoomed axes.
+render_xgboost_precision_recall <- function(report_data) {
+
+  render_label_views(report_data$has_coarse, nested_tabs = TRUE, render_view = function(coarse) {
+    metrics_dt = get_metrics_dt(report_data$val_dt, coarse = coarse)
+    metrics_dt[, Class := factor(Class, levels = get_label_plot_order(report_data, coarse))]
+    for (zoom in c(FALSE, TRUE)) {
+      cat('\n\n####', if (zoom) 'Zoomed axes' else 'Full axes', '\n\n')
+      print(plot_precision_recall(metrics_dt, get_label_colours(report_data, coarse), zoom = zoom))
+    }
+  })
+}
+
+
+# File with the evaluation summary saved by the training: for the labels it is made from the
+# full-data predictions, for the coarse labels from the predictions, e.g.
+# 'xgb_fulldata_predictions.csv.gz' -> 'xgb_evaluation.csv' and 'xgb_predictions.csv.gz' ->
+# 'xgb_coarse_evaluation.csv'.
+get_xgboost_evaluation_f <- function(predictions_f, fulldata_predictions_f, coarse) {
+
+  if (coarse) {
+    return(sub('_predictions.csv.gz$', '_coarse_evaluation.csv', predictions_f))
+  }
+  return(sub('_fulldata_predictions.csv.gz$', '_evaluation.csv', fulldata_predictions_f))
+}
+
+
+render_xgboost_evaluation_summary <- function(report_data) {
+
+  render_label_views(report_data$has_coarse, heading_level = 4, render_view = function(coarse) {
+    evaluation_f = get_xgboost_evaluation_f(report_data$predictions_f, report_data$fulldata_predictions_f, coarse)
+    if (file.exists(evaluation_f)) {
+      evaluation_dt = fread(evaluation_f)
+      evaluation_dt[, split := XGBOOST_SPLIT_LABELS[split]]
+      cat(knitr::kable(evaluation_dt, format = 'html', digits = 3), '\n\n')
+    }
+  })
+}
+
+
+# Predicted labels of every cell group, including the groups that are not evaluated; the groups
+# without cells are left out unless they are evaluated groups.
+render_xgboost_fulldata_umaps <- function(report_data) {
+
+  render_label_views(report_data$has_coarse, nested_tabs = TRUE, render_view = function(coarse) {
+    plot_colours = get_label_colours(report_data, coarse)
+    for (split_code in names(XGBOOST_SPLIT_LABELS)) {
+      cells_dt = report_data$fulldata_dt[split == split_code]
+      if (!nrow(cells_dt) && !split_code %in% names(XGBOOST_CELL_GROUPS)) next
+      cat('\n\n####', XGBOOST_SPLIT_LABELS[split_code],
+        sprintf('(%s cells)', format(nrow(cells_dt), big.mark = ',')), '\n\n')
+      if (nrow(cells_dt)) {
+        print(plot_xgboost_prediction_umap(cells_dt, plot_colours, coarse = coarse))
+      } else {
+        cat('No cells in this group.\n\n')
+      }
+    }
+  })
+}
+
+
+# The genes with the highest gain overall that have expression data, a page of them at a time.
+render_xgboost_top_genes <- function(report_data, cpms_dt, n_genes = XGBOOST_TOP_GENES,
+  per_page = XGBOOST_TOP_GENES_PER_PAGE) {
+
+  top_genes_dt = report_data$gain_dt[gene_id %in% cpms_dt$gene_id][order(-gain)][1:min(n_genes, .N)]
+  for (i in seq(1, nrow(top_genes_dt), by = per_page)) {
+    cat('\n\n### Page', ceiling(i / per_page), '\n\n')
+    selected_genes_dt = top_genes_dt[i:min(i + per_page - 1, .N)]
+    print(plot_top_xgboost_genes(selected_genes_dt, cpms_dt,
+      label_order = report_data$label_order, label_colours = report_data$label_style$colours))
+  }
+}
+
+
+# The genes with the highest gain within each label, one tab per label.
+render_xgboost_top_genes_by_label <- function(report_data, cpms_dt, n_genes = XGBOOST_TOP_GENES_PER_LABEL) {
+
+  label_gain_dt = report_data$label_gain_dt
+  for (lbl in intersect(report_data$label_order, unique(label_gain_dt$label))) {
+    cat('\n\n###', lbl, '\n\n')
+    selected_genes_dt = label_gain_dt[label == lbl & gene_id %in% cpms_dt$gene_id][order(-gain)][1:min(n_genes, .N)]
+    print(plot_top_xgboost_genes(selected_genes_dt[, .(gene_id, gain, cumulative_gain_frac)], cpms_dt,
+      label_order = report_data$label_order, label_colours = report_data$label_style$colours))
+  }
 }
