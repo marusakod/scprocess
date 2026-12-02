@@ -52,6 +52,19 @@
 
 ### Breaking changes and migration
 
+- The Arvados host is set in the setup config instead of being built as
+  `api.INSTANCE.roche.com`: add `arv_host` (for example `api.arkau.roche.com`)
+  to the `arvados` section of `scprocess_setup.yaml`, next to `arv_instance`.
+  Both are now required when the section is present, and the section is
+  required for `arv_uuids`. `project.arv_instance` is ignored: the project
+  schema still accepts it, so existing configs validate, but it is no longer
+  required or checked, `scprocess newproj -c` no longer writes it, and it will
+  be removed later. The mapping rules still read it as a param, so that the
+  mapping of existing projects is not rerun; the host is passed to them
+  whenever the setup config has an `arvados` section. HTO pool UUIDs
+  (`multiplexing.arv_uuids`) now follow the same cluster check as project
+  UUIDs, instead of having to start with `arkau-`. A missing setup file no
+  longer fails with an unbound variable.
 - Zoom and joined-zoom configs no longer accept `label_celltypes`: remove the
   key. Every zoom report shows all `label_celltypes` entries of its project (or
   join), with their settings; a project or join without entries gives zooms

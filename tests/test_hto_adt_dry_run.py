@@ -15,7 +15,7 @@ POOL_REFS = {
 NO_ADT_REFS = {pool: {'hto_ids': refs['hto_ids'], 'adt_ids': []} for pool, refs in POOL_REFS.items()}
 
 
-def _dry_run(tmp_path, pool_refs, targets):
+def _dry_run(tmp_path, pool_refs, targets, arvados = None):
   # files the rules read or that earlier stages would have made
   for name in ('features.csv', 'samples.csv', 'af/af_pool1/chemistry_statistics.yaml',
                'af/af_pool2/chemistry_statistics.yaml', 'ambient/stats.csv', 'ambient/pool1.yaml',
@@ -30,6 +30,8 @@ def _dry_run(tmp_path, pool_refs, targets):
     'project': {'sample_metadata': str(tmp_path / 'samples.csv')},
     'ambient': {'ambient_method': 'none'},
     'resources': {'retries': 0, 'n_run_mapping': 2}}
+  if arvados is not None:
+    config['arvados'] = arvados
   lib_params = {pool: {'multiplexing': {'where': 'local', 'R1_fs': ['r1.fq'], 'R2_fs': ['r2.fq'],
     'af_chemistry': '10xv3'}} for pool in pool_refs}
 
@@ -37,6 +39,7 @@ def _dry_run(tmp_path, pool_refs, targets):
   snakefile.write_text(f'''
 config = {config!r}
 scprocess_dir = {str(ROOT)!r}
+ARV_HOST = config.get('arvados', {{}}).get('arv_host', '')
 FULL_TAG, DATE_STAMP, RUN_VAR = "test", "date", "pool_id"
 af_dir, logs_dir, benchmark_dir, amb_dir, demux_dir = "af", "logs", "benchmarks", "ambient", "demux"
 af_rna_dir = ""
@@ -95,3 +98,16 @@ def test_adt_counts_are_a_separate_target_from_the_adt_rows_of_the_index(tmp_pat
   assert "features_f = 'af/hto_ref/pool1/features.csv'" in output
   assert 'rule save_alevin_adt_to_h5:' in output
   assert 'rule save_alevin_hto_to_h5:' not in output
+
+
+def test_hto_mapping_gets_the_arvados_host_of_the_setup(tmp_path):
+  arvados = {'arv_instance': 'abcde', 'arv_host': 'api.abcde.example.com'}
+  output  = _dry_run(tmp_path, POOL_REFS, ['af/af_pool1/hto/af_quant/alevin/quants_mat_cols.txt'], arvados)
+  assert 'if [[ "api.abcde.example.com" != "" ]]; then' in output
+  assert 'ARV_ARG="--arv_host api.abcde.example.com"' in output
+
+
+def test_hto_mapping_without_an_arvados_section_is_not_arvados(tmp_path):
+  output = _dry_run(tmp_path, POOL_REFS, ['af/af_pool1/hto/af_quant/alevin/quants_mat_cols.txt'])
+  assert 'if [[ "" != "" ]]; then' in output
+  assert 'ARV_ARG="--arv_host "' in output

@@ -24,6 +24,7 @@ user:
   int_use_gpu: false
 arvados:
   arv_instance:   instance_name
+  arv_host:       api.instance_name.example.com
 ref_txomes:
   tenx:
   - name:       human_2024
@@ -54,7 +55,8 @@ xgboost:
 
 ##### arvados
 
-* `arv_instance` (optional): the name of the default Arvados instance. If specified it will be used in the configuration file for new projects created with the `scprocess newproj -c` command.
+* `arv_instance` (optional): the name of the Arvados instance.
+* `arv_host` (optional): the host name of the Arvados API of this instance, e.g. `api.instance_name.example.com`.
 
 ##### ref_txomes
 
@@ -175,12 +177,11 @@ This is an example config file for {{scrun}} with all parameters and their defau
 
 === "default values"
 
-    ```yaml hl_lines="1 2 3 4 5 6 7 8 9 10 11 12 13 14"
+    ```yaml hl_lines="1 2 3 4 5 6 7 8 9 10 11 12 13"
     project:
       proj_dir:
       fastq_dir: # should not be defined if arv_uuids is defined
       arv_uuids: # should not be defined if fastq_dir is defined
-      arv_instance: # should only be defined if arv_uuids is defined
       full_tag:
       short_tag:
       your_name:
@@ -189,7 +190,7 @@ This is an example config file for {{scrun}} with all parameters and their defau
       sample_metadata:
       tenx_assay_type: poly_a
       ref_txome: # should only be defined if tenx_assay_type is poly_a
-      probe_set: # should only be defined if tnex_assay_type is flex
+      probe_set: # should only be defined if tenx_assay_type is flex
       tenx_chemistry: none
       metadata_vars:
       show_arv_uuids: true
@@ -350,12 +351,11 @@ This is an example config file for {{scrun}} with all parameters and their defau
 
 === "placeholders"
 
-    ```yaml hl_lines="1 2 3 4 5 6 7 8 9 10 11 12 13 14"
+    ```yaml hl_lines="1 2 3 4 5 6 7 8 9 10 11 12 13"
     project:
       proj_dir: /path/to/proj/directory
       fastq_dir: /path/to/directory/with/fastq/files
-      arv_uuids: ["instance_name1", "instance_name2", "instance_name3"]
-      arv_instance: instance_name
+      arv_uuids: ["collection_id1", "collection_id2", "collection_id3"]
       full_tag: test_project
       short_tag: test
       your_name: Test McUser
@@ -379,7 +379,7 @@ This is an example config file for {{scrun}} with all parameters and their defau
     multiplexing:
       demux_type: hto
       fastq_dir: /path/to/directory/with/hto_fastq/files
-      arv_uuids: ["instance_name1", "instance_name2", "instance_name3"]
+      arv_uuids: ["collection_id1", "collection_id2", "collection_id3"]
       feature_ref: /path/to/feature_ref.csv
       hto_id_regex: "^HTO"
       demux_output: /path/to/demux_output.csv
@@ -539,8 +539,7 @@ This is an example config file for {{scrun}} with all parameters and their defau
 
 * `proj_dir`: absolute path to `workflowr` project directory created with the {{scnew}} function.
 * `fastq_dir`: path to directory containing FASTQ files. Should be absolute or relative to `proj_dir`. Exactly one of `fastq_dir` and `arv_uuids` should be specified.
-* `arv_uuids`: list of Arvados UUIDs where fastq files are located. Exactly one of `fastq_dir` and `arv_uuids` should be specified.
-* `arv_instance`: the name of Arvados instance. Required if `arv_uuids` is defined.
+* `arv_uuids`: list of Arvados UUIDs where FASTQ files are located. Exactly one of `fastq_dir` and `arv_uuids` should be specified. Requires the `arvados` section in _scprocess_setup.yaml_.
 * `full_tag`: full project label, used in output file names.
 * `short_tag`: abbreviated project label, used in output directory names.
 * `your_name`: author’s name, displayed in HTML outputs.
@@ -599,7 +598,7 @@ sample_id:
     + `custom` if demultiplexing results will be used as input to {{sc}}; or
     + `flex` for 10x Flex data where samples are pooled within a library and demultiplexed using probe barcodes. Requires `tenx_assay_type: flex` in the `project` section.
 * `fastq_dir`: path to directory containing HTO FASTQ files. Should be absolute or relative to `proj_dir`. If `demux_type` is `hto`, exactly one of `fastq_dir` and `arv_uuids` should be specified.
-* `arv_uuids`: list of Arvados UUIDs where HTO fastq files are located. Expects `arv_instance` to be defined. If `demux_type` is `hto`, exactly one of `fastq_dir` and `arv_uuids` should be specified.
+* `arv_uuids`: list of Arvados UUIDs where HTO fastq files are located. Requires the `arvados` section in _scprocess_setup.yaml_. If `demux_type` is `hto`, exactly one of `fastq_dir` and `arv_uuids` should be specified.
 * `feature_ref`: path to CSV file with columns `hto_id` and `sequence`. Required if `demux_type` is `hto`.
 * `hto_id_regex`: regular expression for the `hto_id` values of the HTOs in `feature_ref`. Rows that do not match are condiered to correspond to other antibody-derived tags used in the experiment. Used if `demux_type` is `hto`.
 * `demux_output`: path to CSV file with columns `pool_id`, `sample_id`, `cell_id`. Optional column `class` can be added with values `doublet`, `singlet` or `negative`. Required if `demux_type` is `custom`.

@@ -50,6 +50,8 @@ rule run_mapping_hto:
     cols_f        = f'{af_dir}/af_{{run}}/hto/af_quant/alevin/quants_mat_cols.txt',
     rows_f        = f'{af_dir}/af_{{run}}/hto/af_quant/alevin/quants_mat_rows.txt'
   params:
+    # ignored, kept only so that the params of existing outputs stay the same (a changed param reruns
+    # mapping); remove it with project.arv_instance. The Arvados host is the global ARV_HOST
     arv_instance  = config['project'].get('arv_instance', ""),
     demux_type    = config['multiplexing']['demux_type'],
     af_home_dir   = config['mapping_af']['alevin_fry_home'],
@@ -72,10 +74,10 @@ rule run_mapping_hto:
   shell:"""
     exec &>> {log}
 
-    # check if arv_instance is set and if so, run in arvados environment
+    # if the setup config has an arvados section, pass its host (used only for FASTQs on Arvados)
     ARV_ARG=""
-    if [[ "{params.arv_instance}" != "" ]]; then
-      ARV_ARG="--arv_instance {params.arv_instance}"
+    if [[ "{ARV_HOST}" != "" ]]; then
+      ARV_ARG="--arv_host {ARV_HOST}"
     fi
     # get chemistry and whitelist from the RNA yaml file; feature reads are always forward,
     # so the RNA orientation is not used

@@ -399,9 +399,13 @@ def _check_project_parameters(config, scdata_dir, scprocess_dir):
 
 
 def _check_arvados_parameters(config, scdata_dir):
-  # read setup cfg to get arvados_setup (do not write it into project config)
+  """Add the Arvados cluster and host of the setup config to the config as config['arvados'],
+  after checking that every Arvados UUID of the project comes from that cluster. The first part
+  of a UUID is its cluster, e.g. 'abcde-4zz18-0123456789abcde' -> 'abcde'.
+  """
+  # read the arvados section of the setup config; none if there is no setup file or section
   scdata_setup_f  = scdata_dir / 'scprocess_setup.yaml'
-  arvados_setup   = None
+  arv_dict        = {}
   if scdata_setup_f.is_file():
     try:
       with open(scdata_setup_f, 'r') as sf:
@@ -410,22 +414,24 @@ def _check_arvados_parameters(config, scdata_dir):
     except Exception:
       arv_dict  = {}
 
-  # check whether consistent
-  if 'arv_uuids' in config['project'] and len(arv_dict) == 0:
+  # UUIDs of the project's FASTQs and of its HTO pools
+  arv_uuids = config['project'].get('arv_uuids', []) + config['multiplexing'].get('arv_uuids', [])
+  if len(arv_uuids) > 0 and len(arv_dict) == 0:
     raise ValueError("arv_uuids specified in project config but no arvados section found in scprocess_setup.yaml")
 
   # add arvados parameters to config if present in setup
   if len(arv_dict) > 0:
-    # check that the arv_uuids match the start of the arv_instance
-    arv_instance = arv_dict.get('arv_instance', None)
-    if 'arv_uuids' in config['project'] and arv_instance is not None:
-      for uuid in config['project']['arv_uuids']:
-        if not uuid.startswith(arv_instance):
-          raise ValueError(f"arv_uuids specified in project config do not match the prefix of arv_instance specified in scprocess_setup.yaml") 
+    # check that the arv_uuids come from the cluster given in the setup
+    arv_instance = arv_dict['arv_instance']
+    for uuid in arv_uuids:
+      if uuid.split('-')[0] != arv_instance:
+        raise ValueError(f"arv_uuids {uuid} in project config does not start with the arv_instance "
+          f"'{arv_instance}' of scprocess_setup.yaml")
 
     # if ok then store
     config['arvados'] = {
-      'arv_instance': arv_instance
+      'arv_instance': arv_instance,
+      'arv_host': arv_dict['arv_host']
     }
 
   return config
@@ -1543,7 +1549,6 @@ def _get_fastqs(config, RUNS, is_hto = False):
   # get place to look for fastq files
   if is_hto:
     tmp_ls        = config['multiplexing']
-    tmp_ls['arv_instance'] = config['project'].get('arv_instance', [])
   else:
     tmp_ls        = config['project']
 
@@ -1583,8 +1588,7 @@ def _get_fastqs(config, RUNS, is_hto = False):
       ) from e
   else:
     arv_uuids     = tmp_ls['arv_uuids']
-    arv_instance  = tmp_ls['arv_instance']
-    fastq_dict    = _list_fastq_files_arvados(arv_uuids, arv_instance)
+    fastq_dict    = _list_fastq_files_arvados(arv_uuids, config['arvados']['arv_host'])
 
   scanned_fastqs  = _match_fastqs_to_runs(fastq_dict, RUNS, is_hto)
 
@@ -1682,7 +1686,7 @@ def _list_fastq_files_dir(fastq_dir):
 
 
 # get all fastq files in all arvados uuids
-def _list_fastq_files_arvados(arv_uuids, arv_instance):
+def _list_fastq_files_arvados(arv_uuids, arv_host):
   # get for each UUID
   wheres      = []
   fastqs      = []
@@ -1695,7 +1699,7 @@ def _list_fastq_files_arvados(arv_uuids, arv_instance):
 
   # set up arvados access
   arv_token   = os.environ["ARVADOS_API_TOKEN"]
-  arv_client  = arvados.api('v1', host = f'api.{arv_instance}.roche.com',
+  arv_client  = arvados.api('v1', host = arv_host,
     token = arv_token, insecure = True, num_retries = 2 )
 
   # check it worked
@@ -1706,7 +1710,7 @@ def _list_fastq_files_arvados(arv_uuids, arv_instance):
     print(f"  Arvados token is invalid or expired. Error: {e}")
 
   # get all fastq files in given arvados uuid
-  def _list_fastq_files_arvados_one_uuid(arv_uuid, arv_instance):
+  def _list_fastq_files_arvados_one_uuid(arv_uuid):
     # define variables
     arv_files   = []
     wheres      = {}
@@ -1750,7 +1754,7 @@ def _list_fastq_files_arvados(arv_uuids, arv_instance):
   # Iterate through each UUID in the list
   for arv_uuid in arv_uuids:
     # Get the dictionary result for one UUID
-    result = _list_fastq_files_arvados_one_uuid(arv_uuid, arv_instance)
+    result = _list_fastq_files_arvados_one_uuid(arv_uuid)
 
     # Extend the combined lists with the data from the current result
     # Note: We use .extend() for efficient list concatenation

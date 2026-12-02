@@ -34,7 +34,7 @@ HTO_MINIMIZER_LENGTH  = 9
 
 
 def map_fastqs_to_counts(run, af_dir, demux_type, what, af_home_dir, where,
-  R1_fs, R2_fs, threads, t2g_f, index_dir, wl_lu_f, arv_instance = None,
+  R1_fs, R2_fs, threads, t2g_f, index_dir, wl_lu_f, arv_host = None,
   af_chemistry = 'none', exp_ori = 'none', whitelist_f = 'none', lib_pool_dir = ''):
   # feature reads are forward, not in the orientation of the RNA reads
   if what == "hto":
@@ -56,7 +56,7 @@ def map_fastqs_to_counts(run, af_dir, demux_type, what, af_home_dir, where,
 
   # resolve FASTQ paths (download from Arvados if needed)
   R1_fs, R2_fs, on_arvados, tmp_dir = _resolve_fastq_paths(
-    where, R1_fs, R2_fs, arv_instance, af_dir, lib_pool_dir, run, what, threads)
+    where, R1_fs, R2_fs, arv_host, af_dir, lib_pool_dir, run, what, threads)
 
   # resolve chemistry, orientation, and whitelist
   wl_lu_dt = pl.read_csv(wl_lu_f)
@@ -83,7 +83,7 @@ def map_fastqs_to_counts(run, af_dir, demux_type, what, af_home_dir, where,
     os.rmdir(tmp_dir)
 
 
-def _resolve_fastq_paths(where, R1_fs, R2_fs, arv_instance, af_dir, lib_pool_dir, run, what, threads):
+def _resolve_fastq_paths(where, R1_fs, R2_fs, arv_host, af_dir, lib_pool_dir, run, what, threads):
   """Resolve FASTQ file paths, downloading from Arvados if necessary."""
   on_arvados = not os.path.exists(where)
   tmp_dir = None
@@ -93,8 +93,8 @@ def _resolve_fastq_paths(where, R1_fs, R2_fs, arv_instance, af_dir, lib_pool_dir
     os.makedirs(tmp_dir, exist_ok = True)
     print('downloading files from arvados')
     arv_uuid  = where
-    R1_fs     = [ _download_arvados_file_as_tempfile(arv_uuid, arv_instance, f, tmp_dir, prefix, i, "R1", threads) for i, f in enumerate(R1_fs) ]
-    R2_fs     = [ _download_arvados_file_as_tempfile(arv_uuid, arv_instance, f, tmp_dir, prefix, i, "R2", threads) for i, f in enumerate(R2_fs) ]
+    R1_fs     = [ _download_arvados_file_as_tempfile(arv_uuid, arv_host, f, tmp_dir, prefix, i, "R1", threads) for i, f in enumerate(R1_fs) ]
+    R2_fs     = [ _download_arvados_file_as_tempfile(arv_uuid, arv_host, f, tmp_dir, prefix, i, "R2", threads) for i, f in enumerate(R2_fs) ]
   else:
     R1_fs     = [ os.path.join(where, f) for f in R1_fs ]
     R2_fs     = [ os.path.join(where, f) for f in R2_fs ]
@@ -253,7 +253,7 @@ def _write_chemistry_stats(out_dir, run, chem, wl_lu_dt):
 
 def map_flex_fastqs_to_counts(run, af_dir, af_home_dir, where,
   R1_fs, R2_fs, threads, index_dir, af_chemistry, whitelist_f, probset_f, probe_bc_f,
-  arv_instance=None, lib_pool_dir='', geometry=None):
+  arv_host=None, lib_pool_dir='', geometry=None):
   out_dir   = f"{af_dir}/{lib_pool_dir}af_{run}/flex"
   os.makedirs(out_dir, exist_ok = True)
   print('made out_dir')
@@ -273,8 +273,8 @@ def map_flex_fastqs_to_counts(run, af_dir, af_home_dir, where,
     # download files from Arvados
     print('downloading files from arvados')
     arv_uuid    = where
-    R1_fs       = [ _download_arvados_file_as_tempfile(arv_uuid, arv_instance, f, tmp_dir, prefix, i, "R1", threads) for i, f in enumerate(R1_fs) ]
-    R2_fs       = [ _download_arvados_file_as_tempfile(arv_uuid, arv_instance, f, tmp_dir, prefix, i, "R2", threads) for i, f in enumerate(R2_fs) ]
+    R1_fs       = [ _download_arvados_file_as_tempfile(arv_uuid, arv_host, f, tmp_dir, prefix, i, "R1", threads) for i, f in enumerate(R1_fs) ]
+    R2_fs       = [ _download_arvados_file_as_tempfile(arv_uuid, arv_host, f, tmp_dir, prefix, i, "R2", threads) for i, f in enumerate(R2_fs) ]
   else:
     R1_fs       = [ os.path.join(where, f) for f in R1_fs]
     R2_fs       = [ os.path.join(where, f) for f in R2_fs]
@@ -331,7 +331,7 @@ def _run_simpleaf_quant(out_dir, R1_fs, R2_fs, threads, index_dir, chemistry, or
   subprocess.run(simpleaf_cmd, check=True)
 
 
-def _download_arvados_file_as_tempfile(arv_uuid, arv_instance, f, tmp_dir, prefix, i, read, threads):
+def _download_arvados_file_as_tempfile(arv_uuid, arv_host, f, tmp_dir, prefix, i, read, threads):
   """
   Download a file from Arvados using the Python API with multithreading support.
   
@@ -356,7 +356,7 @@ def _download_arvados_file_as_tempfile(arv_uuid, arv_instance, f, tmp_dir, prefi
   try:
     # set up arvados access
     arv_token   = os.environ["ARVADOS_API_TOKEN"]
-    arv_client  = arvados.api('v1', host = f'api.{arv_instance}.roche.com',
+    arv_client  = arvados.api('v1', host = arv_host,
       token = arv_token, insecure = True, num_retries = 2 )
     
     # Open the collection
@@ -666,7 +666,7 @@ if __name__ == "__main__":
   p_map.add_argument("--af_chemistry", type=str, default='none')
   p_map.add_argument("--exp_ori", type=str, default='none')
   p_map.add_argument("--whitelist_f", type=str, default='none')
-  p_map.add_argument("--arv_instance", type=str, default=None)
+  p_map.add_argument("--arv_host", type=str, default=None)
   p_map.add_argument("--lib_pool_dir", type=str, default='')
 
   # build the HTO / ADT index of one pool
@@ -692,7 +692,7 @@ if __name__ == "__main__":
   p_flex.add_argument("--gex_whitelist_f", type=str)
   p_flex.add_argument("--probeset_f", type=str)
   p_flex.add_argument("--probe_bc_f", type=str)
-  p_flex.add_argument("--arv_instance", type=str, default=None)
+  p_flex.add_argument("--arv_host", type=str, default=None)
   p_flex.add_argument("--geometry", type=str, default=None)
   p_flex.add_argument("--lib_pool_dir", type=str, default='')
 
@@ -710,7 +710,7 @@ if __name__ == "__main__":
       what=args.what, af_home_dir=args.af_home_dir, where=args.where,
       R1_fs=args.R1_fs, R2_fs=args.R2_fs, threads=args.threads, af_chemistry=args.af_chemistry,
       exp_ori=args.exp_ori, wl_lu_f=args.wl_lu_f, whitelist_f=args.whitelist_f, t2g_f=t2g_f,
-      index_dir=index_dir, arv_instance=args.arv_instance, lib_pool_dir=args.lib_pool_dir)
+      index_dir=index_dir, arv_host=args.arv_host, lib_pool_dir=args.lib_pool_dir)
 
   elif args.command == 'build_hto_index':
     hto_ids = args.hto_ids.split(',')
@@ -723,7 +723,7 @@ if __name__ == "__main__":
     map_flex_fastqs_to_counts(run=args.run, af_dir=args.af_dir, af_home_dir=args.af_home_dir,
       where=args.where, R1_fs=args.R1_fs, R2_fs=args.R2_fs, threads=args.threads,
       index_dir=index_dir, af_chemistry=args.af_chemistry, whitelist_f=args.gex_whitelist_f,
-      probset_f=args.probeset_f, probe_bc_f=args.probe_bc_f, arv_instance=args.arv_instance,
+      probset_f=args.probeset_f, probe_bc_f=args.probe_bc_f, arv_host=args.arv_host,
       lib_pool_dir=args.lib_pool_dir, geometry=args.geometry)
 
 

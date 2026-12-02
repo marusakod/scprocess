@@ -1,6 +1,8 @@
 # rule for flex mapping - runs per pool/library
 rule run_mapping_flex:
   params:
+    # ignored, kept only so that the params of existing outputs stay the same (a changed param reruns
+    # mapping); remove it with project.arv_instance. The Arvados host is the global ARV_HOST
     arv_instance  = config['project'].get('arv_instance', ""),
     af_home_dir   = config['mapping_af']['alevin_fry_home'],
     af_index_dir  = config['mapping_af']['af_index_dir'],
@@ -34,8 +36,8 @@ rule run_mapping_flex:
     exec &>> {log}
 
     ARV_ARG=""
-    if [[ "{params.arv_instance}" != "" ]]; then
-      ARV_ARG="--arv_instance {params.arv_instance}"
+    if [[ "{ARV_HOST}" != "" ]]; then
+      ARV_ARG="--arv_host {ARV_HOST}"
     fi
 
     python3 {scprocess_dir}/scripts/mapping.py map_flex_fastqs_to_counts {wildcards.lib} \

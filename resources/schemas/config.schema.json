@@ -13,7 +13,7 @@
         "proj_dir":             { "type": "string" },
         "fastq_dir":            { "type": "string" },
         "arv_uuids":            { "type": "array", "items": {"type": "string", "pattern": "^.+-[0-9a-z]{5}-[0-9a-z]{15}$"} },
-        "arv_instance":         { "type": "string" },
+        "arv_instance":         { "type": "string", "description": "Ignored; kept so that existing configs validate. Use arvados.arv_instance in the setup config." },
         "full_tag":             { "type": "string" },
         "short_tag":            { "type": "string" },
         "your_name":            { "type": "string" },
@@ -35,9 +35,6 @@
             "pool_id":    { "type": "array", "items": { "type": "string" } }
           }
         }
-      },
-      "dependentRequired": {
-        "arv_uuids": ["arv_instance"]
       },
       "allOf": [
         {
@@ -66,7 +63,7 @@
       "properties": {
         "demux_type":       { "type": "string", "enum": ["none", "hto", "ocm", "flex", "custom"], "default": "none" },
         "fastq_dir":        { "type": "string" },
-        "arv_uuids":        { "type": "array", "items": {"type": "string", "pattern": "^arkau-[0-9a-z]{5}-[0-9a-z]{15}$"} },
+        "arv_uuids":        { "type": "array", "items": {"type": "string", "pattern": "^.+-[0-9a-z]{5}-[0-9a-z]{15}$"} },
         "feature_ref":      { "type": "string" },
         "hto_id_regex":     { "type": "string", "minLength": 1 },
         "seurat_quantile":  { "type": "number", "default": 0.99, "exclusiveMinimum": 0, "exclusiveMaximum": 1},
@@ -627,20 +624,6 @@
             "properties": {"demux_type": {"not": {"enum": ["none", "flex"] } } }, "required": ["demux_type"]
           }
         }, "required": ["multiplexing"]
-      }
-    },
-    {
-      "if": {
-        "required": ["multiplexing"],
-        "properties": {
-          "multiplexing": { "required": ["arv_uuids"] }
-        }
-      },
-      "then": {
-        "required": ["project"],
-        "properties": {
-          "project": { "required": ["arv_instance"] }
-        }
       }
     }
   ]

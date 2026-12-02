@@ -43,6 +43,9 @@ IS_HTO              = config['multiplexing']['demux_type'] == "hto"
 af_rna_dir          = 'flex/' if IS_FLEX else ('rna/' if IS_HTO else '')
 # subdirectory prefix for pool/library-level outputs (when multiplexed via flex or OCM)
 lib_pool_dir        = 'pools/' if (IS_FLEX_MUXED or IS_OCM) else ''
+# Arvados host of the setup config ('' without an arvados section). A global instead of a rule param,
+# so that changing the host does not rerun mapping
+ARV_HOST            = config.get('arvados', {}).get('arv_host', '')
 # unified reference label: probe_set for flex, ref_txome for polyA
 GENOME_REF          = config['project'].get('probe_set', config['project'].get('ref_txome', ''))
 
