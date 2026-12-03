@@ -67,7 +67,7 @@ rule join_zoom_prepare:
   benchmark:
     f"{benchmark_dir}/join_zoom_prepare_{DATE_STAMP}.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
 
   # Carry large H5AD lookups through the job object rather than shell arguments.
   script: '../scripts/join_zoom.py'
@@ -93,7 +93,7 @@ rule join_zoom_calculate_raw_gene_count_statistics:
   benchmark:
     f"{benchmark_dir}/join_zoom_calculate_raw_gene_count_statistics_{{batch}}_{DATE_STAMP}.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join_zoom.py stats \
@@ -122,7 +122,7 @@ rule join_zoom_fit_expected_gene_variances:
   benchmark:
     f"{benchmark_dir}/join_zoom_fit_expected_gene_variances_{DATE_STAMP}.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join_zoom.py trend \
@@ -153,7 +153,7 @@ rule join_zoom_calculate_clipped_gene_count_statistics:
   benchmark:
     f"{benchmark_dir}/join_zoom_calculate_clipped_gene_count_statistics_{{batch}}_{DATE_STAMP}.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join_zoom.py clip \
@@ -189,7 +189,7 @@ rule join_zoom_rank_and_select_highly_variable_genes:
   benchmark:
     f"{benchmark_dir}/join_zoom_rank_and_select_highly_variable_genes_{DATE_STAMP}.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join_zoom.py rank \

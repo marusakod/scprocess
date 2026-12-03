@@ -219,7 +219,7 @@ rule join_select_hvgs:
   benchmark:
     f"{benchmark_dir}/join_select_hvgs_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     mkdir -p {join_int_dir}
@@ -251,7 +251,7 @@ rule join_build_matrix:
   benchmark:
     f"{benchmark_dir}/join_build_matrix_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join.py build_joint_matrix \
@@ -281,7 +281,7 @@ rule join_build_coldata:
   benchmark:
     f"{benchmark_dir}/join_build_coldata_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join.py build_joint_coldata \
@@ -309,7 +309,7 @@ rule join_build_sample_metadata:
   benchmark:
     f"{benchmark_dir}/join_build_sample_metadata_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join.py build_joint_sample_metadata \
@@ -339,7 +339,7 @@ rule join_build_qc:
   benchmark:
     f"{benchmark_dir}/join_build_qc_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join.py build_joint_qc \
@@ -367,7 +367,7 @@ rule join_build_bpcells_matrix:
   benchmark:
     f"{benchmark_dir}/join_build_bpcells_matrix_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/bpcells_pca.yaml'
+    '../envs/bpcells_pca/bpcells_pca.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS={threads}
@@ -403,7 +403,7 @@ rule join_pca:
   benchmark:
     f"{benchmark_dir}/join_pca_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/bpcells_pca.yaml'
+    '../envs/bpcells_pca/bpcells_pca.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS={threads}
@@ -454,7 +454,7 @@ rule join_integration:
   benchmark:
     f"{benchmark_dir}/join_integration_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/integration.yaml'
+    '../envs/integration/integration.yaml'
   shell: """
     exec &>> {log}
 
@@ -501,7 +501,7 @@ rule join_build_h5ads_yaml:
   benchmark:
     f"{benchmark_dir}/join_build_h5ads_yaml_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join.py build_join_h5ads_yaml \
@@ -532,7 +532,7 @@ rule join_make_pseudobulks:
   benchmark:
     f"{benchmark_dir}/join_make_pseudobulks_{JOIN_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
@@ -569,7 +569,7 @@ rule join_marker_genes_prep:
   benchmark:
     f"{benchmark_dir}/join_marker_genes_prep_{JOIN_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
@@ -604,7 +604,7 @@ rule join_calc_hvgs:
   benchmark:
     f"{benchmark_dir}/join_calc_hvgs_{JOIN_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
@@ -641,7 +641,7 @@ rule join_marker_genes_calc:
   benchmark:
     f"{benchmark_dir}/join_marker_genes_calc_{JOIN_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
@@ -678,7 +678,7 @@ rule join_marker_plot_data:
   log:
     f"{logs_dir}/join_marker_plot_data_{JOIN_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.log"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     Rscript --vanilla -e "source('{scprocess_dir}/scripts/utils.R'); source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); source('{scprocess_dir}/scripts/marker_genes.R'); make_report_logcpms_bpcells(
@@ -716,7 +716,7 @@ rule join_fgsea:
   benchmark:
     f"{benchmark_dir}/join_fgsea_{JOIN_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
     Rscript --vanilla -e "source('{scprocess_dir}/scripts/utils.R'); source('{scprocess_dir}/scripts/fgsea.R'); run_fgsea(
@@ -767,7 +767,7 @@ checkpoint join_assign_prediction_chunks:
   log:
     f"{logs_dir}/join_assign_prediction_chunks_{JOIN_TAG}_{DATE_STAMP}.log"
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/label_celltypes.py assign_prediction_chunks \
@@ -815,7 +815,7 @@ rule join_celltypist:
   benchmark:
     f"{benchmark_dir}/join_celltypist_{{model}}_{{chunk}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/label_celltypes.py celltypist_batches \
@@ -850,7 +850,7 @@ rule join_scprocess_labeller:
   benchmark:
     f"{benchmark_dir}/join_scprocess_labeller_{{model}}_{{chunk}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/label_celltypes.py xgboost_batches \
@@ -882,7 +882,7 @@ rule join_extract_labels:
   log:
     f"{logs_dir}/join_extract_labels_{{labeller}}_{{model}}_{DATE_STAMP}.log"
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/label_celltypes.py extract_naive_predictions \
@@ -918,7 +918,7 @@ rule join_merge_labels:
   benchmark:
     f"{benchmark_dir}/join_merge_labels_{{labeller}}_{{model}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
 
@@ -945,7 +945,7 @@ rule join_save_cluster_names:
   log:
     f"{logs_dir}/join_save_cluster_names_{{labeller}}_{{model}}_{DATE_STAMP}.log"
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/label_celltypes.py save_cluster_names \
@@ -1022,7 +1022,7 @@ rule join_render_html:
   benchmark:
     f"{benchmark_dir}/join_render_html_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -1121,7 +1121,7 @@ if DO_TRAIN_XGB:
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
         'join_train_xgboost_prepare', 'time', attempt)
     log: f'{join_xgb_dir}/{_join_xgb_ref_tag}_training_metadata.csv.gz' + '.log'
-    conda: '../envs/label_celltypes.yaml'
+    conda: '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py prepare \
@@ -1192,7 +1192,7 @@ if DO_TRAIN_XGB:
     benchmark:
       f"{benchmark_dir}/join_train_xgboost_{_join_xgb_ref_tag}_{DATE_STAMP}.benchmark.txt"
     conda:
-      '../envs/train_xgboost_gpu.yaml' if _join_xgb_cfg['use_gpu'] else '../envs/label_celltypes.yaml'
+      '../envs/train_xgboost_gpu/train_xgboost_gpu.yaml' if _join_xgb_cfg['use_gpu'] else '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py train \
@@ -1246,7 +1246,7 @@ if DO_TRAIN_XGB:
     benchmark:
       f"{benchmark_dir}/join_train_xgboost_predict_{_join_xgb_ref_tag}_{{chunk}}_{DATE_STAMP}.benchmark.txt"
     conda:
-      '../envs/label_celltypes.yaml'
+      '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/label_celltypes.py xgboost_batches \
@@ -1282,7 +1282,7 @@ if DO_TRAIN_XGB:
     benchmark:
       f"{benchmark_dir}/join_train_xgboost_combine_{_join_xgb_ref_tag}_{DATE_STAMP}.benchmark.txt"
     conda:
-      '../envs/label_celltypes.yaml'
+      '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py combine \
@@ -1314,7 +1314,7 @@ if DO_TRAIN_XGB:
     benchmark:
       f"{benchmark_dir}/join_train_xgboost_depth_evaluation_{_join_xgb_ref_tag}_{DATE_STAMP}.benchmark.txt"
     conda:
-      '../envs/label_celltypes.yaml'
+      '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py depth \
@@ -1351,7 +1351,7 @@ if DO_TRAIN_XGB:
       mem_mb = 2048,
       runtime = 5
     log: f'{join_xgb_dir}/{_join_xgb_ref_tag}_specs.log'
-    conda: '../envs/label_celltypes.yaml'
+    conda: '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py specs \
@@ -1404,7 +1404,7 @@ if DO_TRAIN_XGB:
     benchmark:
       f"{benchmark_dir}/join_render_html_train_xgboost_{_join_xgb_ref_tag}_{DATE_STAMP}.benchmark.txt"
     conda:
-      '../envs/rlibs.yaml'
+      '../envs/rlibs/rlibs.yaml'
     shell: """
       exec &>> {log}
       cp {scprocess_dir}/scripts/utils.R          {params.proj_dir}/code/utils.R

@@ -45,7 +45,7 @@ if IS_FLEX:
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_mapping_flex', 'memory', attempt, wildcards.lib),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_mapping_flex', 'time', attempt, wildcards.lib)
     conda:
-      '../envs/alevin_fry.yaml'
+      '../envs/alevin_fry/alevin_fry.yaml'
     shell:"""
       exec &>> {log}
 
@@ -111,7 +111,7 @@ else:
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_mapping', 'memory', attempt, wildcards.lib),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_mapping', 'time', attempt, wildcards.lib)
     conda:
-      '../envs/alevin_fry.yaml'
+      '../envs/alevin_fry/alevin_fry.yaml'
     shell:"""
       exec &>> {log}
 
@@ -175,7 +175,7 @@ rule save_alevin_to_h5:
   log:
     f'{logs_dir}/mapping/save_alevin_to_h5_{{run}}_{DATE_STAMP}.log'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 

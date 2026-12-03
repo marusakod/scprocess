@@ -389,7 +389,7 @@ def test_bpcells_uses_guarded_native_ridge_residual_operator():
 
 def test_human_identifier_mapping_uses_declared_rowdata_not_annotation_downloads():
   script = (ROOT / 'scripts' / 'tricycle.R').read_text()
-  environment = (ROOT / 'envs' / 'tricycle.yaml').read_text()
+  environment = (ROOT / 'envs' / 'tricycle' / 'tricycle.yaml').read_text()
   assert 'rowdata_f' in script
   assert 'ensembl_id' in script
   assert 'org.Hs.eg.db' not in script

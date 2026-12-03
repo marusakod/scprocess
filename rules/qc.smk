@@ -38,7 +38,7 @@ rule check_demux_ids:
   log:
     f'{logs_dir}/qc/check_demux_ids_{DATE_STAMP}.log'
   conda:
-    '../envs/py_env.yaml'
+    '../envs/py_env/py_env.yaml'
   shell: """
     exec &>> {log}
 
@@ -87,7 +87,7 @@ rule run_doublet_id_one_run:
   log:
     f'{logs_dir}/qc/run_doublet_id_one_run_{{run}}_{DATE_STAMP}.log'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -143,7 +143,7 @@ rule filter_qc_one_run:
   log:
     f'{logs_dir}/qc/filter_qc_one_run_{{run}}_{DATE_STAMP}.log'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -189,7 +189,7 @@ rule merge_doublet_diagnostics:
   log:
     f'{logs_dir}/qc/merge_doublet_diagnostics_{DATE_STAMP}.log'
   conda:
-    '../envs/py_env.yaml'
+    '../envs/py_env/py_env.yaml'
   shell:
     r"""
     exec &> {log}
@@ -223,7 +223,7 @@ rule merge_qc:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'merge_qc', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'merge_qc', 'time', attempt)
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 

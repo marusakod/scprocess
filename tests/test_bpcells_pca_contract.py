@@ -34,8 +34,8 @@ def test_all_pca_rules_forward_allocated_threads():
 
 
 def test_pca_environment_pins_native_residual_api_without_irlba():
-  environment = (ROOT / 'envs/bpcells_pca.yaml').read_text()
-  assert 'r-bpcells=0.3.1' in environment
+  environment = (ROOT / 'envs/bpcells_pca/bpcells_pca.yaml').read_text()
+  assert re.search(r'r-bpcells\s*==?\s*0\.3\.1', environment)
   assert 'r-irlba' not in environment
 
 

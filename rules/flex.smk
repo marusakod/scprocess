@@ -31,7 +31,7 @@ rule run_mapping_flex:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_mapping_flex', 'memory', attempt, wildcards.lib),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_mapping_flex', 'time', attempt, wildcards.lib)
   conda:
-    '../envs/alevin_fry.yaml'
+    '../envs/alevin_fry/alevin_fry.yaml'
   shell:"""
     exec &>> {log}
 

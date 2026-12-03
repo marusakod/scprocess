@@ -1,0 +1,13 @@
+name: py_libs
+channels:
+- conda-forge
+- bioconda
+- nodefaults
+dependencies:
+- polars *
+- snakemake *
+- jsonschema *
+- pandas ==2.3.1
+- pyranges ==0.1.4
+- python 3.12.*
+- pyyaml ==6.0.2

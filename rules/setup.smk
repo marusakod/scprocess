@@ -92,7 +92,7 @@ rule download_scprocess_files:
   output:
     support_files = update(SUPPORT_FILES)
   conda:
-    '../envs/py_env.yaml'
+    '../envs/py_env/py_env.yaml'
   threads: 1
   log:
     f'{logs_dir}/download_scprocess_files.log'
@@ -111,7 +111,7 @@ rule download_cellranger_files:
     whitelists_f = f'{SCDATA_DIR}/cellranger_ref/cellranger_whitelists.csv',
     version_f = f'{SCDATA_DIR}/cellranger_ref/.cellranger_version'
   conda:
-    '../envs/py_env.yaml'
+    '../envs/py_env/py_env.yaml'
   threads: 1
   log:
     f'{logs_dir}/download_cellranger_files.log'
@@ -129,7 +129,7 @@ rule refresh_simpleaf_chems:
   output:
     chem_json = f'{SCDATA_DIR}/alevin_fry_home/chemistries.json',
   conda:
-    '../envs/alevin_fry.yaml'
+    '../envs/alevin_fry/alevin_fry.yaml'
   threads: 1
   log:
     f'{logs_dir}/refresh_simpleaf_chems.log'
@@ -156,7 +156,7 @@ rule set_up_one_txome_index:
     has_decoys  = lambda wildcards: IDX_PARAMS_LS[ wildcards.ref_txome ].get('decoys', True),
     has_rrna    = lambda wildcards: IDX_PARAMS_LS[ wildcards.ref_txome ].get('rrnas', True)
   conda:
-    '../envs/alevin_fry.yaml'
+    '../envs/alevin_fry/alevin_fry.yaml'
   resources:
     mem_mb = 8192
   threads: 8
@@ -176,7 +176,7 @@ rule set_up_one_probe_set_index:
     [ f'{SCDATA_DIR}/alevin_fry_home/probe_sets/{{probe_set}}/{file}' for file in PROBE_SET_INDEX_FS],
     f'{SCDATA_DIR}/alevin_fry_home/probe_sets/{{probe_set}}/{{probe_set}}_index_params.yaml'
   conda:
-    '../envs/alevin_fry.yaml'
+    '../envs/alevin_fry/alevin_fry.yaml'
   resources:
     mem_mb = 4096
   threads: 8
@@ -196,7 +196,7 @@ rule save_index_parameters_csv:
   output:
     csv     = f'{SCDATA_DIR}/index_parameters.csv'
   conda:
-    '../envs/py_env.yaml'
+    '../envs/py_env/py_env.yaml'
   resources:
     mem_mb = 512
   threads: 1
@@ -213,7 +213,7 @@ rule download_celltypist_models:
   output:
     models_f  = f'{SCDATA_DIR}/celltypist/celltypist_models.csv'
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   threads: 1
   log:
     f'{logs_dir}/download_celltypist_models.log'

@@ -64,7 +64,7 @@ rule make_one_pb_empty:
   log:
     f'{logs_dir}/pb_empties/make_one_pb_empty_{{run}}_{DATE_STAMP}.log'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -97,7 +97,7 @@ rule merge_pb_empty:
   log:
     f'{logs_dir}/pb_empties/merge_pb_empty_{DATE_STAMP}.log'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -131,7 +131,7 @@ rule calculate_ambient_genes:
   log:
     f'{logs_dir}/pb_empties/calculate_ambient_genes_{DATE_STAMP}.log'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -200,7 +200,7 @@ rule make_one_pb_cells:
   log:
     f'{logs_dir}/pb_empties/make_one_pb_cells_{{run}}_{DATE_STAMP}.log'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -265,7 +265,7 @@ rule merge_pb_cells:
   log:
     f'{logs_dir}/pb_empties/merge_pb_cells_{DATE_STAMP}.log'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 

@@ -48,7 +48,7 @@ rule make_tmp_csr_matrix:
   log:
     f'{logs_dir}/hvgs/make_tmp_csr_matrix_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -88,7 +88,7 @@ if config['hvg']['hvg_method'] == 'sample':
     log:
       f'{logs_dir}/hvgs/get_stats_for_std_variance_for_sample_{{batch}}_{DATE_STAMP}.log'
     conda:
-      '../envs/hvgs.yaml'
+      '../envs/hvgs/hvgs.yaml'
     shell: """
       exec &>> {log}
 
@@ -144,7 +144,7 @@ else:
     log:
       f'{logs_dir}/hvgs/get_mean_var_for_group_{{group}}_chunk_{{chunk}}_{DATE_STAMP}.log'
     conda:
-      '../envs/hvgs.yaml'
+      '../envs/hvgs/hvgs.yaml'
     shell: """
       exec &>> {log}
 
@@ -198,7 +198,7 @@ else:
     threads: 1
     retries: config['resources']['retries']
     conda:
-      '../envs/hvgs.yaml'
+      '../envs/hvgs/hvgs.yaml'
     resources:
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'get_estimated_variances', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'get_estimated_variances', 'time', attempt)
@@ -241,7 +241,7 @@ else:
     log:
       f'{logs_dir}/hvgs/get_stats_for_std_variance_for_group_{{group}}_chunk_{{chunk}}_{DATE_STAMP}.log'
     conda:
-      '../envs/hvgs.yaml'
+      '../envs/hvgs/hvgs.yaml'
     shell: """
       exec &>> {log}
 
@@ -303,7 +303,7 @@ rule get_highly_variable_genes:
   log:
     f'{logs_dir}/hvgs/get_highly_variable_genes_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -357,7 +357,7 @@ rule create_hvg_matrix:
   log:
     f'{logs_dir}/hvgs/create_hvg_matrix_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -394,7 +394,7 @@ rule create_doublets_hvg_matrix:
   log:
     f'{logs_dir}/hvgs/create_doublets_hvg_matrix_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 

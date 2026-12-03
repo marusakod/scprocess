@@ -1,5 +1,6 @@
 import unittest
 import json
+import re
 from pathlib import Path
 
 
@@ -8,7 +9,7 @@ MARKER_GENES_R = ROOT / 'scripts' / 'marker_genes.R'
 ADAPTER_R = ROOT / 'scripts' / 'marker_genes_edger_bp.R'
 JOIN_RULES = ROOT / 'rules' / 'join.smk'
 EQUIVALENCE_TEST = ROOT / 'tests' / 'test_marker_genes_edger_bp.R'
-EDGER_BP_ENV = ROOT / 'envs' / 'rlibs_bpcells.yaml'
+EDGER_BP_ENV = ROOT / 'envs' / 'rlibs_bpcells' / 'rlibs_bpcells.yaml'
 JOIN_SCHEMA = ROOT / 'resources' / 'schemas' / 'join.schema.json'
 
 
@@ -19,7 +20,7 @@ class TestEdgerBpBackend(unittest.TestCase):
       'https://raw.githubusercontent.com/marusakod/edger.bp/conda-channel',
       source,
     )
-    self.assertIn('r-edger-bp=0.1.2=r45_0', source)
+    self.assertTrue(re.search(r'r-edger-bp\s*==?\s*0\.1\.2\s*=?\s*r45_0', source))
     self.assertNotIn('edger.bp-work', source)
     self.assertNotIn('r-edger-bp=0.0.0.9000', source)
 

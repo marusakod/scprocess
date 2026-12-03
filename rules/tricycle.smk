@@ -33,7 +33,7 @@ rule calculate_tricycle_projection_one_run:
     runtime = lambda wildcards, attempt, input: get_resources(
       RESOURCE_PARAMS, rules, input, 'calculate_tricycle_projection_one_run', 'time', attempt)
   conda:
-    '../envs/tricycle.yaml'
+    '../envs/tricycle/tricycle.yaml'
   benchmark:
     f'{benchmark_dir}/cell_cycle/tricycle_run_{{run}}_{DATE_STAMP}.benchmark.txt'
   log:
@@ -91,7 +91,7 @@ rule aggregate_tricycle:
     runtime = lambda wildcards, attempt, input: get_resources(
       RESOURCE_PARAMS, rules, input, 'aggregate_tricycle', 'time', attempt)
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   benchmark:
     f'{benchmark_dir}/cell_cycle/tricycle_aggregate_{DATE_STAMP}.benchmark.txt'
   log:
@@ -137,7 +137,7 @@ rule estimate_tricycle_reference_ellipse:
   benchmark:
     f'{benchmark_dir}/cell_cycle/tricycle_blob_{DATE_STAMP}.benchmark.txt'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
     Rscript --vanilla -e "source('{scprocess_dir}/scripts/cell_cycle.R'); setDTthreads({threads}); \

@@ -29,7 +29,7 @@ rule make_marker_pseudobulks:
   benchmark:
     f"{benchmark_dir}/marker_genes/make_marker_pseudobulks_{FULL_TAG}_{config['marker_genes']['mkr_sel_res']}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
@@ -68,7 +68,7 @@ rule prepare_marker_pseudobulks:
   benchmark:
     f"{benchmark_dir}/marker_genes/prepare_marker_pseudobulks_{FULL_TAG}_{config['marker_genes']['mkr_sel_res']}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
@@ -103,7 +103,7 @@ rule calc_marker_hvgs:
   benchmark:
     f"{benchmark_dir}/marker_genes/calc_marker_hvgs_{FULL_TAG}_{config['marker_genes']['mkr_sel_res']}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
@@ -140,7 +140,7 @@ rule run_marker_genes:
   benchmark:
     f"{benchmark_dir}/marker_genes/run_marker_genes_{FULL_TAG}_{config['marker_genes']['mkr_sel_res']}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
@@ -183,7 +183,7 @@ rule prepare_marker_plot_data:
   benchmark:
     f"{benchmark_dir}/marker_genes/prepare_marker_plot_data_{FULL_TAG}_{config['marker_genes']['mkr_sel_res']}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     Rscript --vanilla -e "source('{scprocess_dir}/scripts/utils.R'); source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); source('{scprocess_dir}/scripts/marker_genes.R'); make_report_logcpms_bpcells(
@@ -223,7 +223,7 @@ rule run_fgsea:
     f'{benchmark_dir}/marker_genes/run_fgsea_{DATE_STAMP}.benchmark.txt'
   log:
     f'{logs_dir}/marker_genes/run_fgsea_{DATE_STAMP}.log'
-  conda: '../envs/rlibs.yaml'
+  conda: '../envs/rlibs/rlibs.yaml'
   shell:"""
     exec &>> {log}
     

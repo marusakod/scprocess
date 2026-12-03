@@ -22,7 +22,7 @@ rule build_hto_index:
   benchmark:
     f'{benchmark_dir}/hto/build_hto_index_{{run}}_{DATE_STAMP}.benchmark.txt'
   conda:
-    '../envs/alevin_fry.yaml'
+    '../envs/alevin_fry/alevin_fry.yaml'
   shell: """
     exec &>> {log}
 
@@ -61,7 +61,7 @@ rule run_mapping_hto:
     R2_fs         = lambda wildcards: LIB_PARAMS[wildcards.run]["multiplexing"]["R2_fs"],
     af_chemistry  = lambda wildcards: LIB_PARAMS[wildcards.run]["multiplexing"]["af_chemistry"]
   conda:
-    '../envs/alevin_fry.yaml'
+    '../envs/alevin_fry/alevin_fry.yaml'
   threads: config['resources']['n_run_mapping']
   retries: config['resources']['retries']
   resources:
@@ -120,7 +120,7 @@ rule save_alevin_hto_to_h5:
   log: 
     f'{logs_dir}/hto/save_alevin_hto_to_h5_{{run}}_{DATE_STAMP}.log'
   conda: 
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -154,7 +154,7 @@ rule save_alevin_adt_to_h5:
   log: 
     f'{logs_dir}/hto/save_alevin_adt_to_h5_{{run}}_{DATE_STAMP}.log'
   conda: 
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -190,7 +190,7 @@ rule make_hto_sce_objects:
   log:
     f'{logs_dir}/hto/make_hto_sce_objects_{{run}}_{DATE_STAMP}.log'
   conda:
-   '../envs/rlibs.yaml'
+   '../envs/rlibs/rlibs.yaml'
   shell: """
   exec &>> {log}
   

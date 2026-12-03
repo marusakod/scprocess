@@ -67,6 +67,14 @@
 
 ### Breaking changes and migration
 
+- Conda environments and their pins are made with pixi. Each environment has
+  its own folder, `envs/<name>/`, holding `<name>.yaml`, `pixi.toml`,
+  `pixi.lock` and a linux-64 pin file, and rules use `envs/<name>/<name>.yaml`
+  (the driver environments are in `envs/scprocess/`). Snakemake builds from
+  the pins, so every rule environment is rebuilt on the next run or
+  `scprocess setup --create-envs`. The `rlibs` environment still installs
+  scDblFinder 1.27.13 (commit `56a93ff`) with its post-deploy script.
+
 - Classifier training reads only `cell_id` and `label` from `annots_f`; any
   other column is an error. Variables used to split or balance cells
   (`validation_group_var`, `test_group_var`, `validation_balancing_groups`,

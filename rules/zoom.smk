@@ -183,7 +183,7 @@ rule zoom_check_clusters:
   log:
     f'{logs_dir}/zoom/zoom_check_clusters_{{zoom_name}}_{DATE_STAMP}.log'
   conda:
-    '../envs/scprocess_local.yaml'
+    '../envs/py_env/py_env.yaml'
   shell: """
     exec &>> {log}
 
@@ -203,7 +203,7 @@ rule zoom_save_cluster_names:
   log:
     f'{logs_dir}/zoom/zoom_save_cluster_names_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.log'
   conda:
-    '../envs/scprocess_local.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/label_celltypes.py save_cluster_names \
@@ -298,7 +298,7 @@ rule zoom_aggregate_labels:
   benchmark:
     f'{benchmark_dir}/zoom/zoom_aggregate_labels_{{zoom_name}}_{{labeller}}_{{model}}_{DATE_STAMP}.benchmark.txt'
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
 
@@ -380,7 +380,7 @@ rule zoom_make_one_pb_cells:
   log:
     f'{logs_dir}/zoom/zoom_make_one_pb_cells_{{zoom_name}}_{{run}}_{DATE_STAMP}.log'
   conda: 
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -458,7 +458,7 @@ rule zoom_merge_pb_cells:
   log:
     f'{logs_dir}/zoom/zoom_merge_pb_cells_{{zoom_name}}_{DATE_STAMP}.log'
   conda: 
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -493,7 +493,7 @@ rule zoom_calculate_ambient_genes:
   log:
     f'{logs_dir}/zoom/zoom_calculate_ambient_genes_{{zoom_name}}_{DATE_STAMP}.log'
   conda: 
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -564,7 +564,7 @@ rule zoom_make_tmp_csr_matrix:
   log:
     f'{logs_dir}/zoom/zoom_make_tmp_csr_matrix_{{zoom_name}}_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -604,7 +604,7 @@ rule zoom_get_stats_for_std_variance_for_sample:
   log:
     f'{logs_dir}/zoom/zoom_get_stats_for_std_variance_for_sample_{{zoom_name}}_{{batch}}_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -645,7 +645,7 @@ rule zoom_get_mean_var_for_group:
   log:
     f'{logs_dir}/zoom/zoom_get_mean_var_for_group_{{zoom_name}}_{{group}}_chunk_{{chunk}}_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -699,7 +699,7 @@ rule zoom_get_estimated_variances:
   threads: 1
   retries: config['resources']['retries']
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 
       'zoom_get_estimated_variances', 'memory', attempt),
@@ -749,7 +749,7 @@ rule zoom_get_stats_for_std_variance_for_group:
   log:
     f'{logs_dir}/zoom/zoom_get_stats_for_std_variance_for_group_{{zoom_name}}_{{group}}_chunk_{{chunk}}_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -812,7 +812,7 @@ rule zoom_get_highly_variable_genes:
   log:
     f'{logs_dir}/zoom/zoom_get_highly_variable_genes_{{zoom_name}}_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -865,7 +865,7 @@ rule zoom_create_hvg_matrix:
   log:
     f'{logs_dir}/zoom/zoom_create_hvg_matrix_{{zoom_name}}_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -926,7 +926,7 @@ rule zoom_pca:
   log:
     f'{logs_dir}/zoom/zoom_pca_{{zoom_name}}_{DATE_STAMP}.log'
   conda:
-    '../envs/bpcells_pca.yaml'
+    '../envs/bpcells_pca/bpcells_pca.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS={threads}
@@ -989,7 +989,7 @@ rule zoom_run_integration:
   log: 
     f'{logs_dir}/zoom/zoom_run_integration_{{zoom_name}}_{DATE_STAMP}.log'
   conda: 
-    '../envs/integration.yaml'
+    '../envs/integration/integration.yaml'
   shell: """
     exec &>> {log}
 
@@ -1037,7 +1037,7 @@ rule zoom_make_marker_pseudobulks:
   benchmark:
     f"{benchmark_dir}/zoom/zoom_make_marker_pseudobulks_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
@@ -1076,7 +1076,7 @@ rule zoom_prepare_marker_pseudobulks:
   benchmark:
     f"{benchmark_dir}/zoom/zoom_prepare_marker_pseudobulks_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
@@ -1111,7 +1111,7 @@ rule zoom_calc_marker_hvgs:
   benchmark:
     f"{benchmark_dir}/zoom/zoom_calc_marker_hvgs_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
@@ -1148,7 +1148,7 @@ rule zoom_run_marker_genes:
   benchmark:
     f"{benchmark_dir}/zoom/zoom_run_marker_genes_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
@@ -1191,7 +1191,7 @@ rule zoom_prepare_marker_plot_data:
   benchmark:
     f"{benchmark_dir}/zoom/zoom_prepare_marker_plot_data_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     Rscript --vanilla -e "source('{scprocess_dir}/scripts/utils.R'); source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); source('{scprocess_dir}/scripts/marker_genes.R'); make_report_logcpms_bpcells(
@@ -1233,7 +1233,7 @@ rule zoom_run_fgsea:
     f'{benchmark_dir}/zoom/zoom_run_fgsea_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.benchmark.txt'
   log:
     f'{logs_dir}/zoom/zoom_run_fgsea_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.log'
-  conda: '../envs/rlibs.yaml'
+  conda: '../envs/rlibs/rlibs.yaml'
   shell:"""
     exec &>> {log}
 
@@ -1276,7 +1276,7 @@ rule zoom_make_subsets:
   resources:
     mem_mb  = lambda w, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'zoom_make_subsets', 'memory', attempt),
     runtime = lambda w, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'zoom_make_subsets', 'time', attempt)
-  conda: '../envs/rlibs.yaml'
+  conda: '../envs/rlibs/rlibs.yaml'
   shell:"""
     exec &>> {log}
 
@@ -1333,7 +1333,7 @@ rule zoom_train_xgboost_prepare:
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
       'zoom_train_xgboost_prepare', 'time', attempt)
   log: f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_training_metadata.csv.gz' + '.log'
-  conda: '../envs/label_celltypes.yaml'
+  conda: '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/train_xgboost.py prepare \
@@ -1406,7 +1406,7 @@ rule zoom_train_xgboost_train:
   benchmark:
     f'{benchmark_dir}/zoom/zoom_train_xgboost_{{zoom_name}}_{{ref_tag}}_{DATE_STAMP}.benchmark.txt'
   conda:
-    lambda wildcards: '../envs/train_xgboost_gpu.yaml' if ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['use_gpu'] else '../envs/label_celltypes.yaml'
+    lambda wildcards: '../envs/train_xgboost_gpu/train_xgboost_gpu.yaml' if ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['use_gpu'] else '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/train_xgboost.py train \
@@ -1458,7 +1458,7 @@ rule zoom_train_xgboost_specs:
     mem_mb = 2048,
     runtime = 5
   log: f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_specs.log'
-  conda: '../envs/label_celltypes.yaml'
+  conda: '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/train_xgboost.py specs \
@@ -1480,7 +1480,7 @@ checkpoint zoom_assign_prediction_chunks:
   log:
     f'{logs_dir}/zoom/zoom_assign_prediction_chunks_{DATE_STAMP}.log'
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/label_celltypes.py assign_prediction_chunks \
@@ -1521,7 +1521,7 @@ rule zoom_train_xgboost_predict:
   benchmark:
     f'{benchmark_dir}/zoom/zoom_train_xgboost_predict_{{zoom_name}}_{{ref_tag}}_{{chunk}}_{DATE_STAMP}.benchmark.txt'
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/label_celltypes.py xgboost_batches \
@@ -1556,7 +1556,7 @@ rule zoom_train_xgboost_combine:
   benchmark:
     f'{benchmark_dir}/zoom/zoom_train_xgboost_combine_{{zoom_name}}_{{ref_tag}}_{DATE_STAMP}.benchmark.txt'
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/train_xgboost.py combine \
@@ -1592,7 +1592,7 @@ rule zoom_train_xgboost_depth_evaluation:
   benchmark:
     f'{benchmark_dir}/zoom/zoom_train_xgboost_depth_evaluation_{{zoom_name}}_{{ref_tag}}_{DATE_STAMP}.benchmark.txt'
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/train_xgboost.py depth \
@@ -1648,7 +1648,7 @@ rule render_html_zoom_train_xgboost:
   benchmark:
     f'{benchmark_dir}/zoom/render_html_zoom_train_xgboost_{{zoom_name}}_{{ref_tag}}_{DATE_STAMP}.benchmark.txt'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
     Rscript --vanilla -e "source('{scprocess_dir}/scripts/render_htmls.R'); \\
@@ -1755,7 +1755,7 @@ rule render_html_zoom:
   threads: 1
   retries: config['resources']['retries']
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
       'render_html_zoom', 'memory', attempt),
