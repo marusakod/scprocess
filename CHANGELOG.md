@@ -196,6 +196,14 @@
 
 ### Changes affecting results
 
+- The built-in `human_cns` classifier is `human_cns-v1.1`, replacing `human_cns-v1`
+  without keeping it installable. It has the same 32 labels, uses 3,239 genes
+  (v1: 2,386) and is trained with depth augmentation, so cells with few UMIs
+  are classified more accurately; labels of the same cells can differ. Run
+  `scprocess setup` to install it. Setup downloads the support data,
+  reference indices, rRNA gene tables, tutorial inputs and this model from
+  Zenodo record 10.5281/zenodo.24788834.
+
 - HTO mapping always uses forward orientation. It took the orientation of the
   RNA reads, which is reverse for 5' kits, and then lost most feature reads
   (a 5' TotalSeqC test pool gave 87% doublets and 5.6% singlets); 3' kits are

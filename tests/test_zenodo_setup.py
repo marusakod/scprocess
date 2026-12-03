@@ -66,8 +66,7 @@ def test_support_install_and_repeat_preserve_unrelated_files(tmp_path, setup_too
   assert custom_f.read_text() == 'user markers'
   for name, expected in contents.items():
     assert (data_dir / name).read_bytes() == expected
-  installed = json.loads((data_dir / 'scprocess_support_manifest.json').read_text())
-  assert installed == json.loads(setup_tools.SCPROCESS_SUPPORT_MANIFEST_F.read_text())
+  assert not (data_dir / 'scprocess_support_manifest.json').exists()
 
 
 @pytest.mark.parametrize('failure', ['traversal', 'duplicate', 'missing'])
@@ -100,15 +99,16 @@ def test_cellranger_download_is_independent(tmp_path, monkeypatch, setup_tools):
   assert not (tmp_path / 'marker_genes').exists()
 
 
-def test_pinned_manifests_and_32_label_model(setup_tools):
+def test_pinned_manifests_and_human_cns_v1_1_model(setup_tools):
   support = json.loads((ROOT / 'resources/scprocess_data.json').read_text())
   model = json.loads((ROOT / 'resources/xgboost/human_cns.json').read_text())
-  prefix = 'https://zenodo.org/records/23803028/files/'
+  prefix = 'https://zenodo.org/records/24788834/files/'
   assert support['url'] == prefix + 'scprocess_data_archive.tar.gz'
   assert len(support['files']) == 22
   assert all(name.startswith(('marker_genes/', 'gmt_pathways/')) for name in support['files'])
-  assert model['url'] == prefix + 'human_cns-v1.tar.gz'
-  assert model['n_classes'] == 32 and model['n_genes'] == 2386
+  assert model['model_id'] == 'human_cns-v1.1'
+  assert model['url'] == prefix + 'human_cns-v1.1.tar.gz'
+  assert model['n_classes'] == 32 and model['n_genes'] == 3239
   assert 'human_cns_xgboost_model.json' in model['files']
   for urls in (setup_tools.URLS_GTF_TXTS, setup_tools.URLS_ZEN_IDXS, setup_tools.URLS_PROBE_GTF_TXTS):
     assert all(url.startswith(prefix) for url in urls.values())

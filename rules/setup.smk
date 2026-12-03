@@ -67,7 +67,6 @@ localrules: save_index_parameters_csv, add_xgboost, save_available_xgboost_csv
 rule all:
   input:
     SUPPORT_FILES,
-    f'{SCDATA_DIR}/scprocess_support_manifest.json',
     CELLRANGER_FILES,
     # xgboost classifiers (prebuilt + user-trained)
     expand(f'{SCDATA_DIR}/xgboost/{{xgb_name}}/{{xgb_name}}_manifest.json', xgb_name=XGB_NAMES),
@@ -91,8 +90,7 @@ rule download_scprocess_files:
   input:
     support_manifest = SUPPORT_MANIFEST_F
   output:
-    support_files = update(SUPPORT_FILES),
-    installed_manifest = update(f'{SCDATA_DIR}/scprocess_support_manifest.json')
+    support_files = update(SUPPORT_FILES)
   conda:
     '../envs/py_env.yaml'
   threads: 1
