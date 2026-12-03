@@ -79,7 +79,6 @@ join_int_dir  = JOIN_ZOOM_PARAMS.get('out_dir', str(JOIN_DIR / f"output/{JOIN_TA
 join_mkr_dir  = join_int_dir
 logs_dir      = JOIN_ZOOM_PARAMS.get('logs_dir', str(JOIN_DIR / ".log/join"))
 benchmark_dir = JOIN_ZOOM_PARAMS.get('benchmark_dir', str(JOIN_DIR / ".resources"))
-marker_edger_bp_script = str(scprocess_dir / "scripts/marker_genes_edger_bp.R")
 
 # integration
 INT_N_DIMS     = config['integration']['int_n_dims']
@@ -516,8 +515,7 @@ rule join_build_h5ads_yaml:
 rule join_make_pseudobulks:
   input:
     h5ads_yaml_f  = joint_h5ads_yaml_f,
-    integration_f = joint_integration_f,
-    marker_script = marker_edger_bp_script
+    integration_f = joint_integration_f
   output:
     pb_dir = directory(pb_dir)
   params:
@@ -541,7 +539,7 @@ rule join_make_pseudobulks:
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); make_pseudobulks_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); make_pseudobulks_bpcells(
       integration_f = '{input.integration_f}',
       h5ads_yaml_f  = '{input.h5ads_yaml_f}',
       pb_dir        = '{output.pb_dir}',
@@ -554,8 +552,7 @@ rule join_make_pseudobulks:
 
 rule join_marker_genes_prep:
   input:
-    pb_dir        = pb_dir,
-    marker_script = marker_edger_bp_script
+    pb_dir        = pb_dir
   output:
     prepared_coldata_f = pb_prepared_coldata_f,
     prepared_rowdata_f = pb_prepared_rowdata_f
@@ -579,7 +576,7 @@ rule join_marker_genes_prep:
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); prepare_pseudobulks_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); prepare_pseudobulks_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{output.prepared_coldata_f}',
       prepared_rowdata_f = '{output.prepared_rowdata_f}',
@@ -592,8 +589,7 @@ rule join_marker_genes_prep:
 rule join_calc_hvgs:
   input:
     pb_dir             = pb_dir,
-    prepared_coldata_f = pb_prepared_coldata_f,
-    marker_script      = marker_edger_bp_script
+    prepared_coldata_f = pb_prepared_coldata_f
   output:
     pb_hvgs_f = pb_hvgs_f
   params:
@@ -615,7 +611,7 @@ rule join_calc_hvgs:
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); calculate_pseudobulk_hvgs_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); calculate_pseudobulk_hvgs_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{input.prepared_coldata_f}',
       pb_hvgs_f          = '{output.pb_hvgs_f}',
@@ -628,8 +624,7 @@ rule join_marker_genes_calc:
   input:
     pb_dir             = pb_dir,
     prepared_coldata_f = pb_prepared_coldata_f,
-    prepared_rowdata_f = pb_prepared_rowdata_f,
-    marker_script      = marker_edger_bp_script
+    prepared_rowdata_f = pb_prepared_rowdata_f
   output:
     mkrs_f = mkrs_f
   params:
@@ -653,7 +648,7 @@ rule join_marker_genes_calc:
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); calculate_marker_genes_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); calculate_marker_genes_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{input.prepared_coldata_f}',
       prepared_rowdata_f = '{input.prepared_rowdata_f}',
@@ -974,7 +969,6 @@ rule join_render_html:
     fgsea_files   = [fgsea_bp_f, fgsea_cc_f, fgsea_mf_f] if DO_GSEA else [],
     label_files   = label_fs,
     cluster_names = cluster_names_fs,
-    report_helper_f = str(scprocess_dir / "scripts/integration.R"),
     rmd_template_f = str(scprocess_dir / "resources/rmd_templates/join.Rmd.template")
   output:
     r_utils_f     = f"{code_dir}/utils.R",
@@ -1017,7 +1011,6 @@ rule join_render_html:
     fgsea_go_cc_f    = fgsea_cc_f if DO_GSEA else '',
     fgsea_go_mf_f    = fgsea_mf_f if DO_GSEA else '',
     proj_dir         = str(JOIN_DIR),
-    scprocess_dir    = str(scprocess_dir),
     date_stamp       = DATE_STAMP
   threads: 1
   retries: config['resources']['retries']
@@ -1086,7 +1079,6 @@ rule join_render_html:
       fgsea_go_bp_f    = '{params.fgsea_go_bp_f}',
       fgsea_go_cc_f    = '{params.fgsea_go_cc_f}',
       fgsea_go_mf_f    = '{params.fgsea_go_mf_f}',
-      scprocess_dir    = '{params.scprocess_dir}',
       date_stamp       = '{params.date_stamp}'
     )"
     """
@@ -1099,7 +1091,6 @@ if DO_TRAIN_XGB:
       annots_f = _join_xgb_cfg['annots_f'],
       integration_f = joint_integration_f,
       h5ads_yaml = joint_h5ads_yaml_f,
-      planner = str(scprocess_dir / 'scripts/train_xgboost.py'),
     output:
       training_metadata_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_training_metadata.csv.gz',
       coverage_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_split_coverage.csv',
@@ -1157,7 +1148,6 @@ if DO_TRAIN_XGB:
     input:
       training_metadata_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_training_metadata.csv.gz',
       h5ads_yaml = joint_h5ads_yaml_f,
-      trainer = str(scprocess_dir / "scripts/train_xgboost.py"),
     output:
       model_f   = f'{join_xgb_dir}/{_join_xgb_ref_tag}_xgboost_model.json',
       cls_f     = f'{join_xgb_dir}/{_join_xgb_ref_tag}_allowed_cls.csv',
@@ -1340,7 +1330,6 @@ if DO_TRAIN_XGB:
       counts_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_label_counts.csv',
       predictions_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_fulldata_predictions.csv.gz',
       specifications = get_xgboost_spec_inputs(_join_xgb_cfg),
-      script_f = str(scprocess_dir / "scripts/train_xgboost.py"),
     output:
       label_specs_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_label_specs.csv',
       coarse_label_specs_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_coarse_label_specs.csv',
@@ -1371,7 +1360,6 @@ if DO_TRAIN_XGB:
   rule join_render_html_train_xgboost:
     input:
       model_card_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_model_card.json',
-      train_script_f = str(scprocess_dir / 'scripts/train_xgboost.R'),
       template_f = str(scprocess_dir / 'resources/rmd_templates/train_xgboost.Rmd.template'),
       label_specs_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_label_specs.csv',
       coarse_label_specs_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_coarse_label_specs.csv',

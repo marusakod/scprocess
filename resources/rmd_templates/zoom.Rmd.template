@@ -30,7 +30,7 @@ source('code/integration.R')
 source('code/marker_genes.R')
 source('code/hvgs.R')
 source('code/fgsea.R')
-source('${r_label_celltypes_f}')
+source('code/label_celltypes.R')
 library(stringi)
 library(kableExtra)
 n_cores = ${threads}

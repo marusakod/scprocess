@@ -174,8 +174,7 @@ rule merge_doublet_diagnostics:
       run = RUNS),
     summary_fs    = expand(
       f'{dbl_dir}/dbl_{{run}}/scDblFinder_{{run}}_summary_{FULL_TAG}_{DATE_STAMP}.csv.gz',
-      run = RUNS),
-    scprocess_utils_f = f'{scprocess_dir}/scripts/scprocess_utils.py'
+      run = RUNS)
   output:
     real_f       = f'{dbl_dir}/scDblFinder_real_all_runs_{FULL_TAG}_{DATE_STAMP}.csv.gz',
     artificial_f = f'{dbl_dir}/scDblFinder_artificial_doublets_all_runs_{FULL_TAG}_{DATE_STAMP}.csv.gz',

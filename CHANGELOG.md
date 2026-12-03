@@ -31,6 +31,10 @@
 
 ### Fixes
 
+- The zoom and join reports source `label_celltypes.R` from the `code/` folder
+  that their render rule copies it to, instead of from the scprocess
+  installation, so the report records the code it used.
+
 - The Shiny header places the sidebar toggle before the app title and lets
   the title use the navbar width, wrapping on smaller displays instead of
   truncating it in the fixed-width logo area.
@@ -67,6 +71,14 @@
   model is no longer re-verified when it is loaded. The weights checksum
   (`model_sha256`) remains the identity used to decide whether joins may reuse
   predictions.
+
+- Scripts are no longer listed under `input:` in the rules; shell commands
+  call them as `{scprocess_dir}/scripts/NAME`. Editing a script, or updating
+  scprocess, therefore does not rerun existing outputs by itself;
+  Snakemake reruns on changed input files and changed `params` only. When a
+  code change affects results, it is recorded in this changelog and existing
+  outputs are rerun with `--forcerun`. Templates, reference tables and other
+  data files remain inputs.
 
 - The Arvados host is set in the setup config instead of being built as
   `api.INSTANCE.roche.com`: add `arv_host` (for example `api.arkau.roche.com`)

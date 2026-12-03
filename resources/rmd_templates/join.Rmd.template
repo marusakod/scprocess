@@ -24,12 +24,11 @@ knitr::opts_knit$set(root.dir = '..', base.dir = '../public/', base.url = '')
 
 
 ```{r setup_helpers, cache=FALSE, include=FALSE}
-scprocess_dir = "${scprocess_dir}"
-source(file.path(scprocess_dir, 'scripts/utils.R'))
-source(file.path(scprocess_dir, 'scripts/integration.R'))
-source(file.path(scprocess_dir, 'scripts/marker_genes.R'))
-source(file.path(scprocess_dir, 'scripts/fgsea.R'))
-source(file.path(scprocess_dir, 'scripts/label_celltypes.R'))
+source('code/utils.R')
+source('code/integration.R')
+source('code/marker_genes.R')
+source('code/fgsea.R')
+source('code/label_celltypes.R')
 library(stringi)
 setDTthreads(1L)
 ```

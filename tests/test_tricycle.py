@@ -430,7 +430,7 @@ def test_cell_cycle_has_standalone_diagnostics_report():
     assert function + '(' in template
 
   assert 'rule render_html_cell_cycle:' in report_rules
-  assert 'source_cell_cycle_f = f"{scprocess_dir}/scripts/cell_cycle.R"' in report_rules
+  assert 'cp {scprocess_dir}/scripts/cell_cycle.R {output.r_cell_cycle_f}' in report_rules
   assert 'template_f   = f"{scprocess_dir}/resources/rmd_templates/cell_cycle.Rmd.template"' in report_rules
   assert 'rule cell_cycle:' in main_rules
   assert '"hvg", "cell_cycle", "integration"' in cli

@@ -21,7 +21,7 @@ dummy_args <- function(arg_names, overrides) {
 
 zoom_names = c('your_name', 'affiliation', 'short_tag', 'date_stamp',
   'threads', 'zoom_dir', 'zoom_name', 'metadata_f', 'meta_vars_ls',
-  'gtf_dt_f', 'qc_f', 'r_label_celltypes_f', 'zoom_lbls_f', 'zoom_label_files',
+  'gtf_dt_f', 'qc_f', 'zoom_lbls_f', 'zoom_label_files',
   'zoom_label_labellers', 'zoom_label_models', 'zoom_label_hi_res_cls',
   'zoom_label_specs_fs', 'zoom_coarse_label_specs_fs',
   'zoom_original_lbls_f', 'zoom_lbls_col', 'zoom_sel_labels',
@@ -38,7 +38,7 @@ zoom_lines = substitute_template('zoom', 'resources/rmd_templates/zoom.Rmd.templ
 
 join_names = c('your_name', 'affiliation', 'join_name', 'join_tag',
   'join_int_dir', 'join_mkr_dir', 'ref_txome', 'mkr_sel_res',
-  'int_res_ls', 'scprocess_dir', 'date_stamp', 'metadata_vars',
+  'int_res_ls', 'date_stamp', 'metadata_vars',
   'custom_mkr_names', 'custom_mkr_paths',
   'label_f_ls', 'labeller_ls', 'model_ls', 'hi_res_cl_ls', 'min_cl_prop_ls',
   'label_specs_f_ls', 'coarse_label_specs_f_ls',

@@ -80,7 +80,6 @@ docs_dir      = f"{PROJ_DIR}/public"
 zoom_dir      = f"{PROJ_DIR}/output/{SHORT_TAG}_zoom"
 TRICYCLE_SCORES_F = f'{cell_cycle_dir}/tricycle_scores_{FULL_TAG}_{DATE_STAMP}.csv.gz'
 
-MARKER_EDGER_BP_SCRIPT_F = str(scprocess_dir / 'scripts/marker_genes_edger_bp.R')
 
 # define zoom marker outputs
 zoom_mkr_report_outs = [
@@ -1020,8 +1019,7 @@ rule zoom_run_integration:
 rule zoom_make_marker_pseudobulks:
   input:
     h5ads_yaml_f  = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
-    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
-    marker_script = MARKER_EDGER_BP_SCRIPT_F
+    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
   output:
     pb_dir = directory(f'{zoom_dir}/{{zoom_name}}/pb_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.bpcells')
   params:
@@ -1046,7 +1044,7 @@ rule zoom_make_marker_pseudobulks:
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); make_pseudobulks_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); make_pseudobulks_bpcells(
       integration_f = '{input.integration_f}',
       h5ads_yaml_f  = '{input.h5ads_yaml_f}',
       pb_dir        = '{output.pb_dir}',
@@ -1061,8 +1059,7 @@ rule zoom_make_marker_pseudobulks:
 
 rule zoom_prepare_marker_pseudobulks:
   input:
-    pb_dir        = f'{zoom_dir}/{{zoom_name}}/pb_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.bpcells',
-    marker_script = MARKER_EDGER_BP_SCRIPT_F
+    pb_dir        = f'{zoom_dir}/{{zoom_name}}/pb_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.bpcells'
   output:
     prepared_coldata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_coldata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
     prepared_rowdata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_rowdata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz'
@@ -1086,7 +1083,7 @@ rule zoom_prepare_marker_pseudobulks:
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); prepare_pseudobulks_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); prepare_pseudobulks_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{output.prepared_coldata_f}',
       prepared_rowdata_f = '{output.prepared_rowdata_f}',
@@ -1099,8 +1096,7 @@ rule zoom_prepare_marker_pseudobulks:
 rule zoom_calc_marker_hvgs:
   input:
     pb_dir             = f'{zoom_dir}/{{zoom_name}}/pb_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.bpcells',
-    prepared_coldata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_coldata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
-    marker_script      = MARKER_EDGER_BP_SCRIPT_F
+    prepared_coldata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_coldata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz'
   output:
     pb_hvgs_f = f'{zoom_dir}/{{zoom_name}}/pb_hvgs_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz'
   params:
@@ -1122,7 +1118,7 @@ rule zoom_calc_marker_hvgs:
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); calculate_pseudobulk_hvgs_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); calculate_pseudobulk_hvgs_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{input.prepared_coldata_f}',
       pb_hvgs_f          = '{output.pb_hvgs_f}',
@@ -1135,8 +1131,7 @@ rule zoom_run_marker_genes:
   input:
     pb_dir             = f'{zoom_dir}/{{zoom_name}}/pb_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.bpcells',
     prepared_coldata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_coldata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
-    prepared_rowdata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_rowdata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
-    marker_script      = MARKER_EDGER_BP_SCRIPT_F
+    prepared_rowdata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_rowdata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz'
   output:
     mkrs_f = f'{zoom_dir}/{{zoom_name}}/pb_marker_genes_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz'
   params:
@@ -1160,7 +1155,7 @@ rule zoom_run_marker_genes:
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); calculate_marker_genes_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); calculate_marker_genes_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{input.prepared_coldata_f}',
       prepared_rowdata_f = '{input.prepared_rowdata_f}',
@@ -1178,9 +1173,6 @@ rule zoom_prepare_marker_plot_data:
     prepared_coldata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_coldata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
     mkrs_f             = f'{zoom_dir}/{{zoom_name}}/pb_marker_genes_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
     pb_hvgs_f          = f'{zoom_dir}/{{zoom_name}}/pb_hvgs_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
-    marker_script      = MARKER_EDGER_BP_SCRIPT_F,
-    marker_plot_script = str(scprocess_dir / 'scripts/marker_genes.R'),
-    utils_script       = str(scprocess_dir / 'scripts/utils.R'),
     custom_marker_fs   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['marker_genes']['custom_mkr_paths'].split(',') if ZOOM_PARAMS[wildcards.zoom_name]['marker_genes']['custom_mkr_paths'] else [],
     ambient_f          = f'{zoom_dir}/{{zoom_name}}/edger_empty_genes_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
   output:
@@ -1202,7 +1194,7 @@ rule zoom_prepare_marker_plot_data:
     '../envs/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
-    Rscript --vanilla -e "source('{input.utils_script}'); source('{input.marker_script}'); source('{input.marker_plot_script}'); make_report_logcpms_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/utils.R'); source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); source('{scprocess_dir}/scripts/marker_genes.R'); make_report_logcpms_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{input.prepared_coldata_f}',
       mkrs_f             = '{input.mkrs_f}',
@@ -1311,7 +1303,6 @@ rule zoom_train_xgboost_prepare:
     annots_f = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['annots_f'],
     integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
     h5ads_yaml = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
-    planner = str(scprocess_dir / 'scripts/train_xgboost.py'),
   output:
     training_metadata_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_training_metadata.csv.gz',
     coverage_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_split_coverage.csv',
@@ -1369,7 +1360,6 @@ rule zoom_train_xgboost_train:
   input:
     training_metadata_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_training_metadata.csv.gz',
     h5ads_yaml = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
-    trainer = str(scprocess_dir / "scripts/train_xgboost.py"),
   output:
     model_f  = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_xgboost_model.json',
     cls_f    = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_allowed_cls.csv',
@@ -1449,7 +1439,6 @@ rule zoom_train_xgboost_specs:
     counts_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_label_counts.csv',
     predictions_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_fulldata_predictions.csv.gz',
     specifications = lambda wildcards: get_xgboost_spec_inputs(ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']),
-    script_f = str(scprocess_dir / "scripts/train_xgboost.py"),
   output:
     label_specs_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_label_specs.csv',
     coarse_label_specs_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_coarse_label_specs.csv',
@@ -1689,7 +1678,6 @@ rule render_html_zoom:
     r_hvgs_f              = f'{code_dir}/hvgs.R',
     r_int_f               = f'{code_dir}/integration.R',
     r_mkr_f               = f'{code_dir}/marker_genes.R',
-    r_label_celltypes_f   = str(scprocess_dir / "scripts/label_celltypes.R"),
     metadata_f            = config['project']['sample_metadata'],
     qc_f                  = f'{qc_dir}/qc_all_samples_{FULL_TAG}_{DATE_STAMP}.csv.gz',
     zoom_lbls_f           = f'{zoom_dir}/{{zoom_name}}/filtered_labels_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
@@ -1774,6 +1762,7 @@ rule render_html_zoom:
 
     cp {scprocess_dir}/scripts/utils.R {input.r_utils_f}
     cp {scprocess_dir}/scripts/qc_doublet_id.R $(dirname {input.r_utils_f})/qc_doublet_id.R
+    cp {scprocess_dir}/scripts/label_celltypes.R $(dirname {input.r_utils_f})/label_celltypes.R
 
     template_f=$(realpath {input.rmd_template_f})
     rule="zoom"
@@ -1795,7 +1784,6 @@ rule render_html_zoom:
       meta_vars_ls      = '{params.meta_vars}',
       gtf_dt_f          = '{params.af_gtf_dt_f}',
       qc_f              = '{input.qc_f}',
-      r_label_celltypes_f = '{input.r_label_celltypes_f}',
       zoom_lbls_f       = '{input.zoom_lbls_f}',
       zoom_label_files  = '{input.zoom_report_lbls_fs}',
       zoom_label_labellers = '{params.zoom_label_labellers}',

@@ -355,7 +355,6 @@ if CELL_CYCLE_ENABLED:
   rule render_html_cell_cycle:
     input:
       r_utils_f    = f"{code_dir}/utils.R",
-      source_cell_cycle_f = f"{scprocess_dir}/scripts/cell_cycle.R",
       template_f   = f"{scprocess_dir}/resources/rmd_templates/cell_cycle.Rmd.template",
       scores_f     = TRICYCLE_SCORES_F,
       marker_expression_f = TRICYCLE_MARKER_EXPRESSION_F,
@@ -388,7 +387,7 @@ if CELL_CYCLE_ENABLED:
       f'{logs_dir}/render_htmls/render_html_cell_cycle_{DATE_STAMP}.log'
     shell: """
       exec &>> {log}
-      cp {input.source_cell_cycle_f} {output.r_cell_cycle_f}
+      cp {scprocess_dir}/scripts/cell_cycle.R {output.r_cell_cycle_f}
       template_f={input.template_f}
       Rscript --vanilla -e "source('{scprocess_dir}/scripts/render_htmls.R'); \
         render_html(
@@ -479,9 +478,6 @@ rule render_html_integration:
 rule render_html_marker_genes:
   input:
     rmd_template_f = str(scprocess_dir / 'resources/rmd_templates/marker_genes.Rmd.template'),
-    marker_script = str(scprocess_dir / 'scripts/marker_genes.R'),
-    fgsea_script  = str(scprocess_dir / 'scripts/fgsea.R'),
-    render_script = str(scprocess_dir / 'scripts/render_htmls.R'),
     r_utils_f     = f"{code_dir}/utils.R",
     r_int_f       = f'{code_dir}/integration.R',
     metadata_f    = config['project']['sample_metadata'],
@@ -537,15 +533,15 @@ rule render_html_marker_genes:
 
     # copy R code over
     echo "copying relevant R files over"
-    cp {input.marker_script} {output.r_mkr_f}
-    cp {input.fgsea_script} {output.r_fgsea_f}
+    cp {scprocess_dir}/scripts/marker_genes.R {output.r_mkr_f}
+    cp {scprocess_dir}/scripts/fgsea.R {output.r_fgsea_f}
 
     # define rule and template
     template_f={input.rmd_template_f}
     rule="markers"
 
     # rendering html
-    Rscript --vanilla -e "source('{input.render_script}'); \
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/render_htmls.R'); \
     render_html(
       rule_name         = '$rule',
       temp_f            = '$template_f',
@@ -651,7 +647,6 @@ if TRAIN_XGB_PARAMS is not None:
   rule render_html_train_xgboost:
     input:
       model_card_f = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_model_card.json',
-      train_script_f = str(scprocess_dir / 'scripts/train_xgboost.R'),
       template_f = str(scprocess_dir / 'resources/rmd_templates/train_xgboost.Rmd.template'),
       label_specs_f = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_label_specs.csv',
       coarse_label_specs_f = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_coarse_label_specs.csv',

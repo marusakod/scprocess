@@ -8,7 +8,6 @@ if TRAIN_XGB_PARAMS is not None:
       annots_f    = TRAIN_XGB_PARAMS['annots_f'],
       integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
       h5ads_yaml  = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
-      planner     = str(scprocess_dir / 'scripts/train_xgboost.py'),
     output:
       training_metadata_f     = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_training_metadata.csv.gz',
       coverage_f = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_split_coverage.csv',
@@ -71,7 +70,6 @@ if TRAIN_XGB_PARAMS is not None:
     input:
       training_metadata_f     = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_training_metadata.csv.gz',
       h5ads_yaml = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
-      trainer    = str(scprocess_dir / "scripts/train_xgboost.py"),
     output:
       model_f      = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_xgboost_model.json',
       cls_f        = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_allowed_cls.csv',
@@ -191,7 +189,6 @@ if TRAIN_XGB_PARAMS is not None:
       counts_f          = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_label_counts.csv',
       predictions_f     = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_fulldata_predictions.csv.gz',
       specifications    = get_xgboost_spec_inputs(TRAIN_XGB_PARAMS),
-      script_f          = str(scprocess_dir / "scripts/train_xgboost.py"),
     output:
       label_specs_f                 = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_label_specs.csv',
       coarse_label_specs_f          = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_coarse_label_specs.csv',

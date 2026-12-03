@@ -499,10 +499,13 @@ zoom, HVG and marker workflows. Review:
   and constants. Avoid opaque aliases such as `_z` and unexplained context
   globals such as `JOIN_ZOOM_CONTEXT`; document and reduce implicit coupling
   across `include` boundaries where a concrete redesign supports that.
-- Use uppercase names for file-level code constants such as
-  `JOIN_ZOOM_SCRIPT_F` and `HVGS_SCRIPT_F`. All named rule inputs use descriptive
-  lowercase names, for example `join_zoom_script_f = JOIN_ZOOM_SCRIPT_F`.
-  Code remains a tracked input.
+- Scripts are not rule inputs: a rule calls its script by path, as
+  `python3 {scprocess_dir}/scripts/NAME.py`, with no file-level constant for it.
+  Snakemake is run with `--rerun-triggers mtime params`, so editing or updating
+  a script never reruns existing outputs by itself; when a change affects
+  results, say so in the changelog and rerun with `--forcerun`. Report
+  templates, reference tables and other data files stay inputs. Named rule
+  inputs use descriptive lowercase names.
 - Give rules descriptive names that identify their calculation and output;
   update corresponding resource keys, profile references and tests together.
 - Declare file dependencies under `input:`, generated files under `output:`,

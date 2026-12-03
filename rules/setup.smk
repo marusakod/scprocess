@@ -89,8 +89,7 @@ rule all:
 # Support data and vendor files have independent downloads and dependencies.
 rule download_scprocess_files:
   input:
-    support_manifest = SUPPORT_MANIFEST_F,
-    setup_script = str(scprocess_dir / 'scripts/setup.py')
+    support_manifest = SUPPORT_MANIFEST_F
   output:
     support_files = update(SUPPORT_FILES),
     installed_manifest = update(f'{SCDATA_DIR}/scprocess_support_manifest.json')
@@ -101,7 +100,7 @@ rule download_scprocess_files:
     f'{logs_dir}/download_scprocess_files.log'
   shell: """
     exec &>> {log}
-    python3 {input.setup_script:q} get_scprocess_data {SCDATA_DIR:q}
+    python3 {scprocess_dir}/scripts/setup.py get_scprocess_data {SCDATA_DIR}
     """
 
 
@@ -230,7 +229,6 @@ rule download_celltypist_models:
 
 rule add_xgboost:
   input:
-    setup_script = str(scprocess_dir / 'scripts/setup.py'),
     source_files = lambda wildcards: get_xgboost_source_files(XGB_PARAMS_LS[wildcards.xgb_name]),
     manifest = lambda wildcards: ([str(scprocess_dir / 'resources/xgboost' / f'{wildcards.xgb_name}.json')]
       if (scprocess_dir / 'resources/xgboost' / f'{wildcards.xgb_name}.json').is_file() else []),
@@ -255,7 +253,6 @@ rule add_xgboost:
 
 rule save_available_xgboost_csv:
   input:
-    setup_script = str(scprocess_dir / 'scripts/setup.py'),
     model_manifests = expand(f'{SCDATA_DIR}/xgboost/{{xgb_name}}/{{xgb_name}}_manifest.json', xgb_name=XGB_NAMES),
   output:
     csv_f = update(f'{SCDATA_DIR}/xgboost/xgboost_models.csv'),

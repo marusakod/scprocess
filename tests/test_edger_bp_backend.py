@@ -25,12 +25,7 @@ class TestEdgerBpBackend(unittest.TestCase):
 
   def test_join_rule_loads_adapter(self):
     source = JOIN_RULES.read_text()
-    self.assertIn(
-      'marker_edger_bp_script = str(scprocess_dir / '
-      '"scripts/marker_genes_edger_bp.R")',
-      source,
-    )
-    self.assertIn("source('{input.marker_script}')", source)
+    self.assertIn("source('{scprocess_dir}/scripts/marker_genes_edger_bp.R')", source)
     self.assertIn('rule join_make_pseudobulks:', source)
     self.assertIn('rule join_marker_genes_prep:', source)
     self.assertIn('rule join_calc_hvgs:', source)
@@ -58,10 +53,10 @@ class TestEdgerBpBackend(unittest.TestCase):
       self.assertEqual(get_resources(params, rules, [], rule, 'memory', 1), memory * 1024)
       self.assertEqual(get_resources(params, rules, [], rule, 'time', 1), minutes)
 
-  def test_split_rules_track_marker_adapter_as_an_input(self):
+  def test_split_rules_source_the_marker_adapter(self):
     source = JOIN_RULES.read_text()
     self.assertEqual(
-      source.count('= marker_edger_bp_script'),
+      source.count("-e \"source('{scprocess_dir}/scripts/marker_genes_edger_bp.R')"),
       4,
     )
 
