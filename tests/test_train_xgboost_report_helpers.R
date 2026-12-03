@@ -7,27 +7,28 @@ output_of <- function(code) {
   return(capture.output(code))
 }
 
-# Fine and coarse views get one heading each; coarse labels only when they are defined.
-headings = output_of(render_label_views(FALSE, function(coarse) cat('view', coarse, '\n')))
-stopifnot(identical(trimws(headings[nzchar(headings)]), c('### Labels', 'view FALSE')))
-headings = output_of(render_label_views(TRUE, function(coarse) cat('view', coarse, '\n'), nested_tabs = TRUE))
-stopifnot(identical(trimws(headings[nzchar(headings)]),
-  c('### Labels {.tabset}', 'view FALSE', '### Coarse {.tabset}', 'view TRUE')))
-headings = output_of(render_label_views(TRUE, function(coarse) NULL, heading_level = 4))
-stopifnot(identical(trimws(headings[nzchar(headings)]), c('#### Labels', '#### Coarse')))
-
-# One tab per cell group, with a message for the groups without annotated cells.
+# Annotated cells of a cell group, and the message for a group without them.
 fulldata_dt = data.table(cell_id = paste0('c', 1:5),
   split = c('train', 'train', 'validation', 'validation', 'validation'),
   label = c('a', 'b', 'a', NA, 'b'))
-seen = list()
-tabs = output_of(render_cell_group_tabs(fulldata_dt, 'label', function(cells_dt) {
-  cat('cells', nrow(cells_dt), '\n')
-}))
-tabs = trimws(tabs[nzchar(trimws(tabs))])
-stopifnot(identical(tabs, c('#### Train', 'cells 2', '#### Validation', 'cells 2',
-  '#### Test', 'No annotated cells in this group.',
-  '#### Remaining cells', 'No annotated cells in this group.')))
+report_data = list(fulldata_dt = fulldata_dt, label_order = c('a', 'b'))
+stopifnot(identical(get_annotated_cells(report_data, 'validation', FALSE)$cell_id, c('c3', 'c5')),
+  nrow(get_annotated_cells(report_data, 'test', FALSE)) == 0)
+confusion_calls = list()
+plot_xgboost_confusion <- function(cells_dt, plot_order, coarse) {
+  confusion_calls[[length(confusion_calls) + 1]] <<- nrow(cells_dt)
+  return(NULL)
+}
+invisible(output_of(print_xgboost_confusion_matrix(report_data, 'train', FALSE)))
+message_lines = output_of(print_xgboost_confusion_matrix(report_data, 'test', FALSE))
+stopifnot(identical(confusion_calls, list(2L)),
+  identical(message_lines[1], 'No annotated cells in this group.'))
+
+# Cell groups of the full-data UMAPs: evaluated groups always, other groups only with cells.
+umap_data = list(fulldata_dt = data.table(split = c('train', 'train', 'excluded', 'validation')))
+stopifnot(identical(get_xgboost_umap_groups(umap_data), c('train', 'validation', 'test', 'development_holdout', 'excluded')),
+  identical(unname(get_xgboost_group_title(umap_data, 'train')), 'Train (2 cells)'),
+  identical(unname(get_xgboost_group_title(umap_data, 'test')), 'Test (0 cells)'))
 
 # Columns and orders of the fine and coarse labels.
 report_data = list(label_order = c('a', 'b'),
@@ -54,15 +55,21 @@ plot_top_xgboost_genes <- function(selected_genes_dt, cpms_dt, ...) {
 report_data$gain_dt = data.table(gene_id = paste0('g', 1:7), gain = c(7, 6, 5, 4, 3, 2, 1))
 report_data$label_gain_dt = data.table(label = c('a', 'a', 'a', 'b'), gene_id = c('g3', 'g1', 'g9', 'g2'),
   gain = c(1, 3, 9, 2), cumulative_gain_frac = c(.2, .5, .9, 1))
+report_data$label_style = list(colours = c(a = 'red', b = 'blue'))
 cpms_dt = data.table(gene_id = paste0('g', c(1:6, 9)))
-pages = output_of(render_xgboost_top_genes(report_data, cpms_dt, n_genes = 5, per_page = 2))
+top_genes_dt = get_xgboost_top_genes(report_data, cpms_dt, n_genes = 5)
+for (page in 1:3) {
+  plot_xgboost_top_genes_page(report_data, cpms_dt, top_genes_dt, page, per_page = 2)
+}
 stopifnot(identical(unname(plot_calls), list(c('g1', 'g2'), c('g3', 'g4'), 'g5')),
-  sum(grepl('### Page', pages)) == 3, XGBOOST_TOP_GENES_PER_PAGE == 10, XGBOOST_TOP_GENES == 100)
+  XGBOOST_TOP_GENES_PER_PAGE == 10, XGBOOST_TOP_GENES == 100)
 
-# By label: tabs follow the label order, with the genes of the label that have expression data.
+# By label: labels follow the label order, with the genes of the label that have expression data.
 plot_calls = list()
-by_label = output_of(render_xgboost_top_genes_by_label(report_data, cpms_dt, n_genes = 2))
-stopifnot(identical(unname(plot_calls), list(c('g9', 'g1'), 'g2')),
-  identical(trimws(by_label[grepl('^###', trimws(by_label))]), c('### a', '### b')))
+stopifnot(identical(get_xgboost_gain_labels(report_data), c('a', 'b')))
+for (lbl in get_xgboost_gain_labels(report_data)) {
+  plot_xgboost_top_genes_of_label(report_data, cpms_dt, lbl, n_genes = 2)
+}
+stopifnot(identical(unname(plot_calls), list(c('g9', 'g1'), 'g2')))
 
 cat('PASS: report helpers\n')

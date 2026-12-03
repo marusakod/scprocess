@@ -51,7 +51,10 @@ plot_train_test_split(report_data$xgboost_dt)
 Each panel shows the validation cells on the UMAP. The left panel shows the input reference labels (called true labels in the plot) and the right panel shows the labels predicted by the classifier. Regions where the colours differ show where it disagrees.
 
 ```{r plot_pred_true_umap, fig.height=7, fig.width=14, results='asis'}
-render_xgboost_pred_true_umaps(report_data)
+for (view in report_data$label_views) {
+  cat('\n\n###', view, '\n\n')
+  print(plot_xgboost_pred_true_umap(report_data, coarse = view == 'Coarse'))
+}
 ```
 
 ## Confusion matrices {.tabset}
@@ -63,7 +66,13 @@ Performance on cells used to train or tune the classifier can be optimistic. Tes
 When supplied, coarse labels combine the standard labels according to the specified mapping. The same mapping is applied to reference labels and predictions.
 
 ```{r confusion_matrix, fig.height=10, fig.width=12, results='asis'}
-render_xgboost_confusion_matrices(report_data)
+for (view in report_data$label_views) {
+  cat('\n\n###', view, '{.tabset}\n\n')
+  for (split_code in names(XGBOOST_CELL_GROUPS)) {
+    cat('\n\n####', XGBOOST_CELL_GROUPS[split_code], '\n\n')
+    print_xgboost_confusion_matrix(report_data, split_code, coarse = view == 'Coarse')
+  }
+}
 ```
 
 ## Evaluation metrics by label {.tabset}
@@ -71,7 +80,13 @@ render_xgboost_confusion_matrices(report_data)
 N is the number of reference cells for each label. Precision asks: of cells predicted to have this label, what fraction match the reference? Recall asks: of cells with this reference label, what fraction were recovered? F1 combines precision and recall, penalising a low value in either. The tabs show each group of cells separately, as above, and test results, when available, are the most reliable. Precision and recall that are high for training cells but clearly lower for test cells indicate that the classifier has fitted features specific to its training groups. Values for labels with small N are unstable, so read them together with N.
 
 ```{r metrics_table, results='asis'}
-render_xgboost_metrics_tables(report_data)
+for (view in report_data$label_views) {
+  cat('\n\n###', view, '{.tabset}\n\n')
+  for (split_code in names(XGBOOST_CELL_GROUPS)) {
+    cat('\n\n####', XGBOOST_CELL_GROUPS[split_code], '\n\n')
+    print_xgboost_metrics_table(report_data, split_code, coarse = view == 'Coarse')
+  }
+}
 ```
 
 ## Precision–recall (validation set) {.tabset}
@@ -79,7 +94,13 @@ render_xgboost_metrics_tables(report_data)
 Each point is one reference label, using the validation cells only. Labels in the top right corner, where the dashed lines meet at 1, are both found and predicted correctly; labels towards the bottom left are missed, confused with other labels, or both.
 
 ```{r pr_plot_validation, fig.height=7, fig.width=12, results='asis'}
-render_xgboost_precision_recall(report_data)
+for (view in report_data$label_views) {
+  cat('\n\n###', view, '{.tabset}\n\n')
+  for (zoom in c(FALSE, TRUE)) {
+    cat('\n\n####', if (zoom) 'Zoomed axes' else 'Full axes', '\n\n')
+    print(plot_xgboost_precision_recall(report_data, coarse = view == 'Coarse', zoom = zoom))
+  }
+}
 ```
 
 ## Full-data evaluation
@@ -99,7 +120,10 @@ Predictions cover all cells in the integration, including cells omitted from the
 Accuracy is the fraction of cells whose predicted and reference labels agree. Macro F1 gives each label equal weight when averaging its F1 score, so abundant labels do not dominate. Accuracy and macro F1 close to 1 for test cells indicate that the classifier generalises to groups it has not seen; a large gap between train and test suggests that it relies on features specific to its training groups. A low macro F1 together with a high accuracy points to rare labels that are poorly predicted.
 
 ```{r evaluation_summary, results='asis'}
-render_xgboost_evaluation_summary(report_data)
+for (view in report_data$label_views) {
+  cat('\n\n####', view, '\n\n')
+  print_xgboost_evaluation_summary(report_data, coarse = view == 'Coarse')
+}
 ```
 
 ### Cell group summary
@@ -117,7 +141,13 @@ cat(knitr::kable(split_counts_dt, format = 'html'), '\n\n')
 Each tab shows one group of cells on the UMAP, coloured by predicted label, with its number of cells in the tab title. Predicted labels should form coherent regions that match the known structure of the data. Excluded and unlabelled cells are shown separately from the evaluated annotated groups; they are not evaluated, and each is assigned the best match among the labels the classifier learned, so treat these predictions as suggestions to check rather than annotations. Coarse calls use the same direct label mapping as the metrics and confusion matrices.
 
 ```{r fulldata_umap, fig.height=9, fig.width=12, results='asis'}
-render_xgboost_fulldata_umaps(report_data)
+for (view in report_data$label_views) {
+  cat('\n\n###', view, '{.tabset}\n\n')
+  for (split_code in get_xgboost_umap_groups(report_data)) {
+    cat('\n\n####', get_xgboost_group_title(report_data, split_code), '\n\n')
+    print_xgboost_fulldata_umap(report_data, split_code, coarse = view == 'Coarse')
+  }
+}
 ```
 
 ## Accuracy at lower sequencing depth {.tabset}
@@ -176,7 +206,11 @@ cpms_dt = calc_xgboost_pseudobulk_logcpms("${pseudobulk_f}", min_cells = as.inte
 ```
 
 ```{r plot_top_genes, fig.height=8, fig.width=8, results='asis'}
-render_xgboost_top_genes(report_data, cpms_dt)
+top_genes_dt = get_xgboost_top_genes(report_data, cpms_dt)
+for (page in seq_len(ceiling(nrow(top_genes_dt) / XGBOOST_TOP_GENES_PER_PAGE))) {
+  cat('\n\n### Page', page, '\n\n')
+  print(plot_xgboost_top_genes_page(report_data, cpms_dt, top_genes_dt, page))
+}
 ```
 
 ## Top genes by label {.tabset}
@@ -184,7 +218,10 @@ render_xgboost_top_genes(report_data, cpms_dt)
 Each plot shows the genes with the highest gain for predicting that label. These can include genes that have unusually low expression.
 
 ```{r plot_top_genes_by_label, fig.height=8, fig.width=8, results='asis'}
-render_xgboost_top_genes_by_label(report_data, cpms_dt)
+for (lbl in get_xgboost_gain_labels(report_data)) {
+  cat('\n\n###', lbl, '\n\n')
+  print(plot_xgboost_top_genes_of_label(report_data, cpms_dt, lbl))
+}
 ```
 
 ## R session info
