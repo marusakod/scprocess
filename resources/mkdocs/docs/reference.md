@@ -322,7 +322,7 @@ This is an example config file for {{scrun}} with all parameters and their defau
       cluster_majority_vote_min_purity: 0.5
       test_group_var:
       test_groups:
-      validation_group_var: sample_id
+      validation_group_var:
       validation_fraction: 0.2
       validation_balancing_groups: []
       sampling_balancing_groups: []
@@ -725,22 +725,22 @@ sample_id:
 
     Prior to training the classifier, cells are partitioned into training, validation, and test sets at the group level. All cells belongng to a given group are assigned to the same set.
 
-    By default, groups correspond to values of `int_batch_var` (`sample_id` or `pool_id`). Groups can also be defined by any other metadata variable.
+    By default, groups correspond to values of `int_batch_var` (`sample_id` or `pool_id`; always `sample_id` for a join). Groups can also be defined by any other column of the sample metadata.
 
     - **Test set:** If `test_group_var` is specified, all samples corresponding to `test_groups` form the test set. These cells are fully held out from training and are reserved for diagnostic plots and evaluation.
     - **Validation set:** If `validation_group_var` is specified, a fraction of its unique values (`validation_fraction`) is randomly selected, and all samples with those values form the validation set. Unlike test cells, validation cells influence training, for example by determining early stopping during boosting.
     - **Training set:** All remaining cells are used for training, with up to `train_cells_per_label` cells sampled per class.
 
-* `annots_f` (required): CSV file with a unique `cell_id` column and a `label` column containing the training labels. It may also include other metadata columns, but any values shared with the `sample_metadata` must match. Should be absolute or relative to `proj_dir`. [**sould we allow other metadata variables in this file that are not in sample_metadata? - it just makes things more complicated**]
+* `annots_f` (required): CSV file with exactly two columns: a unique `cell_id` column and a `label` column containing the training labels.
 * `label_specs_f` (optional): CSV file with one row per label, listed in the desired display order. Required column: `label`. Optional columns: `colour` and `coarse_label`.
 * `coarse_label_specs_f`: CSV file with one row per coarse group, listed in the desired display order. Required column: `coarse_label`. Optional column: `coarse_colour`. Requires a coarse mapping in `label_specs_f`.
 * `cluster_majority_vote_resolution`: a clustering resolution at which each cluster's most frequent training label is assigned to all cells in that cluster. Omit to keep the original labels.
 * `cluster_majority_vote_min_purity`: minimum fraction of labelled training cells that must share the most frequent label before it is assigned to the cluster. [**Only training cells are used for the vote, so validation and test labels do not affect the decision.**]
 * `excluded_labels`: labels to exclude from training.
 * `min_cells_per_label`: minimum number of cells required to keep a label for training. Labels with fewer cells are excluded.
-* `test_group_var`: metadata column that defines the values to hold out completely from training and validation. Must be supplied together with `test_groups`.
+* `test_group_var`: metadata column (or `sample_id`, `project_id`) that defines the values to hold out completely from training and validation. Must be supplied together with `test_groups`.
 * `test_groups`: values of `test_group_var`.
-* `validation_group_var`: metadata column that defines the groups kept together when splitting data for validation. Default is the variable that was used for batch correction, `int_batch_var`.
+* `validation_group_var`: metadata column that defines the groups kept together when splitting data for validation. Default is the variable that was used for batch correction, `int_batch_var` (`sample_id` for a join).
 * `validation_fraction`: fraction of groups assigned to the validation set.
 * `validation_balancing_groups`: metadata columns (other than `validation_group_var`) representing sample groups that should appear in both the validation and training sets. If multiple columns are given, every combination of their values is identified, and each combination is ensured to contribute to both sets.
 * `train_cells_per_label`: maximum number of cells selected per label after groups are assigned.

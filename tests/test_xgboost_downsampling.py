@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import train_xgboost as training
 
 
-FIT_SETTINGS = dict(xgboost_tag = 'tiny', use_gpu = False, gene_exclude_re = None,
+FIT_SETTINGS = dict(batch_var = 'sample_id', xgboost_tag = 'tiny', use_gpu = False, gene_exclude_re = None,
   min_cells_expressed = 1, seed = 31, pass1_subsample = 1., pass1_colsample_bytree = .5,
   pass1_learning_rate = .3, pass1_nrounds = 8, pass1_early_stopping = 3,
   gain_threshold = .9, min_genes = 2, max_genes = 12, pass2_colsample_bytree = .5,
@@ -90,7 +90,7 @@ def _write_fixture(tmp_path):
   data.write_h5ad(h5ad_f)
   h5ads_f = tmp_path / 'h5ads.yaml'
   h5ads_f.write_text(yaml.safe_dump({'sample': str(h5ad_f)}))
-  cells_df = pl.DataFrame(dict(cell_id = cell_ids, batch = ['sample'] * 48, label = labels,
+  cells_df = pl.DataFrame(dict(cell_id = cell_ids, sample_id = ['sample'] * 48, label = labels,
     split = ['train'] * 32 + ['validation'] * 16, selected = [True] * 48))
   metadata_f = tmp_path / 'training_metadata.csv.gz'
   cells_df.write_csv(metadata_f, compression = 'gzip')
@@ -160,10 +160,12 @@ def test_rules_pass_augmentation_settings(rule_f):
 def test_paired_depth_bounds_are_validated():
   import scprocess_utils
 
-  ok = dict(downsample_copies = 1, downsample_min_umis = 300, downsample_max_umis = 3000)
-  scprocess_utils._check_xgboost_depth_augmentation(ok)
+  ok = dict(min_genes = 50, max_genes = 500, downsample_copies = 1, downsample_min_umis = 300, downsample_max_umis = 3000)
+  scprocess_utils._check_xgboost_gene_and_depth_limits(ok)
   with pytest.raises(ValueError, match = 'below downsample_max_umis'):
-    scprocess_utils._check_xgboost_depth_augmentation(dict(ok, downsample_min_umis = 3000))
+    scprocess_utils._check_xgboost_gene_and_depth_limits(dict(ok, downsample_min_umis = 3000))
   # bounds are not checked while augmentation is off
-  scprocess_utils._check_xgboost_depth_augmentation(dict(ok, downsample_copies = 0,
+  scprocess_utils._check_xgboost_gene_and_depth_limits(dict(ok, downsample_copies = 0,
     downsample_min_umis = 3000))
+  with pytest.raises(ValueError, match = 'min_genes must not exceed max_genes'):
+    scprocess_utils._check_xgboost_gene_and_depth_limits(dict(ok, min_genes = 600))

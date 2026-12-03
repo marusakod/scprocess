@@ -165,11 +165,13 @@ def test_cli_optional_features_can_be_omitted(tmp_path):
   manifest = tmp_path / 'h5ads.yaml'
   data.select('cell_id', 'label').write_csv(annotations)
   data.select('cell_id', 'sample_id').write_csv(integration)
+  sample_metadata = tmp_path / 'sample_metadata.csv'
+  data.select('sample_id').unique().write_csv(sample_metadata)
   manifest.write_text(yaml.safe_dump({batch: 'unused.h5ad' for batch in data['sample_id'].unique()}))
   training_metadata_f = tmp_path / 'training_metadata.csv.gz'
-  settings = dict(annots_f = annotations, integration_f = integration, h5ads_yaml = manifest,
+  settings = dict(annots_f = annotations, integration_f = integration, sample_metadata_f = sample_metadata, h5ads_yaml = manifest,
     batch_var = 'sample_id', training_metadata_f = training_metadata_f, coverage_f = tmp_path / 'coverage.csv',
-    counts_f = tmp_path / 'counts.csv', validation_group_var = 'batch', is_join = 0,
+    counts_f = tmp_path / 'counts.csv', validation_group_var = 'sample_id', is_join = 0,
     train_cells_per_label = 20, validation_cells_per_label = 10, min_cells_per_label = 2,
     seed = 7, cluster_majority_vote_min_purity = .9, validation_fraction = .25)
   command = [sys.executable, str(ROOT / 'scripts/train_xgboost.py'), 'prepare']
@@ -181,7 +183,7 @@ def test_cli_optional_features_can_be_omitted(tmp_path):
   assert plan['label'].equals(plan['original_label'])
 
   # Coupled test settings must still be supplied together.
-  invalid = subprocess.run(command + ['--test_group_var', 'batch'], capture_output = True, text = True, timeout = 30)
+  invalid = subprocess.run(command + ['--test_group_var', 'sample_id'], capture_output = True, text = True, timeout = 30)
   assert invalid.returncode != 0
   assert 'test_group_var and nonempty test_groups' in invalid.stderr
 

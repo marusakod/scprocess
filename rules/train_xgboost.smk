@@ -5,9 +5,10 @@ if TRAIN_XGB_PARAMS is not None:
   # Hold out whole groups and select cells before loading expression matrices.
   rule train_xgboost_prepare:
     input:
-      annots_f    = TRAIN_XGB_PARAMS['annots_f'],
-      integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
-      h5ads_yaml  = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
+      annots_f          = TRAIN_XGB_PARAMS['annots_f'],
+      integration_f     = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
+      sample_metadata_f = config['project']['sample_metadata'],
+      h5ads_yaml        = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
     output:
       training_metadata_f     = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_training_metadata.csv.gz',
       coverage_f = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_split_coverage.csv',
@@ -43,6 +44,7 @@ if TRAIN_XGB_PARAMS is not None:
       python3 {scprocess_dir}/scripts/train_xgboost.py prepare \
         --annots_f                          {input.annots_f:q} \
         --integration_f                       {input.integration_f:q} \
+        --sample_metadata_f                 {input.sample_metadata_f:q} \
         --h5ads_yaml                        {input.h5ads_yaml:q} \
         --batch_var                         {params.batch_var:q} \
         --is_join                           {params.is_join} \
@@ -80,6 +82,7 @@ if TRAIN_XGB_PARAMS is not None:
       pb_f         = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_pseudobulk.h5ad',
       model_card_f = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_model_card.json',
     params:
+      batch_var              = BATCH_VAR,
       output_dir             = xgb_dir,
       xgboost_tag            = TRAIN_XGB_PARAMS['xgboost_tag'],
       use_gpu                = int(TRAIN_XGB_PARAMS['use_gpu']),
@@ -113,6 +116,7 @@ if TRAIN_XGB_PARAMS is not None:
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py train \
+        --batch_var                         {params.batch_var:q} \
         --training_metadata_f                            {input.training_metadata_f:q} \
         --h5ads_yaml                        {input.h5ads_yaml:q} \
         --xgboost_tag                       {params.xgboost_tag:q} \
@@ -256,7 +260,8 @@ if TRAIN_XGB_PARAMS is not None:
     output:
       depth_evaluation_f  = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_depth_evaluation.csv.gz'
     params:
-      seed = TRAIN_XGB_PARAMS['seed']
+      batch_var = BATCH_VAR,
+      seed      = TRAIN_XGB_PARAMS['seed']
     threads: 4
     retries: config['resources']['retries']
     resources:
@@ -269,6 +274,7 @@ if TRAIN_XGB_PARAMS is not None:
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py depth \
+        --batch_var           {params.batch_var:q} \
         --training_metadata_f {input.training_metadata_f:q} \
         --h5ads_yaml          {input.h5ads_yaml:q} \
         --model_f             {input.model_f:q} \

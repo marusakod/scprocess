@@ -1300,9 +1300,10 @@ rule zoom_make_subsets:
 
 rule zoom_train_xgboost_prepare:
   input:
-    annots_f = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['annots_f'],
-    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
-    h5ads_yaml = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
+    annots_f          = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['annots_f'],
+    integration_f     = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    sample_metadata_f = config['project']['sample_metadata'],
+    h5ads_yaml        = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
   output:
     training_metadata_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_training_metadata.csv.gz',
     coverage_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_split_coverage.csv',
@@ -1337,6 +1338,7 @@ rule zoom_train_xgboost_prepare:
     exec &>> {log}
     python3 {scprocess_dir}/scripts/train_xgboost.py prepare \
       --annots_f {input.annots_f:q} --integration_f {input.integration_f:q} \
+      --sample_metadata_f {input.sample_metadata_f:q} \
       --h5ads_yaml {input.h5ads_yaml:q} --batch_var {params.batch_var:q} \
       --is_join {params.is_join} \
       --excluded_labels {params.excluded_labels:q} \
@@ -1370,6 +1372,7 @@ rule zoom_train_xgboost_train:
     pb_f     = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_pseudobulk.h5ad',
     model_card_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_model_card.json',
   params:
+    batch_var              = BATCH_VAR,
     output_dir = lambda wildcards: f'{zoom_dir}/{wildcards.zoom_name}/train_xgboost',
     xgboost_tag            = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['xgboost_tag'],
     use_gpu                = lambda wildcards: int(ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['use_gpu']),
@@ -1407,6 +1410,7 @@ rule zoom_train_xgboost_train:
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/train_xgboost.py train \
+      --batch_var {params.batch_var:q} \
       --training_metadata_f {input.training_metadata_f:q} --h5ads_yaml {input.h5ads_yaml:q} \
       --xgboost_tag {params.xgboost_tag:q} \
       --use_gpu {params.use_gpu:q} \
@@ -1574,7 +1578,8 @@ rule zoom_train_xgboost_depth_evaluation:
   output:
     depth_evaluation_f  = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_depth_evaluation.csv.gz'
   params:
-    seed = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['seed']
+    batch_var = BATCH_VAR,
+    seed      = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['seed']
   threads: 4
   retries: config['resources']['retries']
   resources:
@@ -1591,6 +1596,7 @@ rule zoom_train_xgboost_depth_evaluation:
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/train_xgboost.py depth \
+      --batch_var           {params.batch_var:q} \
       --training_metadata_f {input.training_metadata_f:q} \
       --h5ads_yaml          {input.h5ads_yaml:q} \
       --model_f             {input.model_f:q} \
@@ -1628,6 +1634,7 @@ rule render_html_zoom_train_xgboost:
     affiliation = config['project']['affiliation'],
     proj_dir    = PROJ_DIR,
     report_tag  = lambda wildcards: f'{SHORT_TAG}_zoom_{wildcards.zoom_name}',
+    batch_var   = BATCH_VAR,
     min_cells   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['min_cells_expressed']
   threads: 1
   retries: config['resources']['retries']
@@ -1663,6 +1670,7 @@ rule render_html_zoom_train_xgboost:
         fulldata_predictions_f = '{input.fulldata_preds_f}',
         depth_evaluation_f     = '{input.depth_evaluation_f}',
         integration_f          = '{input.integration_f}',
+        batch_var              = '{params.batch_var}',
         min_cells              = '{params.min_cells}',
         n_cores                = '{threads}'
       )"

@@ -676,6 +676,7 @@ if TRAIN_XGB_PARAMS is not None:
       label_counts_f         = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_label_counts.csv',
       fulldata_predictions_f = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_fulldata_predictions.csv.gz',
       integration_f          = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
+      batch_var              = BATCH_VAR,
       min_cells              = TRAIN_XGB_PARAMS['min_cells_expressed'],
     threads: 1
     retries: config['resources']['retries']
@@ -715,6 +716,7 @@ if TRAIN_XGB_PARAMS is not None:
           fulldata_predictions_f = '{params.fulldata_predictions_f}',
           depth_evaluation_f     = '{input.depth_evaluation_f}',
           integration_f          = '{params.integration_f}',
+          batch_var              = '{params.batch_var}',
           min_cells              = '{params.min_cells}',
           n_cores                = '{threads}'
         )"

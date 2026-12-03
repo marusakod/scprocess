@@ -31,6 +31,11 @@
 
 ### Fixes
 
+- The depth evaluation of classifier training read the class list from a
+  `class` column, but training writes it as `label` since the label
+  specification change, so the evaluation failed on newly trained models. It
+  reads `label`, like prediction.
+
 - The zoom and join reports source `label_celltypes.R` from the `code/` folder
   that their render rule copies it to, instead of from the scprocess
   installation, so the report records the code it used.
@@ -61,6 +66,23 @@
   after any edit to a label specification table, including colour-only edits.
 
 ### Breaking changes and migration
+
+- Classifier training reads only `cell_id` and `label` from `annots_f`; any
+  other column is an error. Variables used to split or balance cells
+  (`validation_group_var`, `test_group_var`, `validation_balancing_groups`,
+  `sampling_balancing_groups`) come from the sample metadata (the joint sample
+  metadata for joins), plus `sample_id` and `project_id`, and so are always
+  sample-level. The default `validation_group_var` is the batch variable of the integration
+  (`sample_id` or `pool_id`), as before.
+
+  Internally the training metadata and predictions keep the H5AD key in the
+  batch variable's own column, not in a separate `batch` column, so a sample
+  metadata column called `batch` is an ordinary variable. The `train` and
+  `depth` commands take `--batch_var`, and the pseudobulk file and report use
+  the same column.
+  Remove extra columns from `annots_f` and move any cell-level grouping
+  variable into the sample metadata. The `prepare` rules take the sample
+  metadata as a new input.
 
 - `scprocess setup` no longer checks SHA-256 checksums of the support archive,
   the built-in classifier archive or their files; it downloads the Zenodo links

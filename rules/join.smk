@@ -1088,9 +1088,10 @@ if DO_TRAIN_XGB:
 
   rule join_train_xgboost_prepare:
     input:
-      annots_f = _join_xgb_cfg['annots_f'],
-      integration_f = joint_integration_f,
-      h5ads_yaml = joint_h5ads_yaml_f,
+      annots_f          = _join_xgb_cfg['annots_f'],
+      integration_f     = joint_integration_f,
+      sample_metadata_f = joint_sample_meta_f,
+      h5ads_yaml        = joint_h5ads_yaml_f,
     output:
       training_metadata_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_training_metadata.csv.gz',
       coverage_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_split_coverage.csv',
@@ -1104,14 +1105,14 @@ if DO_TRAIN_XGB:
       test_groups                      = _join_xgb_cfg.get('test_groups', []),
       validation_group_var             = _join_xgb_cfg['validation_group_var'],
       validation_fraction              = _join_xgb_cfg['validation_fraction'],
-      validation_balancing_groups = _join_xgb_cfg['validation_balancing_groups'],
-      sampling_balancing_groups   = _join_xgb_cfg['sampling_balancing_groups'],
-      train_cells_per_label             = _join_xgb_cfg['train_cells_per_label'],
-      validation_cells_per_label        = _join_xgb_cfg['validation_cells_per_label'],
-      min_cells_per_label               = _join_xgb_cfg['min_cells_per_label'],
+      validation_balancing_groups      = _join_xgb_cfg['validation_balancing_groups'],
+      sampling_balancing_groups        = _join_xgb_cfg['sampling_balancing_groups'],
+      train_cells_per_label            = _join_xgb_cfg['train_cells_per_label'],
+      validation_cells_per_label       = _join_xgb_cfg['validation_cells_per_label'],
+      min_cells_per_label              = _join_xgb_cfg['min_cells_per_label'],
       seed                             = _join_xgb_cfg['seed'],
-      batch_var = 'sample_id',
-      is_join   = 1,
+      batch_var                        = 'sample_id',
+      is_join                          = 1,
     threads: 1
     retries: config['resources']['retries']
     resources:
@@ -1125,6 +1126,7 @@ if DO_TRAIN_XGB:
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py prepare \
         --annots_f {input.annots_f:q} --integration_f {input.integration_f:q} \
+        --sample_metadata_f {input.sample_metadata_f:q} \
         --h5ads_yaml {input.h5ads_yaml:q} --batch_var {params.batch_var:q} \
         --is_join {params.is_join} \
         --excluded_labels {params.excluded_labels:q} \
@@ -1158,7 +1160,8 @@ if DO_TRAIN_XGB:
       pb_f      = f'{join_xgb_dir}/{_join_xgb_ref_tag}_pseudobulk.h5ad',
       model_card_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_model_card.json',
     params:
-      output_dir = join_xgb_dir,
+      batch_var              = 'sample_id',
+      output_dir             = join_xgb_dir,
       xgboost_tag            = _join_xgb_cfg['xgboost_tag'],
       use_gpu                = int(_join_xgb_cfg['use_gpu']),
       gene_exclude_re        = _join_xgb_cfg.get('gene_exclude_re') or '',
@@ -1193,6 +1196,7 @@ if DO_TRAIN_XGB:
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py train \
+        --batch_var {params.batch_var:q} \
         --training_metadata_f {input.training_metadata_f:q} --h5ads_yaml {input.h5ads_yaml:q} \
         --xgboost_tag {params.xgboost_tag:q} \
         --use_gpu {params.use_gpu:q} \
@@ -1298,7 +1302,8 @@ if DO_TRAIN_XGB:
     output:
       depth_evaluation_f  = f'{join_xgb_dir}/{_join_xgb_ref_tag}_depth_evaluation.csv.gz'
     params:
-      seed = _join_xgb_cfg['seed']
+      batch_var = 'sample_id',
+      seed      = _join_xgb_cfg['seed']
     threads: 4
     retries: config['resources']['retries']
     resources:
@@ -1313,6 +1318,7 @@ if DO_TRAIN_XGB:
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py depth \
+        --batch_var           {params.batch_var:q} \
         --training_metadata_f {input.training_metadata_f:q} \
         --h5ads_yaml          {input.h5ads_yaml:q} \
         --model_f             {input.model_f:q} \
@@ -1386,6 +1392,7 @@ if DO_TRAIN_XGB:
       label_counts_f       = f'{join_xgb_dir}/{_join_xgb_ref_tag}_label_counts.csv',
       fulldata_predictions_f = _join_xgb_fulldata_f,
       integration_f        = joint_integration_f,
+      batch_var            = 'sample_id',
       min_cells            = _join_xgb_cfg['min_cells_expressed'],
     threads: 1
     retries: config['resources']['retries']
@@ -1426,6 +1433,7 @@ if DO_TRAIN_XGB:
           fulldata_predictions_f = '{params.fulldata_predictions_f}',
           depth_evaluation_f     = '{input.depth_evaluation_f}',
           integration_f          = '{params.integration_f}',
+          batch_var              = '{params.batch_var}',
           min_cells              = '{params.min_cells}',
           n_cores                = '{threads}'
         )"

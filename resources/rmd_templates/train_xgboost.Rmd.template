@@ -171,7 +171,8 @@ plot_gain_curve(report_data$gain_dt, gain_threshold = report_data$feature_select
 Expression of the genes with the highest gain, a few genes per page. Useful genes should show biologically plausible expression across batches rather than a pattern confined to one batch: a gene that is high in one label and low in the others behaves like a marker, whereas a gene driven by a single batch may reflect a batch effect rather than biology.
 
 ```{r load_cpms, include=FALSE}
-cpms_dt = calc_xgboost_pseudobulk_logcpms("${pseudobulk_f}", min_cells = as.integer("${min_cells}"))
+cpms_dt = calc_xgboost_pseudobulk_logcpms("${pseudobulk_f}", min_cells = as.integer("${min_cells}"),
+  batch_var = "${batch_var}")
 ```
 
 ```{r plot_top_genes, fig.height=8, fig.width=8, results='asis'}

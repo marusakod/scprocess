@@ -63,7 +63,7 @@ def test_chunk_predictions_match_single_batch_predictions(tmp_path):
   model_f = tmp_path / 'tiny_xgboost_model.json'
   booster.save_model(model_f)
   cls_f = tmp_path / 'tiny_allowed_cls.csv'
-  pl.DataFrame({'class': ['a', 'b']}).write_csv(cls_f)
+  pl.DataFrame({'label': ['a', 'b']}).write_csv(cls_f)
   genes_f = tmp_path / 'tiny_selected_genes.txt'
   genes_f.write_text('g0\ng1\ng2\ng3\n')
 

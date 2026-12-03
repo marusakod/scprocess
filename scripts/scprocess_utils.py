@@ -3232,17 +3232,31 @@ def make_hvgs_input_df(runs, ambient_outs_yamls, RUN_VAR, BATCH_VAR, BATCHES_TO_
   return hvg_df_full
 
 
-def _check_xgboost_group_columns(xgb, columns):
+def _get_xgboost_grouping_vars(xgb):
+  # Variables that split or balance the cells: sample-level, from the integration
+  # table (sample_id, project_id) or the sample metadata.
+  variables = [xgb['validation_group_var'], xgb.get('test_group_var'),
+    *xgb['validation_balancing_groups'], *xgb['sampling_balancing_groups']]
+  return list(dict.fromkeys(v for v in variables if v))
+
+
+def _check_xgboost_group_columns(xgb, sample_metadata_columns = None):
   if bool(xgb.get('test_group_var')) != bool(xgb.get('test_groups')):
     raise ValueError('test_group_var and test_groups must be specified together')
-  # Group metadata may come from annotations or integration; full checks belong
-  # to the planning stage after the two tables have been joined.
+
+  grouping_vars = _get_xgboost_grouping_vars(xgb)
+
+  # Joins check their variables against the joint sample metadata when preparing.
+  if sample_metadata_columns is not None:
+    unknown = [v for v in grouping_vars if v not in ('sample_id', 'project_id') + tuple(sample_metadata_columns)]
+    if unknown:
+      raise ValueError(f'train_xgboost: variables not in the sample metadata: {unknown}')
+
+
+def _check_xgboost_gene_and_depth_limits(xgb):
   if xgb['min_genes'] > xgb['max_genes']:
     raise ValueError('min_genes must not exceed max_genes')
-  _check_xgboost_depth_augmentation(xgb)
 
-
-def _check_xgboost_depth_augmentation(xgb):
   # Depth bounds matter only when thinned copies are requested.
   if xgb['downsample_copies'] > 0 and xgb['downsample_min_umis'] >= xgb['downsample_max_umis']:
     raise ValueError('train_xgboost: downsample_min_umis must be below downsample_max_umis')
@@ -3259,11 +3273,9 @@ def _check_xgboost_label_files(xgb, project_dir):
     if not path.is_file():
       raise FileNotFoundError(f'{key} file not found: {path}')
     xgb[key] = str(path)
-  annotations = pl.read_csv(xgb['annots_f'], n_rows=5)
-  if 'cell_id' not in annotations.columns:
-    raise ValueError("annots_f must have 'cell_id' column")
-  if 'label' not in annotations.columns:
-    raise ValueError("annots_f must have a 'label' column")
+  annotations = pl.read_csv(xgb['annots_f'], n_rows=0)
+  if sorted(annotations.columns) != ['cell_id', 'label']:
+    raise ValueError(f"annots_f must have exactly the columns cell_id and label, found: {annotations.columns}")
   read_label_specs(xgb.get('label_specs_f'), xgb.get('coarse_label_specs_f'))
 
 
@@ -3278,9 +3290,18 @@ def _check_train_xgboost_parameters(config):
   xgb = config['train_xgboost']
 
   _check_xgboost_label_files(xgb, pathlib.Path(config['project']['proj_dir']))
-  annots_df = pl.read_csv(xgb['annots_f'], n_rows=5)
 
-  _check_xgboost_group_columns(xgb, annots_df.columns)
+  # Unless set, validation groups are the batch variable of the integration (sample_id
+  # or pool_id). The schema cannot give this default, as it depends on int_batch_var.
+  batch_var = config['integration']['int_batch_var']
+  if 'validation_group_var' not in xgb:
+    xgb['validation_group_var'] = batch_var
+
+  # Grouping variables must be columns of the sample metadata, or the batch variable
+  # (sample_id, project_id and the batch variable come from the integration table).
+  sample_metadata_columns = pl.read_csv(config['project']['sample_metadata'], n_rows=0).columns + [batch_var]
+  _check_xgboost_group_columns(xgb, sample_metadata_columns)
+  _check_xgboost_gene_and_depth_limits(xgb)
   return config
 
 
@@ -3413,7 +3434,8 @@ def check_join_config(config, join_schema_f, scdata_dir):
 
     join_dir = pathlib.Path(config['join']['proj_dir'])
     _check_xgboost_label_files(xgb, join_dir)
-    _check_xgboost_depth_augmentation(xgb)
+    _check_xgboost_group_columns(xgb)
+    _check_xgboost_gene_and_depth_limits(xgb)
 
     # inject output_dir
     join_name = config['join']['name']

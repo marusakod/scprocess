@@ -206,7 +206,7 @@
         "cluster_majority_vote_min_purity": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.5},
         "test_group_var": {"type": "string", "minLength": 1},
         "test_groups": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
-        "validation_group_var": {"type": "string", "minLength": 1, "default": "batch"},
+        "validation_group_var": {"type": "string", "minLength": 1},
         "validation_fraction": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "default": 0.2},
         "validation_balancing_groups": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
         "sampling_balancing_groups": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},

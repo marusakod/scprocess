@@ -38,7 +38,7 @@ def _write_fixture(tmp_path, base_mean):
   h5ads_f.write_text(yaml.safe_dump({'sample': str(h5ad_f)}))
   splits   = ['train'] * 40 + ['validation'] * 20
   selected = [True] * 32 + [False] * 8 + [True] * 8 + [False] * 12
-  cells_df = pl.DataFrame(dict(cell_id = cell_ids, batch = ['sample'] * n_cells, label = labels,
+  cells_df = pl.DataFrame(dict(cell_id = cell_ids, sample_id = ['sample'] * n_cells, label = labels,
     split = splits, selected = selected))
   metadata_f = tmp_path / 'training_metadata.csv.gz'
   cells_df.write_csv(metadata_f, compression = 'gzip')
@@ -53,7 +53,7 @@ def _fit_and_evaluate(tmp_path, base_mean, name = 'eval'):
       downsample_copies = 0, downsample_min_umis = 300, downsample_max_umis = 3000)
   output_f = tmp_path / f'{name}_depth_evaluation.csv.gz'
   training.evaluate_depths(metadata_f, h5ads_f, model_dir / 'tiny_xgboost_model.json',
-    model_dir / 'tiny_allowed_cls.csv', model_dir / 'tiny_selected_genes.txt', output_f, 1, seed = 31)
+    model_dir / 'tiny_allowed_cls.csv', model_dir / 'tiny_selected_genes.txt', output_f, 1, batch_var = 'sample_id', seed = 31)
   return pl.read_csv(output_f, schema_overrides = {'depth': pl.String}), cells_df
 
 

@@ -47,23 +47,25 @@ REPORT_TOP_GENES_PER_LABEL = 10
 
 # Training metadata
 
-def prepare_training_metadata(annots_f, integration_f, h5ads_yaml, batch_var, training_metadata_f, coverage_f, counts_f,
+def prepare_training_metadata(annots_f, integration_f, sample_metadata_f, h5ads_yaml, batch_var, training_metadata_f, coverage_f, counts_f,
   *, is_join, excluded_labels, cluster_majority_vote_resolution,
   cluster_majority_vote_min_purity, test_group_var, test_groups, validation_group_var,
   validation_fraction, validation_balancing_groups, sampling_balancing_groups,
   train_cells_per_label, validation_cells_per_label, min_cells_per_label, seed):
 
-  # Read cell/batch IDs, join project IDs and optional voting clusters from integration_f.
-  # Requested grouping/sampling metadata comes from annotations when available,
-  # otherwise from integration_f.
-  vote_res    = cluster_majority_vote_resolution
-  vote_col    = f'RNA_snn_res.{float(vote_res):g}' if vote_res is not None else None
-  cols_needed = set(validation_balancing_groups + sampling_balancing_groups)
-  cols_needed |= {v for v in [test_group_var, validation_group_var] if v}
+  # Labels come from annots_f (cell_id and label only). Cell, sample and batch IDs, project IDs
+  # and optional voting clusters come from integration_f. The grouping and sampling
+  # variables are sample-level: sample_id, project_id and the batch variable come from
+  # integration_f, and any other variable from the sample metadata.
+  vote_res      = cluster_majority_vote_resolution
+  vote_col      = f'RNA_snn_res.{float(vote_res):g}' if vote_res is not None else None
+  grouping_vars = set(validation_balancing_groups + sampling_balancing_groups)
+  grouping_vars |= {v for v in [test_group_var, validation_group_var] if v}
 
-  # training_metadata_df has one row per cell present in both input tables, in integration order.
-  training_metadata_df = _load_training_metadata(annots_f, integration_f, batch_var, is_join, vote_col, cols_needed)
-  training_metadata_df = _check_training_batches(training_metadata_df, h5ads_yaml, batch_var, is_join, cols_needed)
+  # training_metadata_df has one row per labelled cell present in the integration, in integration order.
+  training_metadata_df = _load_training_metadata(annots_f, integration_f, sample_metadata_f, batch_var,
+    is_join, vote_col, grouping_vars)
+  training_metadata_df = _check_training_batches(training_metadata_df, h5ads_yaml, batch_var, is_join, grouping_vars)
 
   # Split whole groups before exclusions, optional voting and cell selection.
   rng = np.random.default_rng(seed)
@@ -102,46 +104,28 @@ def prepare_training_metadata(annots_f, integration_f, h5ads_yaml, batch_var, tr
   return training_metadata_df
 
 
-def _load_training_metadata(annots_f, integration_f, batch_var, is_join, vote_col, cols_needed):
-  # Read labels and only the integration columns required for preparation.
-  integration_columns = ['cell_id', batch_var]
+def _load_training_metadata(annots_f, integration_f, sample_metadata_f, batch_var, is_join, vote_col, grouping_vars):
+  # labels_df: one row per labelled cell. Anything else a cell is grouped by is a
+  # property of its sample and comes from the integration or the sample metadata.
+  labels_df = pl.read_csv(annots_f)
+  if sorted(labels_df.columns) != ['cell_id', 'label']:
+    raise ValueError(f"annots_f must have exactly the columns cell_id and label, found: {labels_df.columns}")
+  if _missing_values(labels_df, ['cell_id']) or labels_df['cell_id'].n_unique() != len(labels_df):
+    raise ValueError('Annotations must have unique nonmissing cell_id values')
+
+  # sample_id, project_id and the batch variable are columns of the integration table.
+  header              = pl.read_csv(integration_f, n_rows = 0).columns
+  integration_columns = ['cell_id', 'sample_id', batch_var]
   if is_join:
     integration_columns.append('project_id')
   if vote_col:
     integration_columns.append(vote_col)
-
-  # labels_df: one row per annotated cell, including any supplied cell metadata.
-  labels_df = pl.read_csv(annots_f)
-
-  if 'label' not in labels_df.columns:
-    raise ValueError("annots_f must have a 'label' column")
-  if _missing_values(labels_df, ['cell_id']) or labels_df['cell_id'].n_unique() != len(labels_df):
-    raise ValueError('Annotations must have unique nonmissing cell_id values')
-
-  # Grouping metadata may come from either input table.
-  header = pl.read_csv(integration_f, n_rows = 0).columns
-  integration_columns += [
-    v for v in sorted(cols_needed)
-    if v in header and v not in labels_df.columns and v not in integration_columns]
+  integration_columns += [v for v in sorted(grouping_vars) if v in ('sample_id', 'project_id') and v in header]
 
   # int_df: one row per integrated cell; selecting columns does not aggregate cells.
   int_df = pl.read_csv(integration_f, columns = list(dict.fromkeys(integration_columns)))
   if _missing_values(int_df, ['cell_id']) or int_df['cell_id'].n_unique() != len(int_df):
     raise ValueError('Integration must have unique nonmissing cell_id values')
-
-  # comparison_df has one row per shared cell, comparing metadata from both inputs.
-  overlap = [v for v in labels_df.columns if v != 'cell_id' and v in int_df.columns]
-  if overlap:
-    comparison_df = int_df.join(
-      labels_df.select(['cell_id'] + overlap),
-      on     = 'cell_id',
-      suffix = '_annotation')
-    for var in overlap:
-      conflict = (pl.col(var).is_not_null() & pl.col(var + '_annotation').is_not_null()
-        & (pl.col(var).cast(pl.String) != pl.col(var + '_annotation').cast(pl.String)))
-      if comparison_df.filter(conflict).height:
-        raise ValueError(f'Conflicting integration and annotation values: {var}')
-    labels_df = labels_df.drop(overlap)
 
   # Keep integration order; the matrix loader later groups selected rows by batch.
   training_metadata_df = int_df.join(
@@ -152,10 +136,42 @@ def _load_training_metadata(annots_f, integration_f, batch_var, is_join, vote_co
   if training_metadata_df.is_empty():
     raise ValueError('No overlapping original labels and integration cells')
 
+  # Every other grouping variable comes from the sample metadata.
+  metadata_vars = sorted(v for v in grouping_vars if v not in training_metadata_df.columns)
+  if metadata_vars:
+    training_metadata_df = _add_sample_metadata(training_metadata_df, sample_metadata_f, metadata_vars)
+
   return training_metadata_df
 
 
-def _check_training_batches(training_metadata_df, h5ads_yaml, batch_var, is_join, cols_needed):
+def _add_sample_metadata(training_metadata_df, sample_metadata_f, metadata_vars):
+  # sample_df has one row per sample. Values are read as text, which is enough
+  # for grouping and for matching test_groups.
+  header = pl.read_csv(sample_metadata_f, n_rows = 0).columns
+  if 'sample_id' not in header:
+    raise ValueError(f'Sample metadata has no sample_id column: {sample_metadata_f}')
+  missing_vars = [v for v in metadata_vars if v not in header]
+  if missing_vars:
+    raise ValueError(f'Grouping variables not in the sample metadata ({sample_metadata_f}): {missing_vars}')
+
+  sample_df = pl.read_csv(sample_metadata_f, columns = ['sample_id'] + metadata_vars, infer_schema_length = 0)
+  if sample_df['sample_id'].n_unique() != len(sample_df):
+    raise ValueError(f'Sample metadata has duplicated sample_id values: {sample_metadata_f}')
+
+  # Each labelled cell needs its sample in the metadata.
+  sample_ids      = training_metadata_df['sample_id'].cast(pl.String)
+  missing_samples = sorted(set(sample_ids) - set(sample_df['sample_id']))
+  if missing_samples:
+    raise ValueError(f'Samples of labelled cells not in the sample metadata: {missing_samples[:5]}')
+
+  return training_metadata_df.with_columns(sample_ids).join(
+    sample_df,
+    on             = 'sample_id',
+    how            = 'left',
+    maintain_order = 'left')
+
+
+def _check_training_batches(training_metadata_df, h5ads_yaml, batch_var, is_join, grouping_vars):
   # Joined integrations may already have project-qualified batch identifiers.
   h5ad_lookup     = yaml.safe_load(Path(h5ads_yaml).read_text())
   batch_col       = training_metadata_df[batch_var].cast(pl.String)
@@ -165,14 +181,15 @@ def _check_training_batches(training_metadata_df, h5ads_yaml, batch_var, is_join
     missing_batches = set(batch_col) - set(h5ad_lookup)
   if missing_batches:
     raise ValueError('Input batch identifiers do not match H5AD manifest')
-  training_metadata_df = training_metadata_df.with_columns(batch_col.alias('batch'))
+
+  # add batch_var
+  training_metadata_df = training_metadata_df.with_columns(batch_col.alias(batch_var))
 
   # Check grouping metadata before any split or sampling decisions.
-  required     = cols_needed - {'batch'}
-  cols_missing = required - set(training_metadata_df.columns)
+  cols_missing = grouping_vars - set(training_metadata_df.columns)
   if cols_missing:
     raise ValueError(f'Missing grouping/sampling columns: {sorted(cols_missing)}')
-  if _missing_values(training_metadata_df, required):
+  if _missing_values(training_metadata_df, grouping_vars):
     raise ValueError('Missing values in grouping/sampling columns')
 
   return training_metadata_df
@@ -416,7 +433,7 @@ def _missing_values(input_df, columns):
 
 # Two-pass training and feature selection
 
-def fit_classifier(training_metadata_f, h5ads_yaml, output_dir, n_cores, *, xgboost_tag, use_gpu,
+def fit_classifier(training_metadata_f, h5ads_yaml, output_dir, n_cores, *, batch_var, xgboost_tag, use_gpu,
   gene_exclude_re, min_cells_expressed, seed, pass1_subsample, pass1_colsample_bytree,
   pass1_learning_rate, pass1_nrounds, pass1_early_stopping, gain_threshold, min_genes,
   max_genes, pass2_colsample_bytree, pass2_learning_rate, pass2_nrounds,
@@ -439,7 +456,7 @@ def fit_classifier(training_metadata_f, h5ads_yaml, output_dir, n_cores, *, xgbo
   training_metadata_df     = pl.read_csv(training_metadata_f, schema_overrides = {'label': pl.String})
   training_metadata_df     = training_metadata_df.filter(pl.col('selected') & pl.col('split').is_in(['train', 'validation']))
   h5ad_lookup = yaml.safe_load(Path(h5ads_yaml).read_text())
-  raw_counts, normalized_counts, gene_ids, gene_types, training_metadata_df = _load_training_expression(training_metadata_df, h5ad_lookup)
+  raw_counts, normalized_counts, gene_ids, gene_types, training_metadata_df = _load_training_expression(training_metadata_df, h5ad_lookup, batch_var)
 
   # Library size of each cell over all genes, as used by normalize_counts; the
   # report pseudobulk keeps only a few genes, so its library sizes come from here.
@@ -547,7 +564,7 @@ def fit_classifier(training_metadata_f, h5ads_yaml, output_dir, n_cores, *, xgbo
   label_importance_df = _gene_gain_by_label(pass2_model, class_names, selected_gene_names)
   report_genes        = _get_report_genes(gene_importance_df, label_importance_df, selected_gene_names)
   pseudobulk_adata    = _compute_pseudobulk(raw_counts, cell_lib_sizes, training_metadata_df,
-    gene_names, report_genes)
+    gene_names, report_genes, batch_var)
   _save_outputs(
     model               = pass2_model,
     class_names         = class_names,
@@ -557,6 +574,7 @@ def fit_classifier(training_metadata_f, h5ads_yaml, output_dir, n_cores, *, xgbo
     output_dir          = output_path,
     xgboost_tag         = xgboost_tag,
     cells_df            = training_metadata_df,
+    batch_var           = batch_var,
     X_train             = X_train,
     X_val               = X_validation,
     pseudobulk_adata    = pseudobulk_adata)
@@ -723,14 +741,14 @@ def _verify_gpu(n_cores):
   return device
 
 
-def _load_training_expression(training_metadata_df, h5ad_lookup):
+def _load_training_expression(training_metadata_df, h5ad_lookup, batch_var):
   import scipy.sparse as sp
 
   # Read batches in deterministic order and normalise before gene filtering.
   raw_count_parts, normalized_count_parts, batch_cells_dfs = [], [], []
   gene_ids = gene_types = None
-  for batch_cells_df in _sorted_groups(training_metadata_df, ['batch']):
-    batch_id = batch_cells_df['batch'][0]
+  for batch_cells_df in _sorted_groups(training_metadata_df, [batch_var]):
+    batch_id = batch_cells_df[batch_var][0]
     entry    = h5ad_lookup[batch_id]
     h5ad_f   = entry['path'] if isinstance(entry, dict) else entry
     raw_counts, batch_gene_ids, batch_gene_types = _read_selected_h5ad(
@@ -928,7 +946,7 @@ def _best_iteration_model(model):
 # Save model outputs and selected-cell summaries
 
 def _save_outputs(model, class_names, selected_genes, gene_importance_df,
-  label_importance_df, output_dir, xgboost_tag, cells_df, X_train, X_val, pseudobulk_adata):
+  label_importance_df, output_dir, xgboost_tag, cells_df, batch_var, X_train, X_val, pseudobulk_adata):
 
   # Save model files and the metadata required to use the classifier.
   out_dir = Path(output_dir)
@@ -962,7 +980,8 @@ def _save_outputs(model, class_names, selected_genes, gene_importance_df,
     X_train     = X_train,
     X_val       = X_val,
     cells_df    = cells_df,
-    class_names = class_names)
+    class_names = class_names,
+    batch_var   = batch_var)
   predictions_df.write_csv(predictions_f, compression = "gzip")
   print(f"  Predictions: {predictions_f}")
 
@@ -994,7 +1013,7 @@ def _gene_gain_by_label(model, class_names, selected_genes):
   return label_gain_df
 
 
-def _make_predictions_df(model, X_train, X_val, cells_df, class_names):
+def _make_predictions_df(model, X_train, X_val, cells_df, class_names, batch_var):
   import xgboost as xgb
 
   feat_names = [f"g{i}" for i in range(X_val.shape[1])]
@@ -1021,7 +1040,7 @@ def _make_predictions_df(model, X_train, X_val, cells_df, class_names):
 
   pred_labels = [class_names[i] for i in all_pred]
 
-  predictions_df = cells_df.select(["cell_id", "batch", "label", "split"]).with_columns([
+  predictions_df = cells_df.select(["cell_id", batch_var, "label", "split"]).with_columns([
     pl.Series("predicted_label", pred_labels),
     pl.Series("probability", all_pmax),
   ])
@@ -1043,7 +1062,7 @@ def _get_report_genes(gene_importance_df, label_importance_df, selected_genes):
   return list(dict.fromkeys(overall_genes + label_genes))
 
 
-def _compute_pseudobulk(X_raw, cell_lib_sizes, cells_df, gene_names, report_genes):
+def _compute_pseudobulk(X_raw, cell_lib_sizes, cells_df, gene_names, report_genes, batch_var):
   # AnnData requires pandas for obs and var tables; training-only imports.
   import anndata as ad
   import scipy.sparse as sp
@@ -1056,16 +1075,16 @@ def _compute_pseudobulk(X_raw, cell_lib_sizes, cells_df, gene_names, report_gene
   # 'Ependymal / ciliated' are stored unchanged. lib_size sums the cells' total
   # counts over all genes, so logCPMs do not depend on which genes are kept.
   groups_df = (cells_df
-    .select('label', 'batch')
+    .select('label', batch_var)
     .with_row_index('cell_idx')
     .with_columns(
       lib_size  = pl.Series(cell_lib_sizes),
-      group_idx = pl.struct('label', 'batch').rank('dense').cast(pl.Int64) - 1))
+      group_idx = pl.struct('label', batch_var).rank('dense').cast(pl.Int64) - 1))
   pb_obs_df = (groups_df
     .group_by('group_idx')
     .agg(
       pl.col('label').first(),
-      pl.col('batch').first(),
+      pl.col(batch_var).first(),
       n_cells  = pl.len(),
       lib_size = pl.col('lib_size').sum())
     .sort('group_idx'))
@@ -1077,7 +1096,7 @@ def _compute_pseudobulk(X_raw, cell_lib_sizes, cells_df, gene_names, report_gene
     shape = (pb_obs_df.height, groups_df.height))
   pb_counts = (indicator @ X_report).tocsr().astype(np.float32)
 
-  obs_df = pb_obs_df.select('label', 'batch', 'n_cells', 'lib_size').to_pandas()
+  obs_df = pb_obs_df.select('label', batch_var, 'n_cells', 'lib_size').to_pandas()
   obs_df.index = [f'pb{i}' for i in range(pb_obs_df.height)]
   var_df = pl.DataFrame({'gene_id': report_genes}).to_pandas()
   var_df.index = report_genes
@@ -1283,7 +1302,7 @@ def _write_evaluation(counts_df, prefix, label_column_name):
 # Accuracy at lower sequencing depth
 
 def evaluate_depths(training_metadata_f, h5ads_yaml, model_f, cls_f, genes_f, output_f,
-  n_cores, *, seed):
+  n_cores, *, batch_var, seed):
   """Classify cells after thinning them to fixed depths; one row per cell and depth.
 
   depth is 'full' for the original counts or a target in DEPTH_EVALUATION_UMIS.
@@ -1294,7 +1313,7 @@ def evaluate_depths(training_metadata_f, h5ads_yaml, model_f, cls_f, genes_f, ou
   import xgboost as xgb
 
   # Model classes and genes, in the model's order
-  class_names    = pl.read_csv(cls_f)['class'].to_list()
+  class_names    = pl.read_csv(cls_f)['label'].to_list()
   selected_genes = [line.strip() for line in Path(genes_f).read_text().splitlines() if line.strip()]
 
   # training_metadata_df is cell-level; candidates are labelled cells of model labels,
@@ -1320,7 +1339,7 @@ def evaluate_depths(training_metadata_f, h5ads_yaml, model_f, cls_f, genes_f, ou
     _write_depth_evaluation(None, output_f)
     return
   h5ad_lookup = yaml.safe_load(Path(h5ads_yaml).read_text())
-  raw_counts, _, gene_ids, _, cells_df = _load_training_expression(candidates_df, h5ad_lookup)
+  raw_counts, _, gene_ids, _, cells_df = _load_training_expression(candidates_df, h5ad_lookup, batch_var)
 
   # Keep cells deep enough for every target, then up to the per-label limit in the
   # seeded order (loading reorders cells by batch, so sort by the draw again).
@@ -1493,7 +1512,7 @@ if __name__ == '__main__':
   # The workflow supplies validated settings; defaults belong in the schemas.
   # Preparation uses metadata only, before expression matrices are loaded.
   prepare = commands.add_parser('prepare')
-  for name in ('annots_f', 'integration_f', 'h5ads_yaml', 'batch_var',
+  for name in ('annots_f', 'integration_f', 'sample_metadata_f', 'h5ads_yaml', 'batch_var',
     'training_metadata_f', 'coverage_f', 'counts_f', 'validation_group_var'):
     prepare.add_argument('--' + name, required = True)
 
@@ -1515,7 +1534,7 @@ if __name__ == '__main__':
 
   # Both training passes use the saved cell selection and these fitting settings.
   fit = commands.add_parser('train')
-  for name in ('training_metadata_f', 'h5ads_yaml', 'output_dir', 'xgboost_tag', 'gene_exclude_re'):
+  for name in ('training_metadata_f', 'h5ads_yaml', 'output_dir', 'batch_var', 'xgboost_tag', 'gene_exclude_re'):
     fit.add_argument('--' + name, required = True)
 
   for name in ('n_cores', 'seed', 'min_cells_expressed', 'min_genes', 'max_genes',
@@ -1546,7 +1565,7 @@ if __name__ == '__main__':
 
   # Accuracy of the final model on unused cells thinned to fixed depths.
   depth = commands.add_parser('depth')
-  for name in ('training_metadata_f', 'h5ads_yaml', 'model_f', 'cls_f', 'genes_f', 'output_f'):
+  for name in ('training_metadata_f', 'h5ads_yaml', 'batch_var', 'model_f', 'cls_f', 'genes_f', 'output_f'):
     depth.add_argument('--' + name, required = True)
 
   for name in ('n_cores', 'seed'):

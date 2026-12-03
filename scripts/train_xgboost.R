@@ -270,12 +270,12 @@ XGBOOST_TOP_GENES_PER_PAGE  = 10
 XGBOOST_TOP_GENES_PER_LABEL = 10
 
 # Expression of the plotted genes for the top-gene plots. The pseudobulk h5ad has
-# one row per label and batch (obs: label, batch, n_cells, lib_size) and only the
+# one row per label and batch (obs: label, the batch variable, n_cells, lib_size) and only the
 # genes the report plots. lib_size is the total count over all genes, so logCPMs
 # do not depend on which genes were kept. As for marker genes, batches with fewer
 # than min_cells cells of a label, or a low-outlier library size within that
 # label, are dropped. Returns one row per gene, label and batch.
-calc_xgboost_pseudobulk_logcpms <- function(pb_f, min_cells, pseudo_count = XGBOOST_PB_PSEUDO_COUNT) {
+calc_xgboost_pseudobulk_logcpms <- function(pb_f, min_cells, batch_var, pseudo_count = XGBOOST_PB_PSEUDO_COUNT) {
   pb        = read_h5ad(pb_f, as = 'SingleCellExperiment')
   obs_dt    = as.data.table(as.data.frame(colData(pb)))[, pb_id := colnames(pb)]
   obs_dt    = obs_dt[n_cells >= min_cells]
@@ -290,7 +290,8 @@ calc_xgboost_pseudobulk_logcpms <- function(pb_f, min_cells, pseudo_count = XGBO
     .[, logcpm := log(count / lib_size * 1e6 + pseudo_count)] %>%
     .[, symbol := str_extract(gene_id, '^[^_]+')] %>%
     setnames('label', 'cluster')
-  return(cpms_dt[, .(gene_id, symbol, cluster, batch, n_cells, count, lib_size, logcpm)])
+  keep_cols = c('gene_id', 'symbol', 'cluster', batch_var, 'n_cells', 'count', 'lib_size', 'logcpm')
+  return(cpms_dt[, ..keep_cols])
 }
 
 plot_top_xgboost_genes <- function(selected_genes_dt, cpms_dt, label_order = NULL,
