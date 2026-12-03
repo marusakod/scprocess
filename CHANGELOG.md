@@ -58,6 +58,16 @@
 
 ### Breaking changes and migration
 
+- `scprocess setup` no longer checks SHA-256 checksums of the support archive,
+  the built-in classifier archive or their files; it downloads the Zenodo links
+  and checks that the archive holds exactly the listed files. The manifests
+  `resources/scprocess_data.json` and `resources/xgboost/*.json` list file
+  names instead of name-to-hash maps and have no `archive_sha256`. Installed
+  classifier manifests of custom models also list names only, and an installed
+  model is no longer re-verified when it is loaded. The weights checksum
+  (`model_sha256`) remains the identity used to decide whether joins may reuse
+  predictions.
+
 - The Arvados host is set in the setup config instead of being built as
   `api.INSTANCE.roche.com`: add `arv_host` (for example `api.arkau.roche.com`)
   to the `arvados` section of `scprocess_setup.yaml`, next to `arv_instance`.

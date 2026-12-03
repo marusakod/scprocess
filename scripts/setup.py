@@ -69,7 +69,7 @@ URLS_10X_PROBE_BCS = {
   'flexv2': "https://cf.10xgenomics.com/supp/cell-exp/probeset/flex-v2-384.txt"
 }
 
-from train_xgboost import builtin_models, sha256
+from train_xgboost import builtin_models
 
 URLS_XGBOOSTS = {name: model['url'] for name, model in builtin_models().items()}
 
@@ -102,19 +102,16 @@ def _reverse_complement(seq):
 
 def get_scprocess_data(scdata_dir):
   manifest = json.loads(SCPROCESS_SUPPORT_MANIFEST_F.read_text())
-  expected_hashes = manifest['files']
-  expected_files = set(expected_hashes)
+  expected_files = set(manifest['files'])
   scdata_dir = pathlib.Path(scdata_dir)
   scdata_dir.mkdir(parents = True, exist_ok = True)
   print('Downloading scprocess marker tables and gene sets from Zenodo')
 
-  # Verify the whole download and every member before replacing installed data.
+  # Check the archive members before replacing installed data.
   with tempfile.TemporaryDirectory(dir = scdata_dir) as temporary_dir:
     staging_dir = pathlib.Path(temporary_dir)
     download_f = staging_dir / 'support.tar.gz'
     urllib.request.urlretrieve(manifest['url'], download_f)
-    if sha256(download_f) != manifest['archive_sha256']:
-      raise ValueError('Support archive checksum mismatch')
 
     expected_directories = {str(parent)
       for filename in expected_files
@@ -136,8 +133,6 @@ def get_scprocess_data(scdata_dir):
         staged_f.parent.mkdir(parents = True, exist_ok = True)
         with archive.extractfile(member) as source, staged_f.open('wb') as dest:
           shutil.copyfileobj(source, dest)
-        if sha256(staged_f) != expected_hashes[member.name]:
-          raise ValueError(f'Support member checksum mismatch: {member.name}')
         found_files.add(member.name)
     if found_files != expected_files:
       raise ValueError('Incomplete support archive')
@@ -148,7 +143,7 @@ def get_scprocess_data(scdata_dir):
       destination.parent.mkdir(parents = True, exist_ok = True)
       shutil.copy2(staging_dir / filename, destination)
     (scdata_dir / 'scprocess_support_manifest.json').write_text(json.dumps(manifest, indent = 2) + '\n')
-  print('Installed verified scprocess support data')
+  print('Installed scprocess support data')
 
 
 def get_cellranger_data(scdata_dir, ranger_url, whitelists_lu_f, ranger_version_f):
@@ -999,12 +994,11 @@ def add_xgboost_classifier(scdata_dir, name, ref_tag, src_dir, is_prebuilt):
   manifest_f = os.path.join(dest_dir, f'{name}_manifest.json')
   if not is_prebuilt:
     import json
-    files = {f'{name}_{suffix}': sha256(os.path.join(dest_dir, f'{name}_{suffix}'))
-      for suffix in ['xgboost_model.json', 'allowed_cls.csv', 'selected_genes.txt']}
+    files = [f'{name}_{suffix}' for suffix in ['xgboost_model.json', 'allowed_cls.csv', 'selected_genes.txt']]
     for suffix in ['label_specs.csv','coarse_label_specs.csv']:
       path = os.path.join(dest_dir, f'{name}_{suffix}')
       if os.path.isfile(path):
-        files[os.path.basename(path)] = sha256(path)
+        files.append(os.path.basename(path))
     with open(manifest_f, 'w') as stream:
       json.dump({'name': name, 'model_id': name, 'files': files}, stream, indent=2)
 
@@ -1014,8 +1008,7 @@ def add_xgboost_classifier(scdata_dir, name, ref_tag, src_dir, is_prebuilt):
 def _install_builtin_xgboost_model(name, dest_dir):
 
   model_manifest = builtin_models()[name]
-  expected_hashes = model_manifest['files']
-  expected_files  = set(expected_hashes)
+  expected_files  = set(model_manifest['files'])
   dest_dir        = pathlib.Path(dest_dir)
   dest_dir.parent.mkdir(parents = True, exist_ok = True)
 
@@ -1024,8 +1017,6 @@ def _install_builtin_xgboost_model(name, dest_dir):
     staging_dir = pathlib.Path(temporary_dir)
     download_f  = staging_dir / 'download.tar.gz'
     urllib.request.urlretrieve(model_manifest['url'], download_f)
-    if sha256(download_f) != model_manifest['archive_sha256']:
-      raise ValueError(f'Archive checksum mismatch for {name}')
 
     # Accept the model's top-level directory and its expected regular files only.
     found_files = set()
@@ -1046,12 +1037,10 @@ def _install_builtin_xgboost_model(name, dest_dir):
         if not is_expected_file:
           raise ValueError(f'Unexpected model archive member: {member.name}')
 
-        # Stage each file and check its contents before considering installation.
+        # Stage each file before considering installation.
         staged_f = staging_dir / member_path.name
         with archive.extractfile(member) as source_stream, staged_f.open('wb') as target_stream:
           shutil.copyfileobj(source_stream, target_stream)
-        if sha256(staged_f) != expected_hashes[member_path.name]:
-          raise ValueError(f'Model member checksum mismatch: {member_path.name}')
         found_files.add(member_path.name)
 
     # A valid archive must contain every required file, with no duplicates.
@@ -1067,7 +1056,7 @@ def _install_builtin_xgboost_model(name, dest_dir):
       if any(pathlib.PurePosixPath(filename).name != filename for filename in previous_files):
         raise ValueError('Installed model manifest contains invalid filenames')
 
-    # Install only after the entire staged archive passes validation.
+    # Install only after the entire staged archive passes the member checks.
     dest_dir.mkdir(exist_ok = True)
     for filename in found_files:
       shutil.copy2(staging_dir / filename, dest_dir / filename)

@@ -122,7 +122,7 @@ def model_source(tmp_path):
     return source
 
 
-def test_installation_preserves_specifications_and_checksums(tmp_path):
+def test_installation_preserves_specifications(tmp_path):
     setup=setup_module_api();source=model_source(tmp_path);data=tmp_path/'data'
     setup.add_xgboost_classifier(str(data),'local','tag',str(source),False)
     dest=data/'xgboost/local'
@@ -131,9 +131,7 @@ def test_installation_preserves_specifications_and_checksums(tmp_path):
     setup.save_available_xgboost_csv(str(data/'xgboost/xgboost_models.csv'),str(data),['local'])
     row=pd.read_csv(data/'xgboost/xgboost_models.csv').iloc[0]
     assert row.label_specs_f==str(dest/'local_label_specs.csv')
-    get_xgboost_model_info(dest/'local_xgboost_model.json','local')
-    (dest/'local_label_specs.csv').write_text('changed')
-    with pytest.raises(ValueError,match='checksum'):get_xgboost_model_info(dest/'local_xgboost_model.json','local')
+    assert get_xgboost_model_info(dest/'local_xgboost_model.json','local')['model_id']=='local'
 
 
 def test_setup_direct_source_and_current_config_tag(tmp_path):

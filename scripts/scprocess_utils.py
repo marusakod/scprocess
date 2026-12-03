@@ -2275,7 +2275,7 @@ def get_xgboost_model_paths(entry, scdata_dir):
     if not pathlib.Path(file_path).is_file():
       raise FileNotFoundError(f"XGBoost file missing: {file_path}; rerun scprocess setup")
 
-  # Verify the installed files' checksums and attach the model identity.
+  # Attach the model identity.
   identity = get_xgboost_model_info(entry['model_f'], model_name)
   entry.update(identity)
   return entry

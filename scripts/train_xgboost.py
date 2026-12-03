@@ -1380,16 +1380,10 @@ def get_xgboost_model_info(model_f, name):
   manifest_f = model_f.with_name(model_f.name.removesuffix('_xgboost_model.json') + '_manifest.json')
   model_id   = name
 
-  # Installed manifests identify the model and protect all companion files.
+  # Installed manifests give the model ID; the weights checksum identifies the
+  # installed file for label reuse in joins.
   if manifest_f.exists():
-    manifest = json.loads(manifest_f.read_text())
-    expected = manifest['files'][model_f.name]
-    if checksum != expected:
-      raise ValueError(f'XGBoost model checksum mismatch: {model_f}')
-    for filename, expected_hash in manifest['files'].items():
-      if filename != model_f.name and sha256(model_f.with_name(filename)) != expected_hash:
-        raise ValueError(f'XGBoost file checksum mismatch: {filename}')
-    model_id = manifest['model_id']
+    model_id = json.loads(manifest_f.read_text())['model_id']
   return {'model_id': model_id, 'model_sha256': checksum}
 
 
