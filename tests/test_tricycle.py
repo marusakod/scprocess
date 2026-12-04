@@ -30,7 +30,7 @@ def test_cell_cycle_is_optional_and_not_materialized_by_defaults():
   assert 'enabled' not in cell_cycle_schema['properties']
   assert set(cell_cycle_schema['properties']) == {
     'cyc_bandwidth_multiplier', 'cyc_kde_grid_size',
-    'cyc_density_percentile', 'cyc_density_percentile_grid', 'cyc_origin_manual', 'cyc_seed',
+    'cyc_density_percentile', 'cyc_density_percentile_grid', 'cyc_origin_manual',
   }
 
 
@@ -43,7 +43,6 @@ def test_present_cell_cycle_block_receives_prefixed_defaults():
     'cyc_bandwidth_multiplier': 1.0,
     'cyc_kde_grid_size': 500,
     'cyc_density_percentile_grid': [0, 0.1, 0.3, 1, 3, 10, 100],
-    'cyc_seed': 20230308,
   }
 
 

@@ -1322,7 +1322,6 @@ rule zoom_train_xgboost_prepare:
     train_cells_per_label             = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['train_cells_per_label'],
     validation_cells_per_label        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_cells_per_label'],
     min_cells_per_label               = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['min_cells_per_label'],
-    seed                             = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['seed'],
     batch_var = BATCH_VAR,
     is_join   = 0,
   threads: 1
@@ -1353,7 +1352,7 @@ rule zoom_train_xgboost_prepare:
       --train_cells_per_label {params.train_cells_per_label:q} \
       --validation_cells_per_label {params.validation_cells_per_label:q} \
       --min_cells_per_label {params.min_cells_per_label:q} \
-      --seed {params.seed:q} --training_metadata_f {output.training_metadata_f:q} \
+      --training_metadata_f {output.training_metadata_f:q} \
       --coverage_f {output.coverage_f:q} --counts_f {output.counts_f:q}
     """
 
@@ -1378,7 +1377,6 @@ rule zoom_train_xgboost_train:
     use_gpu                = lambda wildcards: int(ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['use_gpu']),
     gene_exclude_re        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost'].get('gene_exclude_re') or '',
     min_cells_expressed    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['min_cells_expressed'],
-    seed                   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['seed'],
     pass1_subsample        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['pass1_subsample'],
     pass1_colsample_bytree = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['pass1_colsample_bytree'],
     pass1_learning_rate    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['pass1_learning_rate'],
@@ -1416,7 +1414,6 @@ rule zoom_train_xgboost_train:
       --use_gpu {params.use_gpu:q} \
       --gene_exclude_re={params.gene_exclude_re:q} \
       --min_cells_expressed {params.min_cells_expressed:q} \
-      --seed {params.seed:q} \
       --pass1_subsample {params.pass1_subsample:q} \
       --pass1_colsample_bytree {params.pass1_colsample_bytree:q} \
       --pass1_learning_rate {params.pass1_learning_rate:q} \
@@ -1578,8 +1575,7 @@ rule zoom_train_xgboost_depth_evaluation:
   output:
     depth_evaluation_f  = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_depth_evaluation.csv.gz'
   params:
-    batch_var = BATCH_VAR,
-    seed      = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['seed']
+    batch_var = BATCH_VAR
   threads: 4
   retries: config['resources']['retries']
   resources:
@@ -1603,7 +1599,6 @@ rule zoom_train_xgboost_depth_evaluation:
       --cls_f               {input.cls_f:q} \
       --genes_f             {input.genes_f:q} \
       --output_f            {output.depth_evaluation_f:q} \
-      --seed                {params.seed} \
       --n_cores             {threads}
     """
 

@@ -82,7 +82,6 @@ rule aggregate_tricycle:
     origin_args                  = lambda wildcards: (
       '--origin_manual ' + ' '.join(str(value) for value in config['cell_cycle']['cyc_origin_manual'])
       if 'cyc_origin_manual' in config['cell_cycle'] else ''),
-    seed                         = lambda wildcards: config['cell_cycle']['cyc_seed']
   threads: 1
   retries: config['resources']['retries']
   resources:
@@ -110,7 +109,6 @@ rule aggregate_tricycle:
       --density_percentile {params.density_percentile} \
       {params.density_percentile_grid_args} \
       {params.origin_args} \
-      --seed {params.seed} \
       --out_scores_f {output.scores_f} \
       --out_marker_expression_f {output.marker_expression_f} \
       --out_origin_f {output.origin_f} \

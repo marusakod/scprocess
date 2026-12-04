@@ -266,7 +266,6 @@ This is an example config file for {{scrun}} with all parameters and their defau
       cyc_density_percentile_grid: [0, 0.1, 0.3, 1, 3, 10, 100]
       cyc_bandwidth_multiplier: 1.0
       cyc_kde_grid_size: 500
-      cyc_seed: 20230308
       cyc_origin_manual:
     marker_genes:
       mkr_sel_res: 0.2
@@ -299,7 +298,6 @@ This is an example config file for {{scrun}} with all parameters and their defau
       min_cells_per_label: 20
       min_cells_expressed: 10
       gene_exclude_re: "(lincRNA|lncRNA|pseudogene|antisense)"
-      seed: 42
       use_gpu: false
       pass1_subsample: 0.632
       pass1_colsample_bytree: 0.1
@@ -444,7 +442,6 @@ This is an example config file for {{scrun}} with all parameters and their defau
       cyc_density_percentile_grid: [0, 0.1, 0.3, 1, 3, 10, 100]
       cyc_bandwidth_multiplier: 1.0
       cyc_kde_grid_size: 500
-      cyc_seed: 20230308
       cyc_origin_manual: [0.1, 0.2]
     marker_genes:
       mkr_sel_res: 0.2
@@ -477,7 +474,6 @@ This is an example config file for {{scrun}} with all parameters and their defau
       min_cells_per_label: 20
       min_cells_expressed: 10
       gene_exclude_re: "(lincRNA|lncRNA|pseudogene|antisense)"
-      seed: 42
       use_gpu: false
       pass1_subsample: 0.632
       pass1_colsample_bytree: 0.1
@@ -664,7 +660,6 @@ sample_id:
 * `cyc_density_percentile_grid`: alternative density percentiles shown in the report.
 * `cyc_bandwidth_multiplier`: positive multiplier controlling how broadly neighbouring cells are grouped when estimating the density of cells the projection.
 * `cyc_kde_grid_size`: positive integer specifying the number of grid bins per axis used to evaluate the 2D kernel density estimate across the projection (an N × N grid).
-* `cyc_seed`: random seed for generating diagnostic plots.[**Change this default seed**?]
 
 ##### integration
 
@@ -701,7 +696,7 @@ sample_id:
 * `mkr_custom_genesets`: a list of custom marker gene sets, each defined by a unique name and associated file path.
     + `name`: a string representing the name of the marker gene set
     + `file`: path to CSV file containing a list of genes in the marker gene set. Must contain column `label` (marker gene category), and `symbol` and/or `ensembl_id`. If not speficied `scprocess` will look for file `$SCPROCESS_DATA_DIR/marker_genes/{name}.csv`
-* `mkr_dispersion_use_clusters`: boolean specifying whether to include cluster membership when estimating variation between samples. [**Where is this parameter relevant??**]
+* `mkr_dispersion_use_clusters`: boolean specifying whether to include cluster membership when estimating variation between samples.
 
 
 ##### label_celltypes
@@ -734,7 +729,7 @@ sample_id:
 * `label_specs_f` (optional): CSV file with one row per label, listed in the desired display order. Required column: `label`. Optional columns: `colour` and `coarse_label`.
 * `coarse_label_specs_f`: CSV file with one row per coarse group, listed in the desired display order. Required column: `coarse_label`. Optional column: `coarse_colour`. Requires a coarse mapping in `label_specs_f`.
 * `cluster_majority_vote_resolution`: a clustering resolution at which each cluster's most frequent training label is assigned to all cells in that cluster. Omit to keep the original labels.
-* `cluster_majority_vote_min_purity`: minimum fraction of labelled training cells that must share the most frequent label before it is assigned to the cluster. [**Only training cells are used for the vote, so validation and test labels do not affect the decision.**]
+* `cluster_majority_vote_min_purity`: minimum fraction of labelled training cells that must share the most frequent label before it is assigned to the cluster.
 * `excluded_labels`: labels to exclude from training.
 * `min_cells_per_label`: minimum number of cells required to keep a label for training. Labels with fewer cells are excluded.
 * `test_group_var`: metadata column (or `sample_id`, `project_id`) that defines the values to hold out completely from training and validation. Must be supplied together with `test_groups`.
@@ -750,7 +745,6 @@ sample_id:
 * `gain_threshold`: fraction of total gain from the first fit that the selected genes must account for.
 * `min_genes`: lower limit on the number of selected genes.
 * `max_genes`: upper limit on the number of selected genes.
-* `seed`: random seed for reproducibility.
 * `use_gpu`: whether to train on a GPU.
 * `xgboost_tag`: name used in model filenames. If omitted, the file prefix is `xgboost_{full_tag}` for a project or `xgboost_{join.name}` for a join.
 * `pass1_subsample`: fraction of training cells sampled for each boosting round in the first fit.
@@ -762,7 +756,6 @@ sample_id:
 * `pass2_learning_rate`: contribution of each added tree to the predictions in the final fit.
 * `pass2_nrounds`: maximum number of boosting rounds in the final fit.
 * `pass2_early_stopping`: stop the final fit after this many rounds without improvement in validation performance.
-[**these need further review**]
 * `downsample_copies`: shallow copies per selected training and validation cell; `0` disables this. `1` is a good starting point.
 * `downsample_min_umis`: start of range of copy depths in UMIs.
 * `downsample_max_umis`: end of range of copy depths in UMIs.
@@ -777,13 +770,13 @@ sample_id:
 * `metadata_vars`: metadata variables to include in the app's plots. If not specified, project-level `metadata_vars` are used.
 * `metadata_labels`: display labels for metadata variables. Keys are column names, values are display labels. Variables not listed keep their column name as the label.
 * `metadata_combns`: list of metadata variable pairs to display as combined groupings. Each element should be a two-element list of variable names from `metadata_vars`.
-* `home_md`: path to a Markdown file used as the landing page content. Should be absolute or relative to `proj_dir`.[**Is that true for join**?]
+* `home_md`: path to a Markdown file used as the landing page content. Should be absolute or relative to `proj_dir`.
 * `annotation_csv`: path to a CSV file with columns `cluster`, `cluster_name`, and optionally `colour`, defining display names, order, and colours for clusters. Should be absolute or relative to `proj_dir`.
 * `cluster_palette`: name of colour palette applied to clusters when `annotation_csv` is not provided. Accepts any name from the Supported colour palettes list.
 * `metadata_palettes`: per-variable colour palette configuration. Each key is a metadata variable name; the value can be:
     - a palette name (string)
     - an explicit colour list (array)
-    - an object with optional `palette`, `colours`, and `values` keys (the `values` list controls level ordering; defaults to frequency order)[**This needs examples**]
+    - an object with optional `palette`, `colours`, and `values` keys (the `values` list controls level ordering; defaults to frequency order)
 
 ??? info "Supported colour palettes"
 

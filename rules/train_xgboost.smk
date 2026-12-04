@@ -27,7 +27,6 @@ if TRAIN_XGB_PARAMS is not None:
       train_cells_per_label             = TRAIN_XGB_PARAMS['train_cells_per_label'],
       validation_cells_per_label        = TRAIN_XGB_PARAMS['validation_cells_per_label'],
       min_cells_per_label               = TRAIN_XGB_PARAMS['min_cells_per_label'],
-      seed                             = TRAIN_XGB_PARAMS['seed'],
       batch_var                        = BATCH_VAR,
       is_join                          = 0,
     threads: 1
@@ -60,7 +59,6 @@ if TRAIN_XGB_PARAMS is not None:
         --train_cells_per_label              {params.train_cells_per_label:q} \
         --validation_cells_per_label         {params.validation_cells_per_label:q} \
         --min_cells_per_label                {params.min_cells_per_label:q} \
-        --seed                              {params.seed:q} \
         --training_metadata_f                            {output.training_metadata_f:q} \
         --coverage_f                        {output.coverage_f:q} \
         --counts_f                          {output.counts_f:q}
@@ -88,7 +86,6 @@ if TRAIN_XGB_PARAMS is not None:
       use_gpu                = int(TRAIN_XGB_PARAMS['use_gpu']),
       gene_exclude_re        = TRAIN_XGB_PARAMS.get('gene_exclude_re') or '',
       min_cells_expressed    = TRAIN_XGB_PARAMS['min_cells_expressed'],
-      seed                   = TRAIN_XGB_PARAMS['seed'],
       pass1_subsample        = TRAIN_XGB_PARAMS['pass1_subsample'],
       pass1_colsample_bytree = TRAIN_XGB_PARAMS['pass1_colsample_bytree'],
       pass1_learning_rate    = TRAIN_XGB_PARAMS['pass1_learning_rate'],
@@ -123,7 +120,6 @@ if TRAIN_XGB_PARAMS is not None:
         --use_gpu                           {params.use_gpu:q} \
         --gene_exclude_re={params.gene_exclude_re:q} \
         --min_cells_expressed               {params.min_cells_expressed:q} \
-        --seed                              {params.seed:q} \
         --pass1_subsample                   {params.pass1_subsample:q} \
         --pass1_colsample_bytree            {params.pass1_colsample_bytree:q} \
         --pass1_learning_rate               {params.pass1_learning_rate:q} \
@@ -260,8 +256,7 @@ if TRAIN_XGB_PARAMS is not None:
     output:
       depth_evaluation_f  = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_depth_evaluation.csv.gz'
     params:
-      batch_var = BATCH_VAR,
-      seed      = TRAIN_XGB_PARAMS['seed']
+      batch_var = BATCH_VAR
     threads: 4
     retries: config['resources']['retries']
     resources:
@@ -281,6 +276,5 @@ if TRAIN_XGB_PARAMS is not None:
         --cls_f               {input.cls_f:q} \
         --genes_f             {input.genes_f:q} \
         --output_f            {output.depth_evaluation_f:q} \
-        --seed                {params.seed} \
         --n_cores             {threads}
       """

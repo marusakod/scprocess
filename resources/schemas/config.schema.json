@@ -226,7 +226,6 @@
         "cyc_kde_grid_size": { "type": "integer", "minimum": 20, "default": 500 },
         "cyc_density_percentile": { "type": "number", "minimum": 0, "maximum": 100, "examples": [1.3] },
         "cyc_density_percentile_grid": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 100 }, "uniqueItems": true, "default": [0, 0.1, 0.3, 1, 3, 10, 100] },
-        "cyc_seed": { "type": "integer", "default": 20230308 },
         "cyc_origin_manual": {
           "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2
         }
@@ -309,7 +308,6 @@
         "min_cells_per_label": {"type": "integer", "minimum": 1, "default": 20},
         "min_cells_expressed": {"type": "integer", "minimum": 1, "default": 10},
         "gene_exclude_re": {"type": ["string", "null"], "default": "(lincRNA|lncRNA|pseudogene|antisense)"},
-        "seed": {"type": "integer", "default": 42},
         "use_gpu": {"type": "boolean", "default": false},
         "pass1_subsample": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.632},
         "pass1_colsample_bytree": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.1},

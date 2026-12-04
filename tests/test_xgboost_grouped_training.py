@@ -107,6 +107,7 @@ def test_schema_renames_and_test_group_pair():
     schema = json.loads((ROOT / f'resources/schemas/{context}.schema.json').read_text())['properties']['train_xgboost']
     settings = cfg()
     settings.pop('cluster_majority_vote_resolution')
+    settings.pop('seed')  # fixed in-script now, not a schema-configurable setting
     good = dict(annots_f = 'annotations.csv', xgboost_tag = 'model', **settings)
     Draft202012Validator(schema).validate(good)
     # Project and zoom resolve this default from int_batch_var when validating the config.
