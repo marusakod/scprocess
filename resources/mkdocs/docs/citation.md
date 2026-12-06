@@ -20,3 +20,4 @@ If you use {{sc}} in your research, please cite [our preprint](https://www.biorx
 | [scDblFinder](https://bioconductor.org/packages/scDblFinder) | @Germain2021-iv |
 | [Seurat](https://satijalab.org/seurat/) | @Hao2024-ei <br><br> @Hao2021-dy <br><br> @Stuart2019-pv <br><br> @Butler2018-ay <br><br> @Satija2015-gr |
 | [simpleaf](https://simpleaf.readthedocs.io/) | @He2023-fx |
+| [tricycle](https://bioconductor.org/packages/tricycle) | @Zheng2022-gd |
