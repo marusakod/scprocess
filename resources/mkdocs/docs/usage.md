@@ -185,8 +185,8 @@ scprocess run config.yaml -r shiny --zoom my_zoom
 scprocess join config-join.yaml -r shiny --zoom my_zoom
 ```
 
-![workflow_chart](assets/images/scprocess_extended_white_bg.png#only-light)
-![workflow_chart](assets/images/scprocess_extended_black_bg.png#only-dark)
+![extended_workflow_chart](assets/images/scprocess_extended_white_bg.png#only-light)
+![extended_workflow_chart](assets/images/scprocess_extended_black_bg.png#only-dark)
 
 ---
 <div class="img-caption"> Extended functionality of {{sc}}: At the individual project level {{sc}} offers a subclustering (zoom) feature that enables exploration of heterogeneity within a selected cell subset. {{sc}} also offers a <code>join</code> module for combining project-level results. Outputs of both project-level and cross-project analysis can be used to generate interactive Shiny applications as well as to train XGBoost classifiers for cell type annotation.
