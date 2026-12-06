@@ -518,7 +518,8 @@ def _calc_paga_tables(adata, res_ls, int_df):
   Clusters are named as in the integration table int_df (cl01, cl02, ... by decreasing size).
   This runs after the UMAP, which keeps its own PAGA initialisation. Each pair of clusters is
   listed once, cluster_1 before cluster_2; pairs with zero connectivity are left out. paga_x and
-  paga_y are the PAGA layout positions.
+  paga_y are the PAGA layout positions, or (0, 0) for every node when there is only one cluster
+  or when PAGA finds zero connectivity between any pair of clusters.
   """
   import scanpy
 
@@ -539,17 +540,27 @@ def _calc_paga_tables(adata, res_ls, int_df):
       continue
 
     scanpy.tl.paga(adata, groups = cluster_res)
-    scanpy.pl.paga(adata, plot = False)
     paga        = adata.uns['paga']
 
+    PAGA_PLOT_DEFAULT_THRESHOLD = 0.01
+    connectivities = sp.csr_matrix(paga['connectivities'])
+    has_edges   = (connectivities.data >= PAGA_PLOT_DEFAULT_THRESHOLD).any()
+    if has_edges:
+      scanpy.pl.paga(adata, plot = False)
+      positions = np.asarray(paga['pos'])
+    else:
+      positions = np.zeros((len(clusters), 2))
+
     # one row per cluster: its size and layout position
-    positions   = np.asarray(paga['pos'])
     nodes_dfs.append(pl.DataFrame({
       'cluster_res': [cluster_res] * len(clusters),
       'cluster':     clusters,
       'n_cells':     [int(n_cells[cl]) for cl in clusters],
       'paga_x':      positions[:, 0],
       'paga_y':      positions[:, 1]}, schema = PAGA_NODES_SCHEMA))
+
+    if not has_edges:
+      continue
 
     # one row per connected pair, cluster_1 the earlier name; the spanning tree may be stored
     # in one direction only

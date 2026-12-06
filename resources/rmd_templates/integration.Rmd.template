@@ -153,8 +153,11 @@ Using a k-nearest neighbors network, `PAGA` summarizes cell-level links into a w
 
 ```{r plot_paga, fig.height = 7, fig.width = 8, results = "asis"}
 for (res in res_ls) {
+  res_col   = paste0('RNA_snn_res.', res)
+  has_edges = paga_edges_dt[ (cluster_res == res_col) & (connectivity >= PAGA_MIN_CONNECTIVITY), .N ] > 0
+  if (!has_edges) next
   cat('### ', res, '\n')
-  print(plot_paga_graph(paga_nodes_dt, paga_edges_dt, paste0('RNA_snn_res.', res)))
+  print(plot_paga_graph(paga_nodes_dt, paga_edges_dt, res_col))
   cat('\n\n')
 }
 ```

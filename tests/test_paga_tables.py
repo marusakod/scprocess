@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import polars as pl
 import pytest
+import scipy.sparse as sp
 
 scanpy = pytest.importorskip('scanpy')
 anndata = pytest.importorskip('anndata')
@@ -58,3 +59,59 @@ def test_paga_tables_for_each_resolution(tmp_path):
   assert (tmp_path / 'nodes.csv').read_text().startswith('cluster_res,cluster,n_cells')
   with pytest.raises(ValueError, match = 'must be given together'):
     integration._write_paga_tables(adata, ['0.5'], int_df, tmp_path / 'nodes.csv', None)
+
+
+def test_paga_tables_handle_zero_connectivity_between_clusters(monkeypatch):
+  """>=2 clusters with zero PAGA connectivity between any pair (e.g. small, sparsely connected
+  clusters) must not crash. scanpy.pl.paga's layout step hits an upstream AttributeError
+  ('csr_matrix' object has no attribute 'ravel') when the connectivity graph is all-zero, since
+  fancy-indexing an empty selection out of a csr_matrix returns another csr_matrix rather than
+  the np.matrix its dematrix() compat shim knows how to unwrap."""
+  adata, int_df = _three_groups_adata()
+
+  real_tl_paga = scanpy.tl.paga
+
+  def force_zero_connectivity(ad, groups):
+    real_tl_paga(ad, groups = groups)
+    n = ad.uns['paga']['connectivities'].shape[0]
+    ad.uns['paga']['connectivities'] = sp.csr_matrix((n, n))
+
+  monkeypatch.setattr(scanpy.tl, 'paga', force_zero_connectivity)
+
+  nodes_df, edges_df = integration._calc_paga_tables(adata, ['0.5'], int_df)
+
+  # same shape of result as the single-cluster case: nodes only, placed at the origin
+  assert nodes_df['cluster'].to_list() == ['cl01', 'cl02', 'cl03']
+  assert nodes_df['n_cells'].to_list() == [40, 40, 40]
+  assert (nodes_df['paga_x'] == 0.0).all()
+  assert (nodes_df['paga_y'] == 0.0).all()
+  assert edges_df.height == 0
+
+
+def test_paga_tables_handle_connectivities_below_scanpys_plot_threshold(monkeypatch):
+  """Raw connectivities can be nonzero everywhere yet still all fall below the 0.01 threshold
+  scanpy.pl.paga applies to its own copy before laying out the graph (scanpy/plotting/_tools/
+  paga.py: `adjacency_solid.data[adjacency_solid.data < threshold] = 0; eliminate_zeros()`,
+  default threshold 0.01). That leaves scanpy.pl.paga with the same all-zero adjacency crash as
+  the zero-connectivity case above, even though a naive check of the raw connectivities' nnz
+  would say edges are present."""
+  adata, int_df = _three_groups_adata()
+
+  real_tl_paga = scanpy.tl.paga
+
+  def force_weak_connectivity(ad, groups):
+    real_tl_paga(ad, groups = groups)
+    conn = sp.csr_matrix(ad.uns['paga']['connectivities']).tocoo()
+    weak = sp.csr_matrix(
+      (np.full(conn.nnz, 0.005), (conn.row, conn.col)), shape = conn.shape)
+    ad.uns['paga']['connectivities'] = weak
+
+  monkeypatch.setattr(scanpy.tl, 'paga', force_weak_connectivity)
+
+  nodes_df, edges_df = integration._calc_paga_tables(adata, ['0.5'], int_df)
+
+  assert nodes_df['cluster'].to_list() == ['cl01', 'cl02', 'cl03']
+  assert nodes_df['n_cells'].to_list() == [40, 40, 40]
+  assert (nodes_df['paga_x'] == 0.0).all()
+  assert (nodes_df['paga_y'] == 0.0).all()
+  assert edges_df.height == 0
