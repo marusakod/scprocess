@@ -4,11 +4,16 @@ import pathlib
 import polars as pl
 import gzip
 import requests
+import tarfile
 
 # Prediction jobs process consecutive batches until adding the next batch would
 # exceed this many cells; a larger single batch forms its own chunk. Each job
 # loads the model once, so fewer, larger jobs avoid per-job start-up costs.
 PREDICTION_CHUNK_MAX_CELLS = 150_000
+
+CELLTYPIST_LABEL_SPECS_URLS = {
+  "Mouse_Whole_Brain": "https://zenodo.org/records/24904868/files/Mouse_Whole_Brain_label_specs.tar.gz",
+}
 
 
 def download_celltypist_models(models_f):
@@ -65,8 +70,27 @@ def download_celltypist_models(models_f):
   models_df = pl.DataFrame({ "model": models_ls }).sort("model")
   models_df.write_csv(models_f)
 
+  # scprocess's own curated label/coarse-label colour specs for select models
+  _download_celltypist_label_specs(pathlib.Path(models_f).parent)
 
   return
+
+
+def _download_celltypist_label_specs(celltypist_dir):
+  # each tarball extracts to <model>_label_specs.csv and <model>_coarse_label_specs.csv
+  for model, url in CELLTYPIST_LABEL_SPECS_URLS.items():
+    tar_f = celltypist_dir / f"{model}_label_specs.tar.gz"
+    try:
+      response = requests.get(url, stream = True)
+      response.raise_for_status()
+      with open(tar_f, "wb") as f:
+        for chunk in response.iter_content(chunk_size = 8192):
+          f.write(chunk)
+      with tarfile.open(tar_f) as archive:
+        archive.extractall(celltypist_dir, filter = "data")
+      print(f"Saved label specs for {model}.")
+    finally:
+      tar_f.unlink(missing_ok = True)
 
 
 def assign_prediction_chunks(h5ads_yaml_f, chunks_f):
@@ -262,10 +286,6 @@ def aggregate_predictions(pred_fs, int_f, hi_res_cl, min_cl_prop, batch_var, lab
     if checksums.null_count() or checksums.n_unique() != 1:
       raise ValueError('Prediction files contain missing or mixed model checksums; rerun annotation')
 
-  # Keep only cell-level prediction columns. This also allows an already
-  # aggregated labels file to be re-aggregated against a different integration
-  # (for example, the high-resolution clusters from a zoom analysis) without
-  # retaining its previous hi_res_cl/predicted_label_agg columns.
   pred_cols = ['model', 'model_id', 'model_sha256', batch_var, 'cell_id', 'predicted_label_naive',
     'probability_naive']
   pred_cols = [col for col in pred_cols if col in preds_df.columns]
