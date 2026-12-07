@@ -241,6 +241,7 @@ This is an example config file for {{scrun}} with all parameters and their defau
       hvg_chunk_size: 2000
       hvg_exclude_ambient_genes: true
       hvg_exclude_from_file:
+      hvg_keep_ambient_from_file:
       hvg_metadata_split_var:
     integration:
       int_pca_method: bpcells
@@ -417,6 +418,7 @@ This is an example config file for {{scrun}} with all parameters and their defau
       hvg_chunk_size: 2000
       hvg_exclude_ambient_genes: true
       hvg_exclude_from_file: /path/to/file/with/genes/to/exclude
+      hvg_keep_ambient_from_file: /path/to/file/with/genes/to/keep
       hvg_metadata_split_var: var1
     integration:
       int_pca_method: bpcells
@@ -651,6 +653,7 @@ sample_id:
 * `hvg_n_hvgs`: number of HVGs to use for PCA.
 * `hvg_exclude_ambient_genes`: if `true`, genes enriched in empty droplets relative to cells will be excluded from highly variable genes selection.
 * `hvg_exclude_from_file`: path to CSV file with genes to be excluded from HVGs. Should be absolute or relative to `proj_dir`. File should contain one column, named either `gene_id` or `symbol`. Values in the column should all be present in reference genome.
+* `hvg_keep_ambient_from_file`: path to CSV file with genes that should not be excluded from HVG selection by `hvg_exclude_ambient_genes`, even if flagged as ambient. Should be absolute or relative to `proj_dir`. File should contain one column, named either `gene_id` or `symbol`. Values in the column should all be present in reference genome.
 * `hvg_chunk_size`: number of genes to use for each chunked matrix.
 
 ##### cell_cycle
@@ -677,9 +680,9 @@ sample_id:
 * `int_pca_method`: `bpcells` streams normalized, scaled expression data from disk for PCA. `in_memory` loads expression matrix into memory and computes PCA via `Scanpy` (CPU) or `RAPIDS-singlecell` (GPU, if `int_use_gpu` is set).
 * `int_use_gpu`: boolean; whether to use GPU acceleration (`RAPIDS-singlecell`). If GPU is not available, `Scanpy` will be used.
 * `int_sce_outs`: if `true` H5AD outputs will be converted to `SingleCellExperiment` objects and stored as RDS files.
-* `int_cell_cycle_correction`: (optional; omitted = no correction) Removes cell cycle-driven variation from each gene's expression before computing PCA, using every cell's `tricycle_theta` phase score (the sin/cos terms listed under `int_cell_cycle_harmonics` are the predictors). In both modes the coefficients are estimated from phase variation within each sample, so cell cycle-composition differences between samples never bias the fit. The two options differ only in what's subtracted afterward: `within_sample` removes just the within-sample phase effect, leaving each sample's average expression unchanged (real differences in cycling composition between samples are then resolved during integration). `global` also removes the part of the between-sample average difference attributable to differing cell-cycle composition; use it only if that dominates the leading PCs.
+* `int_cell_cycle_correction`: (optional; omitted = no correction) Removes cell cycle-driven variation from each gene's expression before computing PCA, using every cell's `tricycle_theta` phase score (the sin/cos terms listed under `int_cell_cycle_harmonics` are the predictors). In both modes the coefficients are estimated from phase variation within each sample, so cell cycle-composition differences between samples never bias the fit. The two options differ only in what's subtracted afterward: `within_sample` removes just the within-sample phase effect, leaving each sample's average expression. `global` also removes the part of the between-sample average difference attributable to differing cell-cycle composition; use it only if that dominates the leading PCs.
 * `int_cell_cycle_harmonics`: which variables are used to represent cell cycle phase in the regression. If set to 1, `sin(theta)`, `cos(theta)`; if set to 2 (default), also `sin(2*theta)`, `cos(2*theta)`. Choosing 1 fits a single wave around the cycle, with one peak and one trough; choosing 2 adds a second harmonic so each gene can have two peaks and troughs per cycle.
-* `int_cell_cycle_ridge_lambda`: ridge penalty shrinking the fitted cell cycle-correction's coefficients (see `int_cell_cycle_harmonics`) toward zero; larger values give a weaker, more conservative correction, and also protect against a degenerate fit when a sample/group has too few cells to estimate it from reliably. `0` disables shrinkage, and fully removes the estimated cell cycle effects; default is `0.1`.
+* `int_cell_cycle_ridge_lambda`: ridge penalty shrinking the fitted cell cycle-correction's coefficients (see `int_cell_cycle_harmonics`) toward zero; larger values give a weaker, more conservative correction, and also protect against a degenerate fit when a sample/group has too few cells to estimate it from reliably. `0` disables shrinkage, and fully removes the estimated cell cycle effects.
 
 ##### marker_genes
 
@@ -1067,7 +1070,7 @@ Additional parameters include:
 
 The config file for {{scjoin}} requires `join` and `projects` section and can optionally contain `hvg`, `integration`, `marker_genes`, `label_celltypes`, `train_xgboost`, and `shiny` sections with same parameters as the {{scrun}} config file, with the following exceptions:
 
-* `hvg`: `hvg_method`, `hvg_chunk_size`, `hvg_exclude_ambient_genes`, `hvg_exclude_from_file`,and `hvg_metadata_split_var` are not available
+* `hvg`: `hvg_method`, `hvg_chunk_size`, `hvg_exclude_ambient_genes`, `hvg_exclude_from_file`, `hvg_keep_ambient_from_file`, and `hvg_metadata_split_var` are not available
 * `integration`: `int_dbl_res`, `int_dbl_cl_prop`, `int_dbl_threshold_method` and `int_sce_outs` are not available; `int_batch_var` can only be `[sample_id]` (default) or `[sample_id, project_id]`, the latter also correcting for differences between source projects
 * `label_celltypes`: `min_cl_size` is not available
 * `marker_genes`: `mkr_adjust_project_id` is specific to {{scjoin}}: boolean specifying whether the marker gene model fits a `project_id` term alongside `cluster`, correcting for systematic baseline differences between source projects when computing markers from the joint pseudobulks. Default: `false`.

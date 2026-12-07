@@ -284,6 +284,8 @@ else:
 rule get_highly_variable_genes:
   input:
     exc_gs_f        = config['hvg']['hvg_exclude_from_file'] if 'hvg_exclude_from_file' in config['hvg'] else [],
+    keep_ambient_gs_f = config['hvg']['hvg_keep_ambient_from_file'] if 'hvg_keep_ambient_from_file' in config['hvg'] else [],
+    gene_info_f     = config['mapping_af']['gene_info_f'],
     std_var_stats_f = f'{hvg_dir}/standardized_variance_stats_{FULL_TAG}_{DATE_STAMP}.csv.gz',
     empty_gs_fs     = f'{empty_dir}/edger_empty_genes_all_{FULL_TAG}_{DATE_STAMP}.csv.gz' if CAN_CALC_AMBIENT_GENES else []
   output:
@@ -308,11 +310,16 @@ rule get_highly_variable_genes:
     exec &>> {log}
 
     EXC_GS_F_FLAG=""
+    KEEP_AMBIENT_GS_F_FLAG=""
     NOAMBIENT_FLAG=""
     AMBIENTGS_FLAG=""
 
     if [ "{input.exc_gs_f}" != "" ]; then
       EXC_GS_F_FLAG="--exc_gs_f {input.exc_gs_f}"
+    fi
+
+    if [ "{input.keep_ambient_gs_f}" != "" ]; then
+      KEEP_AMBIENT_GS_F_FLAG="--keep_ambient_gs_f {input.keep_ambient_gs_f}"
     fi
 
     if [ "{params.no_ambient}" = "True" ]; then
@@ -330,8 +337,10 @@ rule get_highly_variable_genes:
       {params.hvg_method} \
       {params.batch_var} \
       {params.n_hvgs} \
+      --gene_info_f {input.gene_info_f} \
       $NOAMBIENT_FLAG \
       $EXC_GS_F_FLAG \
+      $KEEP_AMBIENT_GS_F_FLAG \
       $AMBIENTGS_FLAG
     """
 

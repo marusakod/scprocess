@@ -1064,6 +1064,26 @@ def get_shiny_app_tag(config):
   raise KeyError("Config must contain either a 'project' or 'join' section")
 
 
+def _validate_hvg_gene_list_file(key, config, gtf_df):
+  gene_f    = _check_path_exists_in_project(config['hvg'][key], config, what = "file")
+  config['hvg'][key] = str(gene_f)
+
+  gene_df   = pl.read_csv(gene_f)
+  if not ((gene_df.columns == ['gene_id']) | (gene_df.columns == ['symbol'])):
+    raise KeyError(f"file specified in '{key}' must have exactly one column, called either 'gene_id' or 'symbol'")
+
+  gene_col  = gene_df.columns[0]
+  gene_vals = gene_df[ gene_col ]
+  if gene_vals.n_unique() < len(gene_vals):
+    raise ValueError(f"duplicated values found in file specified in '{key}'")
+
+  absent_vals = set(gene_vals) - set(gtf_df[ gene_col ])
+  if len(absent_vals) > 0:
+    raise ValueError(f"the following genes were specified in '{key}' but were not found in the reference transcriptome: {', '.join(absent_vals)}")
+
+  return gene_df
+
+
 # check parameters for hvgs
 def _check_hvg_parameters(config):
   # for hto/custom with only 1 pool, ambient gene detection is not possible
@@ -1081,30 +1101,28 @@ def _check_hvg_parameters(config):
         f"hvg_exclude_ambient_genes: false in your config."
       )
 
-  # check if any genes were specified to be excluded
-  if 'hvg_exclude_from_file' in config['hvg']:
-    # check file exists; a relative path is taken from the project directory,
-    # and the resolved path is stored for the rules
-    exc_f       = _check_path_exists_in_project(config['hvg']['hvg_exclude_from_file'], config, what = "file")
-    config['hvg']['hvg_exclude_from_file'] = str(exc_f)
+  # check if any genes were specified to be excluded, or kept despite being ambient
+  if 'hvg_exclude_from_file' in config['hvg'] or 'hvg_keep_ambient_from_file' in config['hvg']:
+    gtf_df  = pl.read_csv(config['mapping_af']['gene_info_f'], separator = "\t")
+    exc_df  = None
+    keep_df = None
 
-    # check file has correct columns
-    exc_df      = pl.read_csv(exc_f)
-    if not ((exc_df.columns == ['gene_id']) | (exc_df.columns == ['symbol'])):
-      raise KeyError("file specified in 'hvg_exclude_from_file' must have exactly one column, called either 'gene_id' or 'symbol'")
+    if 'hvg_exclude_from_file' in config['hvg']:
+      exc_df = _validate_hvg_gene_list_file('hvg_exclude_from_file', config, gtf_df)
 
-    # check for duplicates
-    gene_col    = exc_df.columns[0]
-    exc_vals    = exc_df[ gene_col ]
-    if exc_vals.n_unique() < len(exc_vals):
-      raise ValueError("duplicated values found in file specified in 'hvg_exclude_from_file'")
+    if 'hvg_keep_ambient_from_file' in config['hvg']:
+      keep_df = _validate_hvg_gene_list_file('hvg_keep_ambient_from_file', config, gtf_df)
 
-    # check values are in relevant ref genome
-    gtf_df      = pl.read_csv(config['mapping_af']['gene_info_f'], separator = "\t")
-    all_vals    = gtf_df[ gene_col ]
-    absent_vals = set(exc_vals) - set(all_vals)
-    if len(absent_vals) > 0:
-      raise ValueError(f"the following genes were specified in 'hvg_exclude_from_file' but were not found in the reference transcriptome: {', '.join(absent_vals)}")
+    # the two lists must be disjoint; convert to gene_id since each file may use either column
+    if exc_df is not None and keep_df is not None:
+      sym_to_id   = dict(zip(gtf_df['symbol'], gtf_df['gene_id']))
+      to_gene_ids = lambda df: (set(df[df.columns[0]]) if df.columns[0] == 'gene_id'
+        else {sym_to_id[v] for v in df[df.columns[0]]})
+      overlap     = to_gene_ids(exc_df) & to_gene_ids(keep_df)
+      if len(overlap) > 0:
+        raise ValueError(
+          f"the following genes appear in both 'hvg_exclude_from_file' and 'hvg_keep_ambient_from_file': "
+          f"{', '.join(sorted(overlap))}; these two lists must not overlap")
 
   # define dummy group names for all
   if config['hvg']['hvg_method'] == 'all':

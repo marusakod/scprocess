@@ -790,18 +790,20 @@ rule zoom_merge_stats_for_std_variance:
         
 rule zoom_get_highly_variable_genes:
   input:
-    std_var_stats_f = f'{zoom_dir}/{{zoom_name}}/standardized_variance_stats_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz', 
-    empty_gs_fs     = f'{zoom_dir}/{{zoom_name}}/edger_empty_genes_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz' 
+    std_var_stats_f = f'{zoom_dir}/{{zoom_name}}/standardized_variance_stats_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    empty_gs_fs     = f'{zoom_dir}/{{zoom_name}}/edger_empty_genes_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    gene_info_f     = config['mapping_af']['gene_info_f']
   output:
     hvg_f           = f'{zoom_dir}/{{zoom_name}}/hvg_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
   threads: 1
   retries: config['resources']['retries']
   params:
-    zoom_hvg_method   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_method'],
-    zoom_n_hvgs       = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_n_hvgs'],
-    batch_var         = BATCH_VAR,
-    zoom_exc_gs_f     = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_exclude_from_file'] if 'hvg_exclude_from_file' in ZOOM_PARAMS[wildcards.zoom_name]['hvg'] else [],
-    zoom_exc_ambient  = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_exclude_ambient_genes']
+    zoom_hvg_method      = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_method'],
+    zoom_n_hvgs          = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_n_hvgs'],
+    batch_var            = BATCH_VAR,
+    zoom_exc_gs_f        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_exclude_from_file'] if 'hvg_exclude_from_file' in ZOOM_PARAMS[wildcards.zoom_name]['hvg'] else [],
+    zoom_keep_ambient_gs_f = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_keep_ambient_from_file'] if 'hvg_keep_ambient_from_file' in ZOOM_PARAMS[wildcards.zoom_name]['hvg'] else [],
+    zoom_exc_ambient     = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_exclude_ambient_genes']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 
       'zoom_get_highly_variable_genes', 'memory', attempt),
@@ -820,10 +822,15 @@ rule zoom_get_highly_variable_genes:
     if [ "{params.zoom_exc_ambient}" = "True" ]; then
       NOAMBIENT_FLAG="--noambient"
     fi
-    # an omitted hvg_exclude_from_file is an empty list, which renders as ""
+    # an omitted hvg_exclude_from_file/hvg_keep_ambient_from_file is an empty list, which renders as ""
     EXC_GS_F_FLAG=""
     if [ "{params.zoom_exc_gs_f}" != "" ]; then
       EXC_GS_F_FLAG="--exc_gs_f {params.zoom_exc_gs_f}"
+    fi
+
+    KEEP_AMBIENT_GS_F_FLAG=""
+    if [ "{params.zoom_keep_ambient_gs_f}" != "" ]; then
+      KEEP_AMBIENT_GS_F_FLAG="--keep_ambient_gs_f {params.zoom_keep_ambient_gs_f}"
     fi
 
     python3 {scprocess_dir}/scripts/hvgs.py calculate_hvgs \
@@ -832,9 +839,11 @@ rule zoom_get_highly_variable_genes:
       {params.zoom_hvg_method} \
       {params.batch_var} \
       {params.zoom_n_hvgs} \
+      --gene_info_f {input.gene_info_f} \
       --empty_gs_f {input.empty_gs_fs} \
       $NOAMBIENT_FLAG \
-      $EXC_GS_F_FLAG
+      $EXC_GS_F_FLAG \
+      $KEEP_AMBIENT_GS_F_FLAG
     """
 
 
