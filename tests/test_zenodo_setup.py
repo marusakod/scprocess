@@ -102,7 +102,7 @@ def test_cellranger_download_is_independent(tmp_path, monkeypatch, setup_tools):
 def test_pinned_manifests_and_human_cns_v1_1_model(setup_tools):
   support = json.loads((ROOT / 'resources/scprocess_data.json').read_text())
   model = json.loads((ROOT / 'resources/xgboost/human_cns.json').read_text())
-  prefix = 'https://zenodo.org/records/24788834/files/'
+  prefix = 'https://zenodo.org/records/24904868/files/'
   assert support['url'] == prefix + 'scprocess_data_archive.tar.gz'
   assert len(support['files']) == 22
   assert all(name.startswith(('marker_genes/', 'gmt_pathways/')) for name in support['files'])
