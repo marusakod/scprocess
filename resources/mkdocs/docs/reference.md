@@ -241,6 +241,7 @@ This is an example config file for {{scrun}} with all parameters and their defau
       hvg_chunk_size: 2000
       hvg_exclude_ambient_genes: true
       hvg_exclude_from_file:
+      hvg_keep_ambient_from_file:
       hvg_metadata_split_var:
     integration:
       int_pca_method: bpcells
@@ -266,7 +267,6 @@ This is an example config file for {{scrun}} with all parameters and their defau
       cyc_density_percentile_grid: [0, 0.1, 0.3, 1, 3, 10, 100]
       cyc_bandwidth_multiplier: 1.0
       cyc_kde_grid_size: 500
-      cyc_seed: 20230308
       cyc_origin_manual:
     marker_genes:
       mkr_sel_res: 0.2
@@ -299,7 +299,6 @@ This is an example config file for {{scrun}} with all parameters and their defau
       min_cells_per_label: 20
       min_cells_expressed: 10
       gene_exclude_re: "(lincRNA|lncRNA|pseudogene|antisense)"
-      seed: 42
       use_gpu: false
       pass1_subsample: 0.632
       pass1_colsample_bytree: 0.1
@@ -419,6 +418,7 @@ This is an example config file for {{scrun}} with all parameters and their defau
       hvg_chunk_size: 2000
       hvg_exclude_ambient_genes: true
       hvg_exclude_from_file: /path/to/file/with/genes/to/exclude
+      hvg_keep_ambient_from_file: /path/to/file/with/genes/to/keep
       hvg_metadata_split_var: var1
     integration:
       int_pca_method: bpcells
@@ -444,7 +444,6 @@ This is an example config file for {{scrun}} with all parameters and their defau
       cyc_density_percentile_grid: [0, 0.1, 0.3, 1, 3, 10, 100]
       cyc_bandwidth_multiplier: 1.0
       cyc_kde_grid_size: 500
-      cyc_seed: 20230308
       cyc_origin_manual: [0.1, 0.2]
     marker_genes:
       mkr_sel_res: 0.2
@@ -477,7 +476,6 @@ This is an example config file for {{scrun}} with all parameters and their defau
       min_cells_per_label: 20
       min_cells_expressed: 10
       gene_exclude_re: "(lincRNA|lncRNA|pseudogene|antisense)"
-      seed: 42
       use_gpu: false
       pass1_subsample: 0.632
       pass1_colsample_bytree: 0.1
@@ -655,6 +653,7 @@ sample_id:
 * `hvg_n_hvgs`: number of HVGs to use for PCA.
 * `hvg_exclude_ambient_genes`: if `true`, genes enriched in empty droplets relative to cells will be excluded from highly variable genes selection.
 * `hvg_exclude_from_file`: path to CSV file with genes to be excluded from HVGs. Should be absolute or relative to `proj_dir`. File should contain one column, named either `gene_id` or `symbol`. Values in the column should all be present in reference genome.
+* `hvg_keep_ambient_from_file`: path to CSV file with genes that should not be excluded from HVG selection by `hvg_exclude_ambient_genes`, even if flagged as ambient. Should be absolute or relative to `proj_dir`. File should contain one column, named either `gene_id` or `symbol`. Values in the column should all be present in reference genome.
 * `hvg_chunk_size`: number of genes to use for each chunked matrix.
 
 ##### cell_cycle
@@ -664,7 +663,6 @@ sample_id:
 * `cyc_density_percentile_grid`: alternative density percentiles shown in the report.
 * `cyc_bandwidth_multiplier`: positive multiplier controlling how broadly neighbouring cells are grouped when estimating the density of cells the projection.
 * `cyc_kde_grid_size`: positive integer specifying the number of grid bins per axis used to evaluate the 2D kernel density estimate across the projection (an N × N grid).
-* `cyc_seed`: random seed for generating diagnostic plots.[**Change this default seed**?]
 
 ##### integration
 
@@ -682,9 +680,9 @@ sample_id:
 * `int_pca_method`: `bpcells` streams normalized, scaled expression data from disk for PCA. `in_memory` loads expression matrix into memory and computes PCA via `Scanpy` (CPU) or `RAPIDS-singlecell` (GPU, if `int_use_gpu` is set).
 * `int_use_gpu`: boolean; whether to use GPU acceleration (`RAPIDS-singlecell`). If GPU is not available, `Scanpy` will be used.
 * `int_sce_outs`: if `true` H5AD outputs will be converted to `SingleCellExperiment` objects and stored as RDS files.
-* `int_cell_cycle_correction`: (optional; omitted = no correction) Removes cell cycle-driven variation from each gene's expression before computing PCA, using every cell's `tricycle_theta` phase score (the sin/cos terms listed under `int_cell_cycle_harmonics` are the predictors). In both modes the coefficients are estimated from phase variation within each sample, so cell cycle-composition differences between samples never bias the fit. The two options differ only in what's subtracted afterward: `within_sample` removes just the within-sample phase effect, leaving each sample's average expression unchanged (real differences in cycling composition between samples are then resolved during integration). `global` also removes the part of the between-sample average difference attributable to differing cell-cycle composition; use it only if that dominates the leading PCs.
+* `int_cell_cycle_correction`: (optional; omitted = no correction) Removes cell cycle-driven variation from each gene's expression before computing PCA, using every cell's `tricycle_theta` phase score (the sin/cos terms listed under `int_cell_cycle_harmonics` are the predictors). In both modes the coefficients are estimated from phase variation within each sample, so cell cycle-composition differences between samples never bias the fit. The two options differ only in what's subtracted afterward: `within_sample` removes just the within-sample phase effect, leaving each sample's average expression. `global` also removes the part of the between-sample average difference attributable to differing cell-cycle composition; use it only if that dominates the leading PCs.
 * `int_cell_cycle_harmonics`: which variables are used to represent cell cycle phase in the regression. If set to 1, `sin(theta)`, `cos(theta)`; if set to 2 (default), also `sin(2*theta)`, `cos(2*theta)`. Choosing 1 fits a single wave around the cycle, with one peak and one trough; choosing 2 adds a second harmonic so each gene can have two peaks and troughs per cycle.
-* `int_cell_cycle_ridge_lambda`: ridge penalty shrinking the fitted cell cycle-correction's coefficients (see `int_cell_cycle_harmonics`) toward zero; larger values give a weaker, more conservative correction, and also protect against a degenerate fit when a sample/group has too few cells to estimate it from reliably. `0` disables shrinkage, and fully removes the estimated cell cycle effects; default is `0.1`.
+* `int_cell_cycle_ridge_lambda`: ridge penalty shrinking the fitted cell cycle-correction's coefficients (see `int_cell_cycle_harmonics`) toward zero; larger values give a weaker, more conservative correction, and also protect against a degenerate fit when a sample/group has too few cells to estimate it from reliably. `0` disables shrinkage, and fully removes the estimated cell cycle effects.
 
 ##### marker_genes
 
@@ -701,7 +699,7 @@ sample_id:
 * `mkr_custom_genesets`: a list of custom marker gene sets, each defined by a unique name and associated file path.
     + `name`: a string representing the name of the marker gene set
     + `file`: path to CSV file containing a list of genes in the marker gene set. Must contain column `label` (marker gene category), and `symbol` and/or `ensembl_id`. If not speficied `scprocess` will look for file `$SCPROCESS_DATA_DIR/marker_genes/{name}.csv`
-* `mkr_dispersion_use_clusters`: boolean specifying whether to include cluster membership when estimating variation between samples. [**Where is this parameter relevant??**]
+* `mkr_dispersion_use_clusters`: boolean specifying whether to include cluster membership when estimating variation between samples.
 
 
 ##### label_celltypes
@@ -734,10 +732,10 @@ sample_id:
 * `label_specs_f` (optional): CSV file with one row per label, listed in the desired display order. Required column: `label`. Optional columns: `colour` and `coarse_label`.
 * `coarse_label_specs_f`: CSV file with one row per coarse group, listed in the desired display order. Required column: `coarse_label`. Optional column: `coarse_colour`. Requires a coarse mapping in `label_specs_f`.
 * `cluster_majority_vote_resolution`: a clustering resolution at which each cluster's most frequent training label is assigned to all cells in that cluster. Omit to keep the original labels.
-* `cluster_majority_vote_min_purity`: minimum fraction of labelled training cells that must share the most frequent label before it is assigned to the cluster. [**Only training cells are used for the vote, so validation and test labels do not affect the decision.**]
+* `cluster_majority_vote_min_purity`: minimum fraction of labelled training cells that must share the most frequent label before it is assigned to the cluster.
 * `excluded_labels`: labels to exclude from training.
 * `min_cells_per_label`: minimum number of cells required to keep a label for training. Labels with fewer cells are excluded.
-* `test_group_var`: metadata column (or `sample_id`, `project_id`) that defines the values to hold out completely from training and validation. Must be supplied together with `test_groups`.
+* `test_group_var`: metadata column (or `project_id` for {{scjoin}}) that defines the values to hold out completely from training and validation. Must be supplied together with `test_groups`.
 * `test_groups`: values of `test_group_var`.
 * `validation_group_var`: metadata column that defines the groups kept together when splitting data for validation. Default is the variable that was used for batch correction, `int_batch_var` (`sample_id` for a join).
 * `validation_fraction`: fraction of groups assigned to the validation set.
@@ -750,7 +748,6 @@ sample_id:
 * `gain_threshold`: fraction of total gain from the first fit that the selected genes must account for.
 * `min_genes`: lower limit on the number of selected genes.
 * `max_genes`: upper limit on the number of selected genes.
-* `seed`: random seed for reproducibility.
 * `use_gpu`: whether to train on a GPU.
 * `xgboost_tag`: name used in model filenames. If omitted, the file prefix is `xgboost_{full_tag}` for a project or `xgboost_{join.name}` for a join.
 * `pass1_subsample`: fraction of training cells sampled for each boosting round in the first fit.
@@ -762,8 +759,7 @@ sample_id:
 * `pass2_learning_rate`: contribution of each added tree to the predictions in the final fit.
 * `pass2_nrounds`: maximum number of boosting rounds in the final fit.
 * `pass2_early_stopping`: stop the final fit after this many rounds without improvement in validation performance.
-[**these need further review**]
-* `downsample_copies`: shallow copies per selected training and validation cell; `0` disables this. `1` is a good starting point.
+* `downsample_copies`: how many copies with downsampled counts to make from each selected training and validation cell; `0` disables downsampling.
 * `downsample_min_umis`: start of range of copy depths in UMIs.
 * `downsample_max_umis`: end of range of copy depths in UMIs.
 
@@ -777,13 +773,13 @@ sample_id:
 * `metadata_vars`: metadata variables to include in the app's plots. If not specified, project-level `metadata_vars` are used.
 * `metadata_labels`: display labels for metadata variables. Keys are column names, values are display labels. Variables not listed keep their column name as the label.
 * `metadata_combns`: list of metadata variable pairs to display as combined groupings. Each element should be a two-element list of variable names from `metadata_vars`.
-* `home_md`: path to a Markdown file used as the landing page content. Should be absolute or relative to `proj_dir`.[**Is that true for join**?]
+* `home_md`: path to a Markdown file used as the landing page content. Should be absolute or relative to `proj_dir`.
 * `annotation_csv`: path to a CSV file with columns `cluster`, `cluster_name`, and optionally `colour`, defining display names, order, and colours for clusters. Should be absolute or relative to `proj_dir`.
 * `cluster_palette`: name of colour palette applied to clusters when `annotation_csv` is not provided. Accepts any name from the Supported colour palettes list.
 * `metadata_palettes`: per-variable colour palette configuration. Each key is a metadata variable name; the value can be:
     - a palette name (string)
     - an explicit colour list (array)
-    - an object with optional `palette`, `colours`, and `values` keys (the `values` list controls level ordering; defaults to frequency order)[**This needs examples**]
+    - an object with optional `palette`, `colours`, and `values` keys (the `values` list controls level ordering; defaults to frequency order)
 
 ??? info "Supported colour palettes"
 
@@ -1074,7 +1070,7 @@ Additional parameters include:
 
 The config file for {{scjoin}} requires `join` and `projects` section and can optionally contain `hvg`, `integration`, `marker_genes`, `label_celltypes`, `train_xgboost`, and `shiny` sections with same parameters as the {{scrun}} config file, with the following exceptions:
 
-* `hvg`: `hvg_method`, `hvg_chunk_size`, `hvg_exclude_ambient_genes`, `hvg_exclude_from_file`,and `hvg_metadata_split_var` are not available
+* `hvg`: `hvg_method`, `hvg_chunk_size`, `hvg_exclude_ambient_genes`, `hvg_exclude_from_file`, `hvg_keep_ambient_from_file`, and `hvg_metadata_split_var` are not available
 * `integration`: `int_dbl_res`, `int_dbl_cl_prop`, `int_dbl_threshold_method` and `int_sce_outs` are not available; `int_batch_var` can only be `[sample_id]` (default) or `[sample_id, project_id]`, the latter also correcting for differences between source projects
 * `label_celltypes`: `min_cl_size` is not available
 * `marker_genes`: `mkr_adjust_project_id` is specific to {{scjoin}}: boolean specifying whether the marker gene model fits a `project_id` term alongside `cluster`, correcting for systematic baseline differences between source projects when computing markers from the joint pseudobulks. Default: `false`.

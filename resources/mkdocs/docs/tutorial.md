@@ -65,14 +65,14 @@ for file in \
   GSM8612258_SRR31256780_raw_data.tar.gz \
   GSM8612262_SRR31256771_raw_data.tar.gz \
   GSM8612261_SRR31256774_raw_data.tar.gz; do
-  wget -c --show-progress -P data/fastqs "https://zenodo.org/records/24788834/files/$file"
+  wget -c --show-progress -P data/fastqs "https://zenodo.org/records/24904868/files/$file"
 done
 
 # extract raw sequencing files
 for file in data/fastqs/GSM*.tar.gz; do tar -xzvf "$file" -C data/fastqs && rm "$file"; done
 
 # download sample metadata into data/metadata
-wget -P data/metadata https://zenodo.org/records/24788834/files/test_project_metadata.csv
+wget -P data/metadata https://zenodo.org/records/24904868/files/test_project_metadata.csv
 ```
 
 With `ls data/fastqs` you should be able to see the following files:
@@ -151,7 +151,7 @@ marker_genes:
     - name: mouse_brain
 label_celltypes:
  - labeller: celltypist
-    model: Mouse_Whole_Brain
+  model: Mouse_Whole_Brain
 ```
 
 ### Running {{sc}}
@@ -163,73 +163,6 @@ scprocess run config-test_project.yaml
 ```
 
 Consider adding a `-n` or `--dry-run` flag to this command to verify the setup and get a list of all tasks {{sc}} will perform (see the [Usage](usage.md#4-run-the-analysis) section for more details).
-
-??? note "{{sc}} dry run output for the tutorial dataset"
-
-    If `--dry-run` flag is used with the {{scrun}} command you will see a detailed list of all steps that will be executed. This is the summary: 
-
-    ```bash 
-    Job stats:
-    job                                      count
-    -------------------------------------  -------
-    all                                          1
-    calc_marker_hvgs                             1
-    calculate_ambient_genes                      1
-    check_qc_quality                             1
-    classify_additional_doublets                 1
-    collect_chemistry_stats                      1
-    create_doublets_hvg_matrix                   1
-    create_hvg_matrix                            1
-    get_ambient_run_statistics                   1
-    get_barcode_qc_metrics                       4
-    get_highly_variable_genes                    1
-    get_qc_sample_statistics                     1
-    get_stats_for_std_variance_for_sample        4
-    make_clean_h5ad_paths_yaml                   1
-    make_clean_h5ads                             4
-    make_empty_pb_input_df                       1
-    make_hvg_df                                  1
-    make_marker_pseudobulks                      1
-    make_one_pb_cells                            4
-    make_one_pb_empty                            4
-    make_qc_thresholds_csv                       1
-    make_runs_to_batches_df                      1
-    make_tmp_csr_matrix                          1
-    make_tmp_pb_cells_df                         1
-    merge_doublet_diagnostics                    1
-    merge_pb_cells                               1
-    merge_pb_empty                               1
-    merge_qc                                     1
-    merge_rowdata                                1
-    merge_sample_std_var_stats                   1
-    pca_singlets_only                            1
-    pca_with_doublets                            1
-    prepare_marker_plot_data                     1
-    prepare_marker_pseudobulks                   1
-    render_html_ambient                          1
-    render_html_hvgs                             1
-    render_html_integration                      1
-    render_html_mapping                          1
-    render_html_marker_genes                     1
-    render_html_qc                               1
-    run_decontx                                  4
-    run_fgsea                                    1
-    run_integration                              1
-    run_mapping                                  4
-    run_marker_genes                             1
-    run_qc_one_run                               4
-    save_alevin_to_h5                            4
-    total                                       74
-
-    Reasons:
-        (check individual jobs above for details)
-        input files updated by another job:
-            all, calc_marker_hvgs, calculate_ambient_genes, check_qc_quality, classify_additional_doublets, collect_chemistry_stats, create_doublets_hvg_matrix, create_hvg_matrix, get_ambient_run_statistics, get_barcode_qc_metrics, get_highly_variable_genes, get_qc_sample_statistics, get_stats_for_std_variance_for_sample, make_clean_h5ad_paths_yaml, make_clean_h5ads, make_empty_pb_input_df, make_hvg_df, make_marker_pseudobulks, make_one_pb_cells, make_one_pb_empty, make_tmp_csr_matrix, make_tmp_pb_cells_df, merge_doublet_diagnostics, merge_pb_cells, merge_pb_empty, merge_qc, merge_rowdata, merge_sample_std_var_stats, pca_singlets_only, pca_with_doublets, prepare_marker_plot_data, prepare_marker_pseudobulks, render_html_ambient, render_html_hvgs, render_html_integration, render_html_mapping, render_html_marker_genes, render_html_qc, run_decontx, run_fgsea, run_integration, run_marker_genes, run_qc_one_run, save_alevin_to_h5
-        output files have to be generated:
-            calc_marker_hvgs, calculate_ambient_genes, check_qc_quality, classify_additional_doublets, collect_chemistry_stats, create_doublets_hvg_matrix, create_hvg_matrix, get_ambient_run_statistics, get_barcode_qc_metrics, get_highly_variable_genes, get_qc_sample_statistics, get_stats_for_std_variance_for_sample, make_clean_h5ad_paths_yaml, make_clean_h5ads, make_empty_pb_input_df, make_hvg_df, make_marker_pseudobulks, make_one_pb_cells, make_one_pb_empty, make_qc_thresholds_csv, make_runs_to_batches_df, make_tmp_csr_matrix, make_tmp_pb_cells_df, merge_doublet_diagnostics, merge_pb_cells, merge_pb_empty, merge_qc, merge_rowdata, merge_sample_std_var_stats, pca_singlets_only, pca_with_doublets, prepare_marker_plot_data, prepare_marker_pseudobulks, render_html_ambient, render_html_hvgs, render_html_integration, render_html_mapping, render_html_marker_genes, render_html_qc, run_decontx, run_fgsea, run_integration, run_mapping, run_marker_genes, run_qc_one_run, save_alevin_to_h5
-    This was a dry-run (flag -n). The order of jobs does not reflect the order of execution.
-    The run involves checkpoint jobs, which will result in alteration of the DAG of jobs (e.g. adding more jobs) after their completion.
-    ```
 
 ### Zooming in 
 
@@ -352,7 +285,7 @@ for file in \
   run2_rna_raw_data.tar.gz \
   run1_hto_raw_data.tar.gz \
   run2_hto_raw_data.tar.gz; do
-  wget -c --show-progress -P data/fastqs "https://zenodo.org/records/24788834/files/$file"
+  wget -c --show-progress -P data/fastqs "https://zenodo.org/records/24904868/files/$file"
 done
 
 # extract gene expression sequening files
@@ -362,10 +295,10 @@ for file in data/fastqs/run*_rna*.tar.gz; do tar -xzvf "$file" -C data/fastqs/rn
 for file in data/fastqs/run*_hto*.tar.gz; do tar -xzvf "$file" -C data/fastqs/hto && rm "$file"; done
 
 # download sample metadata into data/metadata
-wget -P data/metadata https://zenodo.org/records/24788834/files/multiplexed_test_project_metadata.csv
+wget -P data/metadata https://zenodo.org/records/24904868/files/multiplexed_test_project_metadata.csv
 
 # dowload feature reference file into data/metadata
-wget -P data/metadata https://zenodo.org/records/24788834/files/multiplexed_test_project_feature_ref.csv
+wget -P data/metadata https://zenodo.org/records/24904868/files/multiplexed_test_project_feature_ref.csv
 ```
 
 With `ls data/fastqs/rna` you should be able to see the following files:
@@ -608,8 +541,8 @@ multiplexing:
   demux_type: flex
 qc:
   qc_max_mito: 0.1
-  qc_min_splice: 0.10
-  qc_max_splice: 0.99
+  qc_min_splice: 0.05
+  qc_max_splice: 0.25
 ```
 
 In addition to parameters common to both 10x assay types we have to set Flex-specific paramaters highlighted below:
@@ -630,8 +563,8 @@ multiplexing:
   demux_type: flex
 qc:
   qc_max_mito: 0.1
-  qc_min_splice: 0.10
-  qc_max_splice: 0.99
+  qc_min_splice: 0.05
+  qc_max_splice: 0.25
 ```
 
 ### Running {{sc}}

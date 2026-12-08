@@ -790,18 +790,20 @@ rule zoom_merge_stats_for_std_variance:
         
 rule zoom_get_highly_variable_genes:
   input:
-    std_var_stats_f = f'{zoom_dir}/{{zoom_name}}/standardized_variance_stats_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz', 
-    empty_gs_fs     = f'{zoom_dir}/{{zoom_name}}/edger_empty_genes_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz' 
+    std_var_stats_f = f'{zoom_dir}/{{zoom_name}}/standardized_variance_stats_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    empty_gs_fs     = f'{zoom_dir}/{{zoom_name}}/edger_empty_genes_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    gene_info_f     = config['mapping_af']['gene_info_f']
   output:
     hvg_f           = f'{zoom_dir}/{{zoom_name}}/hvg_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
   threads: 1
   retries: config['resources']['retries']
   params:
-    zoom_hvg_method   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_method'],
-    zoom_n_hvgs       = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_n_hvgs'],
-    batch_var         = BATCH_VAR,
-    zoom_exc_gs_f     = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_exclude_from_file'] if 'hvg_exclude_from_file' in ZOOM_PARAMS[wildcards.zoom_name]['hvg'] else [],
-    zoom_exc_ambient  = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_exclude_ambient_genes']
+    zoom_hvg_method      = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_method'],
+    zoom_n_hvgs          = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_n_hvgs'],
+    batch_var            = BATCH_VAR,
+    zoom_exc_gs_f        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_exclude_from_file'] if 'hvg_exclude_from_file' in ZOOM_PARAMS[wildcards.zoom_name]['hvg'] else [],
+    zoom_keep_ambient_gs_f = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_keep_ambient_from_file'] if 'hvg_keep_ambient_from_file' in ZOOM_PARAMS[wildcards.zoom_name]['hvg'] else [],
+    zoom_exc_ambient     = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_exclude_ambient_genes']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 
       'zoom_get_highly_variable_genes', 'memory', attempt),
@@ -820,10 +822,15 @@ rule zoom_get_highly_variable_genes:
     if [ "{params.zoom_exc_ambient}" = "True" ]; then
       NOAMBIENT_FLAG="--noambient"
     fi
-    # an omitted hvg_exclude_from_file is an empty list, which renders as ""
+    # an omitted hvg_exclude_from_file/hvg_keep_ambient_from_file is an empty list, which renders as ""
     EXC_GS_F_FLAG=""
     if [ "{params.zoom_exc_gs_f}" != "" ]; then
       EXC_GS_F_FLAG="--exc_gs_f {params.zoom_exc_gs_f}"
+    fi
+
+    KEEP_AMBIENT_GS_F_FLAG=""
+    if [ "{params.zoom_keep_ambient_gs_f}" != "" ]; then
+      KEEP_AMBIENT_GS_F_FLAG="--keep_ambient_gs_f {params.zoom_keep_ambient_gs_f}"
     fi
 
     python3 {scprocess_dir}/scripts/hvgs.py calculate_hvgs \
@@ -832,9 +839,11 @@ rule zoom_get_highly_variable_genes:
       {params.zoom_hvg_method} \
       {params.batch_var} \
       {params.zoom_n_hvgs} \
+      --gene_info_f {input.gene_info_f} \
       --empty_gs_f {input.empty_gs_fs} \
       $NOAMBIENT_FLAG \
-      $EXC_GS_F_FLAG
+      $EXC_GS_F_FLAG \
+      $KEEP_AMBIENT_GS_F_FLAG
     """
 
 
@@ -1322,7 +1331,6 @@ rule zoom_train_xgboost_prepare:
     train_cells_per_label             = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['train_cells_per_label'],
     validation_cells_per_label        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_cells_per_label'],
     min_cells_per_label               = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['min_cells_per_label'],
-    seed                             = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['seed'],
     batch_var = BATCH_VAR,
     is_join   = 0,
   threads: 1
@@ -1353,7 +1361,7 @@ rule zoom_train_xgboost_prepare:
       --train_cells_per_label {params.train_cells_per_label:q} \
       --validation_cells_per_label {params.validation_cells_per_label:q} \
       --min_cells_per_label {params.min_cells_per_label:q} \
-      --seed {params.seed:q} --training_metadata_f {output.training_metadata_f:q} \
+      --training_metadata_f {output.training_metadata_f:q} \
       --coverage_f {output.coverage_f:q} --counts_f {output.counts_f:q}
     """
 
@@ -1378,7 +1386,6 @@ rule zoom_train_xgboost_train:
     use_gpu                = lambda wildcards: int(ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['use_gpu']),
     gene_exclude_re        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost'].get('gene_exclude_re') or '',
     min_cells_expressed    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['min_cells_expressed'],
-    seed                   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['seed'],
     pass1_subsample        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['pass1_subsample'],
     pass1_colsample_bytree = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['pass1_colsample_bytree'],
     pass1_learning_rate    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['pass1_learning_rate'],
@@ -1416,7 +1423,6 @@ rule zoom_train_xgboost_train:
       --use_gpu {params.use_gpu:q} \
       --gene_exclude_re={params.gene_exclude_re:q} \
       --min_cells_expressed {params.min_cells_expressed:q} \
-      --seed {params.seed:q} \
       --pass1_subsample {params.pass1_subsample:q} \
       --pass1_colsample_bytree {params.pass1_colsample_bytree:q} \
       --pass1_learning_rate {params.pass1_learning_rate:q} \
@@ -1578,8 +1584,7 @@ rule zoom_train_xgboost_depth_evaluation:
   output:
     depth_evaluation_f  = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_depth_evaluation.csv.gz'
   params:
-    batch_var = BATCH_VAR,
-    seed      = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['seed']
+    batch_var = BATCH_VAR
   threads: 4
   retries: config['resources']['retries']
   resources:
@@ -1603,7 +1608,6 @@ rule zoom_train_xgboost_depth_evaluation:
       --cls_f               {input.cls_f:q} \
       --genes_f             {input.genes_f:q} \
       --output_f            {output.depth_evaluation_f:q} \
-      --seed                {params.seed} \
       --n_cores             {threads}
     """
 

@@ -1518,8 +1518,10 @@ if __name__ == '__main__':
 
   prepare.add_argument('--test_group_var')
 
-  for name in ('train_cells_per_label', 'validation_cells_per_label', 'min_cells_per_label', 'seed'):
+  for name in ('train_cells_per_label', 'validation_cells_per_label', 'min_cells_per_label'):
     prepare.add_argument('--' + name, required = True, type = int)
+
+  prepare.add_argument('--seed', type = int, default = 42)
 
   for name in ('cluster_majority_vote_min_purity', 'validation_fraction'):
     prepare.add_argument('--' + name, required = True, type = float)
@@ -1537,10 +1539,12 @@ if __name__ == '__main__':
   for name in ('training_metadata_f', 'h5ads_yaml', 'output_dir', 'batch_var', 'xgboost_tag', 'gene_exclude_re'):
     fit.add_argument('--' + name, required = True)
 
-  for name in ('n_cores', 'seed', 'min_cells_expressed', 'min_genes', 'max_genes',
+  for name in ('n_cores', 'min_cells_expressed', 'min_genes', 'max_genes',
     'pass1_nrounds', 'pass1_early_stopping', 'pass2_nrounds', 'pass2_early_stopping',
     'downsample_copies', 'downsample_min_umis', 'downsample_max_umis'):
     fit.add_argument('--' + name, required = True, type = int)
+
+  fit.add_argument('--seed', type = int, default = 42)
 
   for name in ('pass1_subsample', 'pass1_colsample_bytree', 'pass1_learning_rate',
     'pass2_colsample_bytree', 'pass2_learning_rate', 'gain_threshold'):
@@ -1568,8 +1572,8 @@ if __name__ == '__main__':
   for name in ('training_metadata_f', 'h5ads_yaml', 'batch_var', 'model_f', 'cls_f', 'genes_f', 'output_f'):
     depth.add_argument('--' + name, required = True)
 
-  for name in ('n_cores', 'seed'):
-    depth.add_argument('--' + name, required = True, type = int)
+  depth.add_argument('--n_cores', required = True, type = int)
+  depth.add_argument('--seed', type = int, default = 42)
 
   args    = vars(parser.parse_args())
   command = args.pop('command')

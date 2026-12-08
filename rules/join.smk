@@ -1110,7 +1110,6 @@ if DO_TRAIN_XGB:
       train_cells_per_label            = _join_xgb_cfg['train_cells_per_label'],
       validation_cells_per_label       = _join_xgb_cfg['validation_cells_per_label'],
       min_cells_per_label              = _join_xgb_cfg['min_cells_per_label'],
-      seed                             = _join_xgb_cfg['seed'],
       batch_var                        = 'sample_id',
       is_join                          = 1,
     threads: 1
@@ -1141,7 +1140,7 @@ if DO_TRAIN_XGB:
         --train_cells_per_label {params.train_cells_per_label:q} \
         --validation_cells_per_label {params.validation_cells_per_label:q} \
         --min_cells_per_label {params.min_cells_per_label:q} \
-        --seed {params.seed:q} --training_metadata_f {output.training_metadata_f:q} \
+        --training_metadata_f {output.training_metadata_f:q} \
         --coverage_f {output.coverage_f:q} --counts_f {output.counts_f:q}
       """
 
@@ -1166,7 +1165,6 @@ if DO_TRAIN_XGB:
       use_gpu                = int(_join_xgb_cfg['use_gpu']),
       gene_exclude_re        = _join_xgb_cfg.get('gene_exclude_re') or '',
       min_cells_expressed    = _join_xgb_cfg['min_cells_expressed'],
-      seed                   = _join_xgb_cfg['seed'],
       pass1_subsample        = _join_xgb_cfg['pass1_subsample'],
       pass1_colsample_bytree = _join_xgb_cfg['pass1_colsample_bytree'],
       pass1_learning_rate    = _join_xgb_cfg['pass1_learning_rate'],
@@ -1202,7 +1200,6 @@ if DO_TRAIN_XGB:
         --use_gpu {params.use_gpu:q} \
         --gene_exclude_re={params.gene_exclude_re:q} \
         --min_cells_expressed {params.min_cells_expressed:q} \
-        --seed {params.seed:q} \
         --pass1_subsample {params.pass1_subsample:q} \
         --pass1_colsample_bytree {params.pass1_colsample_bytree:q} \
         --pass1_learning_rate {params.pass1_learning_rate:q} \
@@ -1302,8 +1299,7 @@ if DO_TRAIN_XGB:
     output:
       depth_evaluation_f  = f'{join_xgb_dir}/{_join_xgb_ref_tag}_depth_evaluation.csv.gz'
     params:
-      batch_var = 'sample_id',
-      seed      = _join_xgb_cfg['seed']
+      batch_var = 'sample_id'
     threads: 4
     retries: config['resources']['retries']
     resources:
@@ -1325,7 +1321,6 @@ if DO_TRAIN_XGB:
         --cls_f               {input.cls_f:q} \
         --genes_f             {input.genes_f:q} \
         --output_f            {output.depth_evaluation_f:q} \
-        --seed                {params.seed} \
         --n_cores             {threads}
       """
 

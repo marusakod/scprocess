@@ -490,6 +490,14 @@ get_annotated_cells <- function(report_data, split_code, coarse) {
 }
 
 
+# Cell groups (e.g. train/validation/test) that have at least one annotated cell for this
+# view; a group with none (e.g. no test cells were held out) gets no tab at all.
+get_populated_xgboost_groups <- function(report_data, coarse) {
+  split_codes = names(XGBOOST_CELL_GROUPS)
+  split_codes[sapply(split_codes, function(s) nrow(get_annotated_cells(report_data, s, coarse)) > 0)]
+}
+
+
 plot_xgboost_pred_true_umap <- function(report_data, coarse) {
   return(plot_pred_true_umap(report_data$val_dt, coarse = coarse,
     label_colours = get_label_colours(report_data, coarse)))

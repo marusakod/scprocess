@@ -211,7 +211,9 @@ rule save_index_parameters_csv:
 
 rule download_celltypist_models:
   output:
-    models_f  = f'{SCDATA_DIR}/celltypist/celltypist_models.csv'
+    models_f  = f'{SCDATA_DIR}/celltypist/celltypist_models.csv',
+    mwb_label_specs_f        = f'{SCDATA_DIR}/celltypist/Mouse_Whole_Brain_label_specs.csv',
+    mwb_coarse_label_specs_f = f'{SCDATA_DIR}/celltypist/Mouse_Whole_Brain_coarse_label_specs.csv'
   conda:
     '../envs/label_celltypes/label_celltypes.yaml'
   threads: 1

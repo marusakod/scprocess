@@ -30,25 +30,25 @@ URLS_10X_REFS = {
   'mouse_2024': "https://cf.10xgenomics.com/supp/cell-exp/refdata-gex-GRCm39-2024-A.tar.gz"
 }
 URLS_GTF_TXTS = { 
-  'human_2020': "https://zenodo.org/records/24788834/files/human_2020_rrna_genes_gtf.txt.gz",
-  'human_2024': "https://zenodo.org/records/24788834/files/human_2024_rrna_genes_gtf.txt.gz",
-  'mouse_2020': "https://zenodo.org/records/24788834/files/mouse_2020_rrna_genes_gtf.txt.gz",
-  'mouse_2024': "https://zenodo.org/records/24788834/files/mouse_2024_rrna_genes_gtf.txt.gz"
+  'human_2020': "https://zenodo.org/records/24904868/files/human_2020_rrna_genes_gtf.txt.gz",
+  'human_2024': "https://zenodo.org/records/24904868/files/human_2024_rrna_genes_gtf.txt.gz",
+  'mouse_2020': "https://zenodo.org/records/24904868/files/mouse_2020_rrna_genes_gtf.txt.gz",
+  'mouse_2024': "https://zenodo.org/records/24904868/files/mouse_2024_rrna_genes_gtf.txt.gz"
 }
 URLS_ZEN_IDXS = { 
-  'human_2020': "https://zenodo.org/records/24788834/files/alevin-idx_human_2020_rrna.tar.gz",
-  'human_2024': "https://zenodo.org/records/24788834/files/alevin-idx_human_2024_rrna.tar.gz",
-  'mouse_2020': "https://zenodo.org/records/24788834/files/alevin-idx_mouse_2020_rrna.tar.gz",
-  'mouse_2024': "https://zenodo.org/records/24788834/files/alevin-idx_mouse_2024_rrna.tar.gz"
+  'human_2020': "https://zenodo.org/records/24904868/files/alevin-idx_human_2020_rrna.tar.gz",
+  'human_2024': "https://zenodo.org/records/24904868/files/alevin-idx_human_2024_rrna.tar.gz",
+  'mouse_2020': "https://zenodo.org/records/24904868/files/alevin-idx_mouse_2020_rrna.tar.gz",
+  'mouse_2024': "https://zenodo.org/records/24904868/files/alevin-idx_mouse_2024_rrna.tar.gz"
 }
 
 TENX_PROBE_SET_NAMES = ['human_v1', 'mouse_v1', 'human_v2', 'mouse_v2']
 
 URLS_PROBE_GTF_TXTS = {
-  'human_v1': "https://zenodo.org/records/24788834/files/human_2024_rrna_genes_gtf.txt.gz",
-  'human_v2': "https://zenodo.org/records/24788834/files/human_2024_rrna_genes_gtf.txt.gz",
-  'mouse_v1': "https://zenodo.org/records/24788834/files/mouse_2024_rrna_genes_gtf.txt.gz",
-  'mouse_v2': "https://zenodo.org/records/24788834/files/mouse_2024_rrna_genes_gtf.txt.gz"
+  'human_v1': "https://zenodo.org/records/24904868/files/human_2024_rrna_genes_gtf.txt.gz",
+  'human_v2': "https://zenodo.org/records/24904868/files/human_2024_rrna_genes_gtf.txt.gz",
+  'mouse_v1': "https://zenodo.org/records/24904868/files/mouse_2024_rrna_genes_gtf.txt.gz",
+  'mouse_v2': "https://zenodo.org/records/24904868/files/mouse_2024_rrna_genes_gtf.txt.gz"
 }
 
 TENX_PROBE_SET_MITOS = {
