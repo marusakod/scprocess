@@ -36,7 +36,7 @@ report_data = load_xgboost_report_data(
   depth_evaluation_f = "${depth_evaluation_f}", integration_f = "${integration_f}")
 ```
 
-This report provides plots to asses the accuracy and key predictive genes of the `${ref_tag}` `XGBoost` classifier. Prior to training, cells were partitioned into ${split_names_txt}. ${validation_set_txt} ${test_set_txt} Up to `${train_cells_per_label}` cells per label were used for training and up to `${validation_cells_per_label}` for validation.
+This report provides plots to assess the accuracy and key predictive genes of the `${ref_tag}` `XGBoost` classifier. Prior to training, cells were partitioned into ${split_names_txt}. ${validation_set_txt} ${test_set_txt} Up to `${train_cells_per_label}` cells per label were used for training and up to `${validation_cells_per_label}` for validation.
 
 If a mapping of training labels into broader, coarse groups is available, the report shows plots for both annotation levels.
 
@@ -80,7 +80,8 @@ for (view in report_data$label_views) {
 ## Evaluation metrics by label {.tabset}
 
 The table below shows the following metrics for each label:
-* N: is the number of reference cells for each label.
+
+* N: the number of reference cells for each label.
 * Precision: of cells predicted to have this label, what fraction match the reference?
 * Recall: of cells with this reference label, what fraction were recovered?
 * F1: combines precision and recall, penalising a low value in either.
@@ -114,7 +115,7 @@ for (view in report_data$label_views) {
 
 ## Full-data evaluation
 
-This section instead reports predictions for every cell in the full dataset including:
+This section reports predictions for every cell in the full dataset including:
 
 * **Train:** selected cells used to fit the model; up to `${train_cells_per_label}` for each label.
 * **Validation:** cells from separate groups, used to decide when to stop training; up to `${validation_cells_per_label}` for each label.
@@ -150,9 +151,9 @@ Each tab shows one group of cells on the UMAP, coloured by predicted label, with
 
 ```{r fulldata_umap, fig.height=9, fig.width=12, results='asis'}
 for (view in report_data$label_views) {
-  cat('\n\n###', view, '{.tabset}\n\n')
+  cat('\n\n####', view, '{.tabset}\n\n')
   for (split_code in get_xgboost_umap_groups(report_data)) {
-    cat('\n\n####', get_xgboost_group_title(report_data, split_code), '\n\n')
+    cat('\n\n#####', get_xgboost_group_title(report_data, split_code), '\n\n')
     print_xgboost_fulldata_umap(report_data, split_code, coarse = view == 'Coarse')
   }
 }
@@ -160,9 +161,9 @@ for (view in report_data$label_views) {
 
 ## Accuracy at lower sequencing depth {.tabset}
 
-Applying a classifier on datasets with lower sequencing depth than the original dataset can result in less accurate predictions. The following section provides plots to assess how sequencing depth influences model accuracy.
+Applying a classifier on datasets with lower sequencing depth than the training dataset can result in less accurate predictions. The following section provides plots to assess how sequencing depth influences model accuracy.
 
-Up to `r XGBOOST_DEPTH_EVALUATION_CELLS_PER_LABEL` cells per label with more than `r format(XGBOOST_DEPTH_EVALUATION_MIN_UMIS, big.mark = ',')` UMIs are randomly downsampled to fixed target depths. For these cells, the plots below show whether classification accuracy drops as a function of sequencing depth. Downsampling prioritizes cells not used for training; if the number of those cells is insufficient, fitted cells are added to reach the target.
+Up to `r XGBOOST_DEPTH_EVALUATION_CELLS_PER_LABEL` cells per label with more than `r format(XGBOOST_DEPTH_EVALUATION_MIN_UMIS, big.mark = ',')` UMIs are randomly downsampled to fixed target depths. For these cells, the plots below show whether classification accuracy drops as a function of sequencing depth. Downsampling prioritizes cells not used for training; if the number of those cells is insufficient, fitted cells are added to reach the target number.
 
 The **Overall** tab pools the cells not used for fitting${overall_lines_txt}. In the **By label** tab separate lines are shown for each label; names of labels whose accuracy drops below `r scales::percent(XGBOOST_DEPTH_HIGHLIGHT_ACCURACY)` at any depth are displayed. Dashed lines include fitted cells. The confusion matrix shows calls for all downsampled cells.
 

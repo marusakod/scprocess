@@ -584,10 +584,10 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
     has_test = nzchar(params_ls$test_group_var)
     params_ls$split_names_txt = if (has_test) "training, validation and test sets" else "training and validation sets"
     params_ls$validation_set_txt = sprintf(
-      "Validation cells, held out using `%s` groups, influence training (e.g. by determining early stopping during boosting).",
+      "Validation cells, held out based on the `%s` variable, influence training (e.g. by determining early stopping during boosting).",
       params_ls$validation_group_var)
     params_ls$test_set_txt = if (has_test) sprintf(
-      "Test cells, held out using `%s` groups (%s), are only used for diagnostic plots and evaluation.",
+      "Test cells, held out based on the `%s` variable (%s), are only used for diagnostic plots and evaluation.",
       params_ls$test_group_var, gsub(',', ', ', params_ls$test_groups)
     ) else "No test cells were held out (`test_group_var`/`test_groups` were not set), so this report has no independent test-set evaluation."
     params_ls$metrics_test_txt = if (has_test) paste(
