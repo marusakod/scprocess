@@ -678,6 +678,12 @@ if TRAIN_XGB_PARAMS is not None:
       integration_f          = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
       batch_var              = BATCH_VAR,
       min_cells              = TRAIN_XGB_PARAMS['min_cells_expressed'],
+      test_group_var         = TRAIN_XGB_PARAMS.get('test_group_var') or '',
+      test_groups            = ','.join(TRAIN_XGB_PARAMS.get('test_groups', [])),
+      validation_group_var   = TRAIN_XGB_PARAMS['validation_group_var'],
+      train_cells_per_label      = TRAIN_XGB_PARAMS['train_cells_per_label'],
+      validation_cells_per_label = TRAIN_XGB_PARAMS['validation_cells_per_label'],
+      min_cells_per_label        = TRAIN_XGB_PARAMS['min_cells_per_label'],
     threads: 1
     retries: config['resources']['retries']
     resources:
@@ -718,6 +724,12 @@ if TRAIN_XGB_PARAMS is not None:
           integration_f          = '{params.integration_f}',
           batch_var              = '{params.batch_var}',
           min_cells              = '{params.min_cells}',
+          test_group_var         = '{params.test_group_var}',
+          test_groups            = '{params.test_groups}',
+          validation_group_var   = '{params.validation_group_var}',
+          train_cells_per_label      = '{params.train_cells_per_label}',
+          validation_cells_per_label = '{params.validation_cells_per_label}',
+          min_cells_per_label        = '{params.min_cells_per_label}',
           n_cores                = '{threads}'
         )"
       """

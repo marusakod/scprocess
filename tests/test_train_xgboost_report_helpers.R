@@ -24,6 +24,9 @@ message_lines = output_of(print_xgboost_confusion_matrix(report_data, 'test', FA
 stopifnot(identical(confusion_calls, list(2L)),
   identical(message_lines[1], 'No annotated cells in this group.'))
 
+# Cell groups to show tabs for: only those with at least one annotated cell for this view.
+stopifnot(identical(get_populated_xgboost_groups(report_data, FALSE), c('train', 'validation')))
+
 # Cell groups of the full-data UMAPs: evaluated groups always, other groups only with cells.
 umap_data = list(fulldata_dt = data.table(split = c('train', 'train', 'excluded', 'validation')))
 stopifnot(identical(get_xgboost_umap_groups(umap_data), c('train', 'validation', 'test', 'development_holdout', 'excluded')),

@@ -735,7 +735,7 @@ sample_id:
 * `cluster_majority_vote_min_purity`: minimum fraction of labelled training cells that must share the most frequent label before it is assigned to the cluster.
 * `excluded_labels`: labels to exclude from training.
 * `min_cells_per_label`: minimum number of cells required to keep a label for training. Labels with fewer cells are excluded.
-* `test_group_var`: metadata column (or `sample_id`, `project_id`) that defines the values to hold out completely from training and validation. Must be supplied together with `test_groups`.
+* `test_group_var`: metadata column (or `project_id` for {{scjoin}}) that defines the values to hold out completely from training and validation. Must be supplied together with `test_groups`.
 * `test_groups`: values of `test_group_var`.
 * `validation_group_var`: metadata column that defines the groups kept together when splitting data for validation. Default is the variable that was used for batch correction, `int_batch_var` (`sample_id` for a join).
 * `validation_fraction`: fraction of groups assigned to the validation set.
@@ -759,7 +759,7 @@ sample_id:
 * `pass2_learning_rate`: contribution of each added tree to the predictions in the final fit.
 * `pass2_nrounds`: maximum number of boosting rounds in the final fit.
 * `pass2_early_stopping`: stop the final fit after this many rounds without improvement in validation performance.
-* `downsample_copies`: shallow copies per selected training and validation cell; `0` disables this. `1` is a good starting point.
+* `downsample_copies`: how many copies with downsampled counts to make from each selected training and validation cell; `0` disables downsampling.
 * `downsample_min_umis`: start of range of copy depths in UMIs.
 * `downsample_max_umis`: end of range of copy depths in UMIs.
 

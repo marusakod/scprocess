@@ -573,10 +573,39 @@ get_sub_ls <- function(rule = c('mapping', 'multiplexing', 'ambient', 'qc', 'hvg
   } else if (sel_rule == 'train_xgboost') {
     req_names = c('your_name', 'affiliation', 'short_tag', 'ref_tag',
       'predictions_f', 'importance_f', 'importance_by_label_f', 'pseudobulk_f', 'model_card_f', 'label_counts_f',
-      'fulldata_predictions_f', 'depth_evaluation_f', 'integration_f', 'batch_var', 'min_cells', 'n_cores')
+      'fulldata_predictions_f', 'depth_evaluation_f', 'integration_f', 'batch_var', 'min_cells', 'n_cores',
+      'test_group_var', 'test_groups', 'validation_group_var',
+      'train_cells_per_label', 'validation_cells_per_label', 'min_cells_per_label')
     assert_that(all(req_names %in% add_args_names))
 
     params_ls = as.list(add_args[req_names])
+
+    # describe the actual train/validation/test split for this classifier
+    has_test = nzchar(params_ls$test_group_var)
+    params_ls$split_names_txt = if (has_test) "training, validation and test sets" else "training and validation sets"
+    params_ls$validation_set_txt = sprintf(
+      "Validation cells, held out using `%s` groups, influence training (e.g. by determining early stopping during boosting).",
+      params_ls$validation_group_var)
+    params_ls$test_set_txt = if (has_test) sprintf(
+      "Test cells, held out using `%s` groups (%s), are only used for diagnostic plots and evaluation.",
+      params_ls$test_group_var, gsub(',', ', ', params_ls$test_groups)
+    ) else "No test cells were held out (`test_group_var`/`test_groups` were not set), so this report has no independent test-set evaluation."
+    params_ls$metrics_test_txt = if (has_test) paste(
+      "Test results are the most reliable.",
+      "Precision and recall that are high for training cells but clearly lower for test cells",
+      "indicate that the classifier has fitted features specific to its training groups. "
+    ) else ""
+    params_ls$test_bullet_txt = if (has_test) paste0(
+      "* **Test:** cells from groups held aside from both model fitting and the decision ",
+      "about when to stop training.\n"
+    ) else ""
+    params_ls$remaining_cells_txt = if (has_test) "; these are not independent test cells" else ""
+    params_ls$eval_summary_test_txt = if (has_test) paste(
+      "Accuracy and macro F1 close to 1 for test cells indicate that the classifier generalises",
+      "to groups it has not seen; a large gap between train and test suggests that it relies on",
+      "features specific to its training groups. "
+    ) else ""
+    params_ls$overall_lines_txt = if (has_test) ", with separate lines for test and remaining cells" else ""
   }
 
   return(params_ls)
