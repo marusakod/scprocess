@@ -1389,6 +1389,12 @@ if DO_TRAIN_XGB:
       integration_f        = joint_integration_f,
       batch_var            = 'sample_id',
       min_cells            = _join_xgb_cfg['min_cells_expressed'],
+      test_group_var       = _join_xgb_cfg.get('test_group_var') or '',
+      test_groups          = ','.join(_join_xgb_cfg.get('test_groups', [])),
+      validation_group_var = _join_xgb_cfg['validation_group_var'],
+      train_cells_per_label      = _join_xgb_cfg['train_cells_per_label'],
+      validation_cells_per_label = _join_xgb_cfg['validation_cells_per_label'],
+      min_cells_per_label        = _join_xgb_cfg['min_cells_per_label'],
     threads: 1
     retries: config['resources']['retries']
     resources:
@@ -1430,6 +1436,12 @@ if DO_TRAIN_XGB:
           integration_f          = '{params.integration_f}',
           batch_var              = '{params.batch_var}',
           min_cells              = '{params.min_cells}',
+          test_group_var         = '{params.test_group_var}',
+          test_groups            = '{params.test_groups}',
+          validation_group_var   = '{params.validation_group_var}',
+          train_cells_per_label      = '{params.train_cells_per_label}',
+          validation_cells_per_label = '{params.validation_cells_per_label}',
+          min_cells_per_label        = '{params.min_cells_per_label}',
           n_cores                = '{threads}'
         )"
       """

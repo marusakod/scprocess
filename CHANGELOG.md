@@ -31,6 +31,14 @@
 
 ### Fixes
 
+- The classifier report of a join or zoom failed to render, because its rule did
+  not pass the split and sampling settings that the report text now describes
+  (`test_group_var`, `test_groups`, `validation_group_var`,
+  `train_cells_per_label`, `validation_cells_per_label` and
+  `min_cells_per_label`). Both rules pass them, as the project rule does. A test
+  checks that every rule rendering this report passes every argument it needs.
+  Results are unchanged.
+
 - The depth evaluation of classifier training read the class list from a
   `class` column, but training writes it as `label` since the label
   specification change, so the evaluation failed on newly trained models. It
