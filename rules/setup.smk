@@ -67,7 +67,6 @@ localrules: save_index_parameters_csv, add_xgboost, save_available_xgboost_csv
 rule all:
   input:
     SUPPORT_FILES,
-    f'{SCDATA_DIR}/scprocess_support_manifest.json',
     CELLRANGER_FILES,
     # xgboost classifiers (prebuilt + user-trained)
     expand(f'{SCDATA_DIR}/xgboost/{{xgb_name}}/{{xgb_name}}_manifest.json', xgb_name=XGB_NAMES),
@@ -89,19 +88,17 @@ rule all:
 # Support data and vendor files have independent downloads and dependencies.
 rule download_scprocess_files:
   input:
-    support_manifest = SUPPORT_MANIFEST_F,
-    setup_script = str(scprocess_dir / 'scripts/setup.py')
+    support_manifest = SUPPORT_MANIFEST_F
   output:
-    support_files = update(SUPPORT_FILES),
-    installed_manifest = update(f'{SCDATA_DIR}/scprocess_support_manifest.json')
+    support_files = update(SUPPORT_FILES)
   conda:
-    '../envs/py_env.yaml'
+    '../envs/py_env/py_env.yaml'
   threads: 1
   log:
     f'{logs_dir}/download_scprocess_files.log'
   shell: """
     exec &>> {log}
-    python3 {input.setup_script:q} get_scprocess_data {SCDATA_DIR:q}
+    python3 {scprocess_dir}/scripts/setup.py get_scprocess_data {SCDATA_DIR}
     """
 
 
@@ -114,7 +111,7 @@ rule download_cellranger_files:
     whitelists_f = f'{SCDATA_DIR}/cellranger_ref/cellranger_whitelists.csv',
     version_f = f'{SCDATA_DIR}/cellranger_ref/.cellranger_version'
   conda:
-    '../envs/py_env.yaml'
+    '../envs/py_env/py_env.yaml'
   threads: 1
   log:
     f'{logs_dir}/download_cellranger_files.log'
@@ -132,7 +129,7 @@ rule refresh_simpleaf_chems:
   output:
     chem_json = f'{SCDATA_DIR}/alevin_fry_home/chemistries.json',
   conda:
-    '../envs/alevin_fry.yaml'
+    '../envs/alevin_fry/alevin_fry.yaml'
   threads: 1
   log:
     f'{logs_dir}/refresh_simpleaf_chems.log'
@@ -159,7 +156,7 @@ rule set_up_one_txome_index:
     has_decoys  = lambda wildcards: IDX_PARAMS_LS[ wildcards.ref_txome ].get('decoys', True),
     has_rrna    = lambda wildcards: IDX_PARAMS_LS[ wildcards.ref_txome ].get('rrnas', True)
   conda:
-    '../envs/alevin_fry.yaml'
+    '../envs/alevin_fry/alevin_fry.yaml'
   resources:
     mem_mb = 8192
   threads: 8
@@ -179,7 +176,7 @@ rule set_up_one_probe_set_index:
     [ f'{SCDATA_DIR}/alevin_fry_home/probe_sets/{{probe_set}}/{file}' for file in PROBE_SET_INDEX_FS],
     f'{SCDATA_DIR}/alevin_fry_home/probe_sets/{{probe_set}}/{{probe_set}}_index_params.yaml'
   conda:
-    '../envs/alevin_fry.yaml'
+    '../envs/alevin_fry/alevin_fry.yaml'
   resources:
     mem_mb = 4096
   threads: 8
@@ -199,7 +196,7 @@ rule save_index_parameters_csv:
   output:
     csv     = f'{SCDATA_DIR}/index_parameters.csv'
   conda:
-    '../envs/py_env.yaml'
+    '../envs/py_env/py_env.yaml'
   resources:
     mem_mb = 512
   threads: 1
@@ -214,9 +211,11 @@ rule save_index_parameters_csv:
 
 rule download_celltypist_models:
   output:
-    models_f  = f'{SCDATA_DIR}/celltypist/celltypist_models.csv'
+    models_f  = f'{SCDATA_DIR}/celltypist/celltypist_models.csv',
+    mwb_label_specs_f        = f'{SCDATA_DIR}/celltypist/Mouse_Whole_Brain_label_specs.csv',
+    mwb_coarse_label_specs_f = f'{SCDATA_DIR}/celltypist/Mouse_Whole_Brain_coarse_label_specs.csv'
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   threads: 1
   log:
     f'{logs_dir}/download_celltypist_models.log'
@@ -230,7 +229,6 @@ rule download_celltypist_models:
 
 rule add_xgboost:
   input:
-    setup_script = str(scprocess_dir / 'scripts/setup.py'),
     source_files = lambda wildcards: get_xgboost_source_files(XGB_PARAMS_LS[wildcards.xgb_name]),
     manifest = lambda wildcards: ([str(scprocess_dir / 'resources/xgboost' / f'{wildcards.xgb_name}.json')]
       if (scprocess_dir / 'resources/xgboost' / f'{wildcards.xgb_name}.json').is_file() else []),
@@ -255,7 +253,6 @@ rule add_xgboost:
 
 rule save_available_xgboost_csv:
   input:
-    setup_script = str(scprocess_dir / 'scripts/setup.py'),
     model_manifests = expand(f'{SCDATA_DIR}/xgboost/{{xgb_name}}/{{xgb_name}}_manifest.json', xgb_name=XGB_NAMES),
   output:
     csv_f = update(f'{SCDATA_DIR}/xgboost/xgboost_models.csv'),

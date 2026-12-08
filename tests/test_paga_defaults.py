@@ -38,7 +38,7 @@ class TestPagaDefaults(unittest.TestCase):
       self.assertEqual(get_paga_resolution(integration), 0.5)
 
   def test_rule_resolution_is_absent_when_paga_is_disabled(self):
-    self.assertIsNone(get_paga_resolution({'int_use_paga': False}))
+    self.assertEqual(get_paga_resolution({'int_use_paga': False}), '')
 
   def test_rule_resolution_does_not_supply_a_missing_default(self):
     with self.assertRaises(KeyError):

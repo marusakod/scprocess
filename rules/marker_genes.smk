@@ -1,5 +1,4 @@
 # Persist counts and preparation separately so marker fitting can resume cheaply.
-MARKER_EDGER_BP_SCRIPT_F = str(scprocess_dir / 'scripts/marker_genes_edger_bp.R')
 MARKER_FILE_TAG = f"{FULL_TAG}_{config['marker_genes']['mkr_sel_res']}_{DATE_STAMP}"
 MARKER_PB_DIR = f'{mkr_dir}/pb_{MARKER_FILE_TAG}.bpcells'
 MARKER_COL_DATA_F = f'{mkr_dir}/pb_prepared_coldata_{MARKER_FILE_TAG}.csv.gz'
@@ -12,8 +11,7 @@ MARKER_PLOT_DATA_F = f'{mkr_dir}/pb_plot_data_{MARKER_FILE_TAG}.csv.gz'
 rule make_marker_pseudobulks:
   input:
     h5ads_yaml_f  = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
-    integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
-    marker_script = MARKER_EDGER_BP_SCRIPT_F
+    integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz'
   output:
     pb_dir = directory(MARKER_PB_DIR)
   params:
@@ -31,14 +29,14 @@ rule make_marker_pseudobulks:
   benchmark:
     f"{benchmark_dir}/marker_genes/make_marker_pseudobulks_{FULL_TAG}_{config['marker_genes']['mkr_sel_res']}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); make_pseudobulks_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); make_pseudobulks_bpcells(
       integration_f = '{input.integration_f}',
       h5ads_yaml_f  = '{input.h5ads_yaml_f}',
       pb_dir        = '{output.pb_dir}',
@@ -53,8 +51,7 @@ rule make_marker_pseudobulks:
 
 rule prepare_marker_pseudobulks:
   input:
-    pb_dir        = MARKER_PB_DIR,
-    marker_script = MARKER_EDGER_BP_SCRIPT_F
+    pb_dir        = MARKER_PB_DIR
   output:
     prepared_coldata_f = MARKER_COL_DATA_F,
     prepared_rowdata_f = MARKER_ROW_DATA_F
@@ -71,14 +68,14 @@ rule prepare_marker_pseudobulks:
   benchmark:
     f"{benchmark_dir}/marker_genes/prepare_marker_pseudobulks_{FULL_TAG}_{config['marker_genes']['mkr_sel_res']}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); prepare_pseudobulks_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); prepare_pseudobulks_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{output.prepared_coldata_f}',
       prepared_rowdata_f = '{output.prepared_rowdata_f}',
@@ -91,8 +88,7 @@ rule prepare_marker_pseudobulks:
 rule calc_marker_hvgs:
   input:
     pb_dir             = MARKER_PB_DIR,
-    prepared_coldata_f = MARKER_COL_DATA_F,
-    marker_script      = MARKER_EDGER_BP_SCRIPT_F
+    prepared_coldata_f = MARKER_COL_DATA_F
   output:
     pb_hvgs_f = MARKER_HVGS_F
   params:
@@ -107,14 +103,14 @@ rule calc_marker_hvgs:
   benchmark:
     f"{benchmark_dir}/marker_genes/calc_marker_hvgs_{FULL_TAG}_{config['marker_genes']['mkr_sel_res']}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); calculate_pseudobulk_hvgs_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); calculate_pseudobulk_hvgs_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{input.prepared_coldata_f}',
       pb_hvgs_f          = '{output.pb_hvgs_f}',
@@ -127,8 +123,7 @@ rule run_marker_genes:
   input:
     pb_dir             = MARKER_PB_DIR,
     prepared_coldata_f = MARKER_COL_DATA_F,
-    prepared_rowdata_f = MARKER_ROW_DATA_F,
-    marker_script      = MARKER_EDGER_BP_SCRIPT_F
+    prepared_rowdata_f = MARKER_ROW_DATA_F
   output:
     mkrs_f = MARKER_GENES_F
   params:
@@ -145,14 +140,14 @@ rule run_marker_genes:
   benchmark:
     f"{benchmark_dir}/marker_genes/run_marker_genes_{FULL_TAG}_{config['marker_genes']['mkr_sel_res']}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); calculate_marker_genes_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); calculate_marker_genes_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{input.prepared_coldata_f}',
       prepared_rowdata_f = '{input.prepared_rowdata_f}',
@@ -170,9 +165,6 @@ rule prepare_marker_plot_data:
     prepared_coldata_f = MARKER_COL_DATA_F,
     mkrs_f             = MARKER_GENES_F,
     pb_hvgs_f          = MARKER_HVGS_F,
-    marker_script      = MARKER_EDGER_BP_SCRIPT_F,
-    marker_plot_script = str(scprocess_dir / 'scripts/marker_genes.R'),
-    utils_script       = str(scprocess_dir / 'scripts/utils.R'),
     custom_marker_fs   = config['marker_genes']['custom_mkr_paths'].split(',') if config['marker_genes']['custom_mkr_paths'] else [],
     ambient_f          = f'{empty_dir}/edger_empty_genes_all_{FULL_TAG}_{DATE_STAMP}.csv.gz' if CAN_CALC_AMBIENT_GENES else []
   output:
@@ -191,10 +183,10 @@ rule prepare_marker_plot_data:
   benchmark:
     f"{benchmark_dir}/marker_genes/prepare_marker_plot_data_{FULL_TAG}_{config['marker_genes']['mkr_sel_res']}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
-    Rscript --vanilla -e "source('{input.utils_script}'); source('{input.marker_script}'); source('{input.marker_plot_script}'); make_report_logcpms_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/utils.R'); source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); source('{scprocess_dir}/scripts/marker_genes.R'); make_report_logcpms_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{input.prepared_coldata_f}',
       mkrs_f             = '{input.mkrs_f}',
@@ -231,7 +223,7 @@ rule run_fgsea:
     f'{benchmark_dir}/marker_genes/run_fgsea_{DATE_STAMP}.benchmark.txt'
   log:
     f'{logs_dir}/marker_genes/run_fgsea_{DATE_STAMP}.log'
-  conda: '../envs/rlibs.yaml'
+  conda: '../envs/rlibs/rlibs.yaml'
   shell:"""
     exec &>> {log}
     

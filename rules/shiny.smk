@@ -36,7 +36,7 @@ if _is_join:
     JOIN_ZOOM_PARAMS = get_join_zoom_parameters(parent_config, config, zoom_spec)
   else:
     config = check_join_config(config, join_schema_f, scdata_dir)
-  RESOURCE_PARAMS = prep_resource_params(config, join_schema_f, scprocess_dir)
+  RESOURCE_PARAMS = prep_resource_params(config, scprocess_dir)
 
   JOIN_NAME  = config['join']['name']
   PROJ_DIR   = pathlib.Path(config['join']['proj_dir'])
@@ -67,7 +67,7 @@ if _is_join:
 else:
   # --- validate and unpack normal project config ---
   config = check_config(config, schema_f, scdata_dir, scprocess_dir)
-  RESOURCE_PARAMS = prep_resource_params(config, schema_f, scprocess_dir)
+  RESOURCE_PARAMS = prep_resource_params(config, scprocess_dir)
 
   PROJ_DIR   = config['project']['proj_dir']
   FULL_TAG   = config['project']['full_tag']
@@ -156,17 +156,16 @@ def _zoom_metadata_vars_ls(zoom_name):
   return ZOOM_PARAMS[zoom_name].get('shiny', {}).get('metadata_vars', _metadata_vars_ls)
 
 
-def _main_shiny_data_resource(input, param, attempt):
-  # Retain existing config keys and model after the data/configure rule split.
+def _shiny_data_resource(rule, old_rule, input, param, attempt):
+  # Retain existing config keys after the data/configure rule split: user values are still
+  # named after the old rule, e.g. gb_build_zoom_shiny_app -> gb_build_zoom_shiny_data.
   resource_params = dict(RESOURCE_PARAMS)
-  for section in ('user_vals', 'defaults'):
-    resource_params[section] = dict(RESOURCE_PARAMS[section])
-    for prefix in ('gb', 'mins'):
-      old_key = f'{prefix}_build_shiny_app'
-      if old_key in resource_params[section]:
-        resource_params[section][f'{prefix}_build_shiny_data'] = resource_params[section][old_key]
-  return get_resources(resource_params, rules, input, 'build_shiny_data', param,
-                       attempt, csv_rule='build_shiny_app')
+  resource_params['user_vals'] = dict(RESOURCE_PARAMS['user_vals'])
+  for prefix in ('gb', 'mins'):
+    old_key = f'{prefix}_{old_rule}'
+    if old_key in resource_params['user_vals']:
+      resource_params['user_vals'][f'{prefix}_{rule}'] = resource_params['user_vals'][old_key]
+  return get_resources(resource_params, rules, input, rule, param, attempt)
 
 # ---- aggregate rule: build all zoom shiny apps ----------------------------
 rule build_all_zoom_shiny_apps:
@@ -181,6 +180,8 @@ rule build_shiny_data:
     h5ads_yaml_f  = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
     sample_meta_f = _sample_meta_f,
     integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
+    paga_nodes_f  = f'{int_dir}/paga_nodes_{FULL_TAG}_{DATE_STAMP}.csv',
+    paga_edges_f  = f'{int_dir}/paga_edges_{FULL_TAG}_{DATE_STAMP}.csv',
     mkrs_f        = f'{mkr_dir}/pb_marker_genes_{FULL_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.csv.gz',
     pb_hvgs_f     = f'{mkr_dir}/pb_hvgs_{FULL_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.csv.gz',
   output:
@@ -199,10 +200,10 @@ rule build_shiny_data:
     fgsea_go_mf_f     = lambda wildcards, input: getattr(input, 'fgsea_go_mf_f', ''),
   threads: 4
   resources:
-    mem_mb  = lambda wildcards, attempt, input: _main_shiny_data_resource(input, 'memory', attempt),
-    runtime = lambda wildcards, attempt, input: _main_shiny_data_resource(input, 'time', attempt)
+    mem_mb  = lambda wildcards, attempt, input: _shiny_data_resource('build_shiny_data', 'build_shiny_app', input, 'memory', attempt),
+    runtime = lambda wildcards, attempt, input: _shiny_data_resource('build_shiny_data', 'build_shiny_app', input, 'time', attempt)
   log:   f'{logs_dir}/shiny/build_shiny_data_{_main_app_tag}_{DATE_STAMP}.log'
-  conda: '../envs/shiny.yaml'
+  conda: '../envs/shiny/shiny.yaml'
   shell: """
     exec &>> {log}
     mkdir -p {params.deploy_dir}
@@ -212,6 +213,8 @@ rule build_shiny_data:
       source('{scprocess_dir}/scripts/shiny.R')
       make_shiny_app_scprocess(
         integration_f = '{input.integration_f}',
+        paga_nodes_f  = '{input.paga_nodes_f}',
+        paga_edges_f  = '{input.paga_edges_f}',
         h5ads_yaml_f  = '{input.h5ads_yaml_f}',
         sample_meta_f = '{input.sample_meta_f}',
         mkrs_f        = '{input.mkrs_f}',
@@ -273,7 +276,7 @@ rule configure_shiny_app:
     mem_mb  = 1024,
     runtime = 5
   log:   f'{logs_dir}/shiny/configure_shiny_app_{_main_app_tag}_{DATE_STAMP}.log'
-  conda: '../envs/shiny.yaml'
+  conda: '../envs/shiny/shiny.yaml'
   shell: """
     exec &>> {log}
     mkdir -p {params.deploy_dir}
@@ -309,6 +312,8 @@ rule build_zoom_shiny_data:
     h5ads_yaml_f  = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
     sample_meta_f = _sample_meta_f,
     integration_f = lambda wc: f'{zoom_dir}/{wc.zoom_name}/integrated_dt_{FULL_TAG}_{wc.zoom_name}_{DATE_STAMP}.csv.gz',
+    paga_nodes_f  = lambda wc: f'{zoom_dir}/{wc.zoom_name}/paga_nodes_{FULL_TAG}_{wc.zoom_name}_{DATE_STAMP}.csv',
+    paga_edges_f  = lambda wc: f'{zoom_dir}/{wc.zoom_name}/paga_edges_{FULL_TAG}_{wc.zoom_name}_{DATE_STAMP}.csv',
     mkrs_f        = lambda wc: (f'{zoom_dir}/{wc.zoom_name}/pb_marker_genes_{FULL_TAG}_{wc.zoom_name}'
                                 f'_{ZOOM_PARAMS[wc.zoom_name]["marker_genes"]["mkr_sel_res"]}_{DATE_STAMP}.csv.gz'),
     pb_hvgs_f     = lambda wc: (f'{zoom_dir}/{wc.zoom_name}/pb_hvgs_{FULL_TAG}_{wc.zoom_name}'
@@ -329,10 +334,10 @@ rule build_zoom_shiny_data:
     fgsea_go_mf_f    = lambda wildcards, input: getattr(input, 'fgsea_go_mf_f', ''),
   threads: 4
   resources:
-    mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'build_zoom_shiny_app', 'memory', attempt),
-    runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'build_zoom_shiny_app', 'time', attempt)
+    mem_mb  = lambda wildcards, attempt, input: _shiny_data_resource('build_zoom_shiny_data', 'build_zoom_shiny_app', input, 'memory', attempt),
+    runtime = lambda wildcards, attempt, input: _shiny_data_resource('build_zoom_shiny_data', 'build_zoom_shiny_app', input, 'time', attempt)
   log:   f'{logs_dir}/shiny/build_zoom_shiny_data_{{zoom_name}}_{DATE_STAMP}.log'
-  conda: '../envs/shiny.yaml'
+  conda: '../envs/shiny/shiny.yaml'
   shell: """
     exec &>> {log}
     mkdir -p {params.deploy_dir}
@@ -342,6 +347,8 @@ rule build_zoom_shiny_data:
       source('{scprocess_dir}/scripts/shiny.R')
       make_shiny_app_scprocess(
         integration_f = '{input.integration_f}',
+        paga_nodes_f  = '{input.paga_nodes_f}',
+        paga_edges_f  = '{input.paga_edges_f}',
         h5ads_yaml_f  = '{input.h5ads_yaml_f}',
         sample_meta_f = '{input.sample_meta_f}',
         mkrs_f        = '{input.mkrs_f}',
@@ -408,7 +415,7 @@ rule configure_zoom_shiny_app:
     mem_mb  = 1024,
     runtime = 5
   log:   f'{logs_dir}/shiny/configure_zoom_shiny_app_{{zoom_name}}_{DATE_STAMP}.log'
-  conda: '../envs/shiny.yaml'
+  conda: '../envs/shiny/shiny.yaml'
   shell: """
     exec &>> {log}
     mkdir -p {params.deploy_dir}

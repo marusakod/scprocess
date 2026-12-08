@@ -25,18 +25,16 @@ knitr::opts_knit$set(root.dir = '..', base.dir = '../public/', base.url = '')
 
 ```{r setup_helpers, cache=FALSE, include = FALSE}
 source('code/utils.R')
-source('code/qc.R')
+source('code/qc_doublet_id.R')
 source('code/integration.R')
 source('code/marker_genes.R')
 source('code/hvgs.R')
 source('code/fgsea.R')
-source('${r_label_celltypes_f}')
+source('code/label_celltypes.R')
 library(stringi)
 library(kableExtra)
 n_cores = ${threads}
 setDTthreads(n_cores)
-do_xgboost = as.logical("${do_xgboost}")
-if (do_xgboost) source('code/train_xgboost.R')
 ```
 
 
@@ -52,10 +50,14 @@ metadata_f    = "${metadata_f}"
 gtf_dt_f      = "${gtf_dt_f}"
 qc_f          = "${qc_f}"
 zoom_lbls_f           = "${zoom_lbls_f}"
-zoom_report_lbls_f    = "${zoom_report_lbls_f}"
+zoom_label_files      = "${zoom_label_files}"
+zoom_label_labellers  = "${zoom_label_labellers}"
+zoom_label_models     = "${zoom_label_models}"
+zoom_label_hi_res_cls = "${zoom_label_hi_res_cls}"
+zoom_label_specs_fs   = "${zoom_label_specs_fs}"
+zoom_coarse_label_specs_fs = "${zoom_coarse_label_specs_fs}"
 zoom_original_lbls_f  = "${zoom_original_lbls_f}"
 zoom_lbls_col         = "${zoom_lbls_col}"
-zoom_label_hi_res_cl  = "${zoom_label_hi_res_cl}"
 zoom_sel_labels       = "${zoom_sel_labels}"
 zoom_qc_min_counts    = "${zoom_qc_min_counts}"
 zoom_qc_max_counts    = "${zoom_qc_max_counts}"
@@ -67,17 +69,13 @@ zoom_qc_min_splice    = "${zoom_qc_min_splice}"
 zoom_qc_max_splice    = "${zoom_qc_max_splice}"
 cell_hvgs_f   = "${cell_hvgs_f}"
 int_f         = "${int_f}"
+paga_nodes_f  = "${paga_nodes_f}"
+paga_edges_f  = "${paga_edges_f}"
 pb_plot_data_f = "${pb_plot_data_f}"
 pb_hvgs_f     = "${pb_hvgs_f}"
 mkrs_f        = "${mkrs_f}"
 empty_gs_f    = "${empty_gs_f}"
 pb_empty_f    = "${pb_empty_f}"
-
-# xgboost files
-xgb_predictions_f = "${xgb_predictions_f}"
-xgb_importance_f  = "${xgb_importance_f}"
-xgb_pseudobulk_f  = "${xgb_pseudobulk_f}"
-xgb_min_cells     = as.integer("${xgb_min_cells}")
 
 # fgsea files
 ref_txome     = "${ref_txome}"
@@ -136,101 +134,6 @@ if(!is.null(metadata_vars)){
 }
 ```
 
-```{r setup_zoom_qc, include = FALSE}
-# parse zoom QC thresholds (empty string means not set)
-.parse_zoom_thr = function(x) { x = trimws(x); if (x == "" || x == "None") NA_real_ else as.numeric(x) }
-zoom_qc = list(
-  qc_min_counts = .parse_zoom_thr(zoom_qc_min_counts),
-  qc_max_counts = .parse_zoom_thr(zoom_qc_max_counts),
-  qc_min_feats  = .parse_zoom_thr(zoom_qc_min_feats),
-  qc_max_feats  = .parse_zoom_thr(zoom_qc_max_feats),
-  qc_min_mito   = .parse_zoom_thr(zoom_qc_min_mito),
-  qc_max_mito   = .parse_zoom_thr(zoom_qc_max_mito),
-  qc_min_splice = .parse_zoom_thr(zoom_qc_min_splice),
-  qc_max_splice = .parse_zoom_thr(zoom_qc_max_splice)
-)
-has_zoom_qc = any(!is.na(unlist(zoom_qc)))
-
-# load pre-filter labels to identify cells before zoom QC
-sel_labels_vec  = str_split(zoom_sel_labels, ",")[[1]]
-pre_lbls_df     = fread(zoom_original_lbls_f)
-pre_cell_ids    = pre_lbls_df[ get(zoom_lbls_col) %chin% sel_labels_vec ]$cell_id
-
-# load post-filter labels
-post_lbls_df    = fread(zoom_lbls_f)
-post_cell_ids   = post_lbls_df[ get(zoom_lbls_col) %chin% sel_labels_vec ]$cell_id
-report_lbls_df  = fread(zoom_report_lbls_f)
-do_label_celltypes = nzchar(zoom_label_hi_res_cl) &&
-  all(c('predicted_label_naive', 'predicted_label_agg') %in% names(report_lbls_df))
-
-# load qc_all and subset to the zoom cells
-qc_all_dt       = fread(qc_f) %>% .[ keep == TRUE ]
-pre_qc_dt       = qc_all_dt[ cell_id %chin% pre_cell_ids ] %>% setnames(batch_var, "batch_var")
-post_qc_dt      = qc_all_dt[ cell_id %chin% post_cell_ids ] %>% setnames(batch_var, "batch_var")
-
-# build batch levels from metadata
-zoom_b_lvls     = meta_dt[[batch_var]] %>% intersect(unique(pre_qc_dt$batch_var))
-zoom_n_batches  = length(zoom_b_lvls)
-
-# build cuts_dt from zoom QC thresholds (same thresholds for all batches)
-zoom_cuts_rows = list()
-if (!is.na(zoom_qc$qc_min_counts) || !is.na(zoom_qc$qc_max_counts)) {
-  counts_min = if (!is.na(zoom_qc$qc_min_counts)) log10(zoom_qc$qc_min_counts) else -Inf
-  counts_max = if (!is.na(zoom_qc$qc_max_counts)) log10(zoom_qc$qc_max_counts) else Inf
-  zoom_cuts_rows = c(zoom_cuts_rows, lapply(zoom_b_lvls, function(b)
-    data.table(batch_var = b, qc_var = "log_counts", min = counts_min, max = counts_max)))
-}
-if (!is.na(zoom_qc$qc_min_feats) || !is.na(zoom_qc$qc_max_feats)) {
-  feats_min = if (!is.na(zoom_qc$qc_min_feats)) log10(zoom_qc$qc_min_feats) else -Inf
-  feats_max = if (!is.na(zoom_qc$qc_max_feats)) log10(zoom_qc$qc_max_feats) else Inf
-  zoom_cuts_rows = c(zoom_cuts_rows, lapply(zoom_b_lvls, function(b)
-    data.table(batch_var = b, qc_var = "log_feats", min = feats_min, max = feats_max)))
-}
-if (!is.na(zoom_qc$qc_min_mito) || !is.na(zoom_qc$qc_max_mito)) {
-  mito_min = if (!is.na(zoom_qc$qc_min_mito)) qlogis(zoom_qc$qc_min_mito) else -Inf
-  mito_max = if (!is.na(zoom_qc$qc_max_mito)) qlogis(zoom_qc$qc_max_mito) else Inf
-  zoom_cuts_rows = c(zoom_cuts_rows, lapply(zoom_b_lvls, function(b)
-    data.table(batch_var = b, qc_var = "logit_mito", min = mito_min, max = mito_max)))
-}
-if (!is.na(zoom_qc$qc_min_splice) || !is.na(zoom_qc$qc_max_splice)) {
-  splice_min = if (!is.na(zoom_qc$qc_min_splice)) qlogis(zoom_qc$qc_min_splice) else -Inf
-  splice_max = if (!is.na(zoom_qc$qc_max_splice)) qlogis(zoom_qc$qc_max_splice) else Inf
-  zoom_cuts_rows = c(zoom_cuts_rows, lapply(zoom_b_lvls, function(b)
-    data.table(batch_var = b, qc_var = "logit_spliced", min = splice_min, max = splice_max)))
-}
-zoom_cuts_dt = if (length(zoom_cuts_rows) > 0) rbindlist(zoom_cuts_rows) else
-  data.table(batch_var = character(), qc_var = character(), min = numeric(), max = numeric())
-
-zoom_violin_h = 0.4
-zoom_marg_h   = min((zoom_n_batches + 1) * zoom_violin_h, 12)
-```
-
-```{r zoom_qc_section, fig.height = zoom_marg_h, fig.width = 8, results = 'asis'}
-cat("## Zoom subset QC{.tabset}\n\n")
-if (has_zoom_qc) {
-  cat("Additional QC thresholds applied to the zoom subset before HVG detection and integration.\n\n")
-  n_pre  = nrow(pre_qc_dt)
-  n_post = nrow(post_qc_dt)
-  cat(sprintf("**%d / %d cells removed** (%d remaining).\n\n", n_pre - n_post, n_pre, n_post))
-
-  suppressWarnings({
-    cat("### Before zoom QC\n")
-    print(plot_qc_ranges_marginals(pre_qc_dt, zoom_b_lvls, qc_names, qc_lu, zoom_cuts_dt, batch_var))
-    cat("\n\n")
-    cat("### After zoom QC\n")
-    print(plot_qc_ranges_marginals(post_qc_dt, zoom_b_lvls, qc_names, qc_lu, zoom_cuts_dt, batch_var))
-    cat("\n\n")
-  })
-} else {
-  cat("No additional zoom-specific QC thresholds were applied.\n\n")
-  suppressWarnings({
-    cat("### QC distributions\n")
-    print(plot_qc_ranges_marginals(post_qc_dt, zoom_b_lvls, qc_names, qc_lu, zoom_cuts_dt, batch_var))
-    cat("\n\n")
-  })
-}
-```
-
 ```{r load_hvg_data, include = FALSE}
 cell_hvgs   = fread(cell_hvgs_f)
 edger_dt    = fread(empty_gs_f)
@@ -242,6 +145,8 @@ integration_all = fread(int_f)
 int_dt      = integration_all[ !is.na(UMAP1) ] %>% 
   .[, c(unique(c(batch_var, "sample_id")), "cell_id", "embedding", "UMAP1", "UMAP2", 
     str_subset(names(integration_all), "RNA_snn_res")), with = FALSE]
+paga_nodes_dt = fread(paga_nodes_f)
+paga_edges_dt = fread(paga_edges_f)
 ```
 
 ```{r extract_sel_cls, include = FALSE}
@@ -344,18 +249,101 @@ n_batches   = ncol(pb)
 heatmap_w   = (n_batches * unit_w + base_w) %>% min(max_w)
 ```
 
+```{r setup_zoom_qc, include = FALSE}
+# parse zoom QC thresholds (empty string means not set)
+.parse_zoom_thr = function(x) { x = trimws(x); if (x == "" || x == "None") NA_real_ else as.numeric(x) }
+zoom_qc = list(
+  qc_min_counts = .parse_zoom_thr(zoom_qc_min_counts),
+  qc_max_counts = .parse_zoom_thr(zoom_qc_max_counts),
+  qc_min_feats  = .parse_zoom_thr(zoom_qc_min_feats),
+  qc_max_feats  = .parse_zoom_thr(zoom_qc_max_feats),
+  qc_min_mito   = .parse_zoom_thr(zoom_qc_min_mito),
+  qc_max_mito   = .parse_zoom_thr(zoom_qc_max_mito),
+  qc_min_splice = .parse_zoom_thr(zoom_qc_min_splice),
+  qc_max_splice = .parse_zoom_thr(zoom_qc_max_splice)
+)
+has_zoom_qc = any(!is.na(unlist(zoom_qc)))
+
+# load pre-filter labels to identify cells before zoom QC
+sel_labels_vec  = str_split(zoom_sel_labels, ",")[[1]]
+pre_lbls_df     = fread(zoom_original_lbls_f)
+pre_cell_ids    = pre_lbls_df[ get(zoom_lbls_col) %chin% sel_labels_vec ]$cell_id
+
+# load post-filter labels
+post_lbls_df    = fread(zoom_lbls_f)
+post_cell_ids   = post_lbls_df[ get(zoom_lbls_col) %chin% sel_labels_vec ]$cell_id
+
+# label_celltypes entries shown in the report: one aggregated labels file per entry (none if the
+# project has no label_celltypes entry); the entries are given as space-separated lists, in the same order
+zoom_label_files_ls = str_split(zoom_label_files, " ")[[1]] %>% .[ nzchar(.) ]
+do_label_celltypes  = length(zoom_label_files_ls) > 0
+
+# load qc_all and subset to the zoom cells
+qc_all_dt       = fread(qc_f) %>% .[ keep == TRUE ]
+pre_qc_dt       = qc_all_dt[ cell_id %chin% pre_cell_ids ] %>% setnames(batch_var, "batch_var")
+post_qc_dt      = qc_all_dt[ cell_id %chin% post_cell_ids ] %>% setnames(batch_var, "batch_var")
+
+# build batch levels from metadata
+zoom_b_lvls     = meta_dt[[batch_var]] %>% intersect(unique(pre_qc_dt$batch_var))
+zoom_n_batches  = length(zoom_b_lvls)
+
+# build cuts_dt from zoom QC thresholds (same thresholds for all batches)
+zoom_qc_cut_rows = function(qc_var, raw_min, raw_max, transform, batch_levels) {
+  if (is.na(raw_min) && is.na(raw_max)) return(NULL)
+  bound = function(raw, default) if (is.na(raw)) default else transform(raw)
+  data.table(batch_var = batch_levels, qc_var = qc_var,
+    min = bound(raw_min, -Inf), max = bound(raw_max, Inf))
+}
+
+zoom_qc_metrics = list(
+  list(qc_var = "log_counts",    min = zoom_qc$qc_min_counts, max = zoom_qc$qc_max_counts, transform = log10),
+  list(qc_var = "log_feats",     min = zoom_qc$qc_min_feats,  max = zoom_qc$qc_max_feats,  transform = log10),
+  list(qc_var = "logit_mito",    min = zoom_qc$qc_min_mito,   max = zoom_qc$qc_max_mito,   transform = qlogis),
+  list(qc_var = "logit_spliced", min = zoom_qc$qc_min_splice, max = zoom_qc$qc_max_splice, transform = qlogis))
+
+zoom_cuts_dt = rbindlist(lapply(zoom_qc_metrics, function(m)
+  zoom_qc_cut_rows(m$qc_var, m$min, m$max, m$transform, zoom_b_lvls)))
+if (!nrow(zoom_cuts_dt))
+  zoom_cuts_dt = data.table(batch_var = character(), qc_var = character(), min = numeric(), max = numeric())
+
+zoom_violin_h = 0.4
+zoom_marg_h   = min((zoom_n_batches + 1) * zoom_violin_h, 12)
+```
+
+## Zoom subset QC{.tabset}
+
+```{r zoom_qc_section, fig.height = zoom_marg_h, fig.width = 8, results = 'asis'}
+if (has_zoom_qc) {
+  cat("${zoom_qc_note_txt}\n\n")
+  n_pre  = nrow(pre_qc_dt)
+  n_post = nrow(post_qc_dt)
+  cat(sprintf("**%d / %d cells removed** (%d remaining).\n\n", n_pre - n_post, n_pre, n_post))
+
+  suppressWarnings({
+    cat("### Before zoom QC\n")
+    print(plot_qc_ranges_marginals(pre_qc_dt, zoom_b_lvls, qc_names, qc_lu, zoom_cuts_dt, batch_var))
+    cat("\n\n")
+    cat("### After zoom QC\n")
+    print(plot_qc_ranges_marginals(post_qc_dt, zoom_b_lvls, qc_names, qc_lu, zoom_cuts_dt, batch_var))
+    cat("\n\n")
+  })
+} else {
+  cat("${zoom_qc_note_txt}\n\n")
+  suppressWarnings({
+    cat("### QC distributions\n")
+    print(plot_qc_ranges_marginals(post_qc_dt, zoom_b_lvls, qc_names, qc_lu, zoom_cuts_dt, batch_var))
+    cat("\n\n")
+  })
+}
+```
+
 ## HVG selection diagnostics
 
-Highly variable genes (HVGs) help determine which cells cluster together. Genes abundant in empty droplets can also appear variable across cells when ambient RNA differs between samples. Use these plots to check whether such genes dominate HVG selection before interpreting the integration.
+The selection of highly variable genes is a crucial step in the integration process and in identifying clusters in single cell experiments. However, contamination from ambient RNA can act as a significant confounding factor.  This section of the report provides plots to evaluate the influence of ambient RNA on the selection of highly variable genes and its potential impact on downstream analyses.
 
 ### Are highly variable genes "ambient" ?
 
-The plot shows the extent to which highly variable genes identified using the `Seurat` VST method may
-be influenced by ambient RNA. The x-axis represents the `log2fc` values derived from the ambient gene estimation
-step in `scprocess` (see `scprocess` documentation for more details), while the y-axis shows the
-trend-normalized variance calculated using the `Seurat` VST method. Each point represents a gene,
-annotated based on whether it is among the top HVGs and whether it is identified as ambient by the
-ambient gene detection step. Labelled genes are top 10 most variable.
+The plot shows the extent to which highly variable genes identified using the `Seurat` VST method may be influenced by ambient RNA. The x-axis represents the `log2fc` values derived from the ambient gene estimation step in `scprocess` (see `scprocess` documentation for more details), while the y-axis shows the trend-normalized variance calculated using the `Seurat` VST method. Each point represents a gene, annotated based on whether it is among the top HVGs and whether it is identified as ambient by the ambient gene detection step. Labelled genes are top 10 most variable.
 
 ```{r plot_std_var_vs_empty_log2fc, fig.height = 6, fig.width = 8}
 print(plot_hvg_stats_vs_empty_log2fc(cell_hvgs, edger_dt))
@@ -363,10 +351,7 @@ print(plot_hvg_stats_vs_empty_log2fc(cell_hvgs, edger_dt))
 
 ### Which genes are "ambient"?{.tabset}
 
-The plot shows the results of the `scprocess` ambient gene detection procedure. The y-axis
-is the `-log10` nominal p-value, with a dotted line indicating the threshold where the adjusted p-value
-is sufficiently small (< 0.01). Multiple plots are shown, each corresponding to a different
-minimum expression level filter applied to the ambient profiles.
+The plot shows the results of the `scprocess` ambient gene detection procedure. The y-axis is the `-log10` nominal p-value, with a dotted line indicating the threshold where the adjusted p-value is sufficiently small (< 0.01). Multiple plots are shown, each corresponding to a different minimum expression level filter applied to the ambient profiles.
 
 ```{r plot_ambient_gene_calculations, fig.height = 6, fig.width = 6, results = 'asis'}
 cpm_ls  = c(100, 50, 10, 0)
@@ -383,9 +368,7 @@ for (min_cpm in cpm_ls) {
 
 ### Which genes are variable across the ambient profiles?{.tabset}
 
-Examining how ambient genes vary across different samples can provide valuable insights.
-Such variation may highlight cases where certain samples require distinct treatment, for example,
-if case and control samples consistently exhibit different ambient profiles.
+Examining how ambient genes vary across different samples can provide valuable insights. Such variation may highlight cases where certain samples require distinct treatment, for example, if case and control samples consistently exhibit different ambient profiles.
 
 The heatmaps display the pseudobulk expression of various genes across the ambient profiles of each sample in the dataset.
 The genes shown are the top 40 selected based on the following criteria:
@@ -432,108 +415,16 @@ for (res in res_ls) {
 }
 ```
 
-```{r plot_zoom_labels_vs_clusters, eval = do_label_celltypes, include = do_label_celltypes, fig.height = 12, fig.width = 13, results = 'asis'}
-cat("### Input cell-type labels{.tabset}\n\n")
-cat("These diagnostics reuse the parent `label_celltypes` cell-level predictions for cells retained in the zoom analysis. Predictions are re-aggregated by majority vote using the zoom analysis high-resolution clusters (`", zoom_label_hi_res_cl, "`). No new cell-type prediction is performed.\n\n", sep = "")
-cat("Labels that do not reach 20% in any zoom cluster are combined into `Other`; percentages still use all cells in each zoom cluster as the denominator.\n\n")
-cat("#### Zoom clusters versus predicted cell types\n\n")
+### Cluster connectivity (PAGA){.tabset}
 
-zoom_cluster_col = zoom_label_hi_res_cl
-zoom_cluster_dt = int_dt[, .(
-  cell_id,
-  zoom_cluster = get(zoom_cluster_col) %>% fct_infreq
-)]
-zoom_label_dt = report_lbls_df[cell_id %chin% int_dt$cell_id]
-has_coarse_labels = all(c('coarse_predicted_label_naive', 'coarse_predicted_label_agg') %in% names(zoom_label_dt))
+Using a k-nearest neighbors network, `PAGA` summarizes cell-level links into a weighted graph of cell clusters, assigning each cluster pair an edge connectivity score. Higher edge connectivity indicates greater similarity between clusters. In the plot, nodes represent clusters and edge width shows connectivity. Edges with connectivity below `r PAGA_MIN_CONNECTIVITY` are omitted.
 
-if (has_coarse_labels) {
-  cat("##### Coarse labels\n\n")
-  coarse_dt = zoom_label_dt[, .(
-    cell_id,
-    prediction = coarse_predicted_label_naive %>% factor
-  )]
-  coarse_confuse_dt = calc_confuse_dt(
-    coarse_dt, zoom_cluster_dt, 'prediction', 'zoom_cluster',
-    min_cl2_p = 0.2, other_cl1_label = 'Other'
-  )
-  draw(plot_cluster_comparison_heatmap(
-    coarse_confuse_dt, 'prediction', zoom_cluster_col,
-    plot_var = 'log_p_cl2', do_sort = 'hclust'
-  ), merge_legend = TRUE)
-  cat("\n\n")
+```{r plot_paga, fig.height = 7, fig.width = 8, results = "asis"}
+for (res in res_ls) {
+  cat('#### ', res, '\n')
+  print(plot_paga_graph(paga_nodes_dt, paga_edges_dt, paste0('RNA_snn_res.', res)))
+  cat('\n\n')
 }
-
-cat("##### Fine labels\n\n")
-fine_dt = zoom_label_dt[, .(
-  cell_id,
-  prediction = predicted_label_naive %>% factor
-)]
-fine_confuse_dt = calc_confuse_dt(
-  fine_dt, zoom_cluster_dt, 'prediction', 'zoom_cluster',
-  min_cl2_p = 0.2, other_cl1_label = 'Other'
-)
-draw(plot_cluster_comparison_heatmap(
-  fine_confuse_dt, 'prediction', zoom_cluster_col,
-  plot_var = 'log_p_cl2', do_sort = 'hclust'
-), merge_legend = TRUE)
-cat("\n\n")
-```
-
-```{r plot_zoom_labels_over_umap, eval = do_label_celltypes, include = do_label_celltypes, fig.height = 5, fig.width = 12, results = 'asis'}
-cat("#### Predicted cell types over zoom UMAP{.tabset}\n\n")
-
-g_cluster = plot_umap_labels(
-  int_dt,
-  zoom_cluster_dt[, .(cell_id, cluster = zoom_cluster)],
-  paste0('zoom cluster\n(', zoom_label_hi_res_cl, ')')
-)
-
-if (has_coarse_labels) {
-  cat("##### Coarse labels\n\n")
-  coarse_agg_dt = zoom_label_dt[, .(
-    cell_id,
-    cluster = coarse_predicted_label_agg %>% factor
-  )]
-  g_coarse = plot_umap_labels(int_dt, coarse_agg_dt, 'prediction\n(coarse, aggregated)')
-  print(g_cluster + g_coarse)
-  cat("\n\n")
-}
-
-cat("##### Fine labels\n\n")
-fine_agg_dt = zoom_label_dt[, .(
-  cell_id,
-  cluster = predicted_label_agg %>% factor
-)]
-g_fine = plot_umap_labels(int_dt, fine_agg_dt, 'prediction\n(aggregated)')
-print(g_cluster + g_fine)
-cat("\n\n")
-```
-
-```{r table_zoom_label_totals, eval = do_label_celltypes, include = do_label_celltypes, results = 'asis'}
-cat("#### Totals for each predicted cell type{.tabset}\n\n")
-
-if (has_coarse_labels) {
-  cat("##### Coarse labels\n\n")
-  coarse_counts_dt = zoom_label_dt[, .(
-    cell_id,
-    predicted_label_agg = coarse_predicted_label_agg,
-    predicted_label_naive = coarse_predicted_label_naive
-  )]
-  coarse_counts_dt %>% calc_labels_table %>% kbl('html') %>%
-    row_spec(row = 0, bold = TRUE) %>%
-    kable_styling(bootstrap_options = 'striped', full_width = FALSE,
-      font_size = 12, position = 'center') %>%
-    scroll_box(width = '60%', height = '500px') %>% print
-  cat("\n\n")
-}
-
-cat("##### Fine labels\n\n")
-zoom_label_dt %>% calc_labels_table %>% kbl('html') %>%
-  row_spec(row = 0, bold = TRUE) %>%
-  kable_styling(bootstrap_options = 'striped', full_width = FALSE,
-    font_size = 12, position = 'center') %>%
-  scroll_box(width = '60%', height = '500px') %>% print
-cat("\n\n")
 ```
 
 ### Evaluating cluster distribution across samples{.tabset}
@@ -593,19 +484,119 @@ for (meta_var in metadata_vars) {
 ```
 
 
+```{r setup_zoom_labels, eval = do_label_celltypes, include = FALSE}
+# one entry per label_celltypes entry of the project: the project's cell-level predictions for the
+# cells in this zoom, re-aggregated over the zoom's own high-resolution clusters
+zoom_label_labellers_ls = str_split(zoom_label_labellers, " ")[[1]]
+zoom_label_models_ls    = str_split(zoom_label_models, " ")[[1]]
+zoom_label_hi_res_ls    = str_split(zoom_label_hi_res_cls, " ")[[1]]
+zoom_label_specs_ls     = str_split(zoom_label_specs_fs, " ")[[1]]
+zoom_coarse_specs_ls    = str_split(zoom_coarse_label_specs_fs, " ")[[1]]
+
+zoom_label_entries = lapply(seq_along(zoom_label_files_ls), function(ii) {
+  labels_dt = fread(zoom_label_files_ls[[ii]])[ cell_id %chin% int_dt$cell_id ]
+
+  # Labels / Grouped labels tabs, ordered and coloured by the entry's label specification tables
+  style = resolve_label_style(NULL, character(), zoom_label_specs_ls[[ii]], zoom_coarse_specs_ls[[ii]])
+
+  list(
+    labeller   = zoom_label_labellers_ls[[ii]],
+    model      = zoom_label_models_ls[[ii]],
+    hi_res_cl  = zoom_label_hi_res_ls[[ii]],
+    cluster_dt = int_dt[, .(cell_id, zoom_cluster = get(zoom_label_hi_res_ls[[ii]]) %>% fct_infreq)],
+    views      = prepare_label_report_views(labels_dt, style)
+  )
+})
+
+# headings inside each diagnostic tab: one tab per labeller and model when the zoom shows
+# several, then Labels / Grouped labels tabs when the predictions have grouped labels
+zoom_label_multi = length(zoom_label_entries) > 1
+zoom_label_diagnostic_heading = function(title) {
+  has_tabs = zoom_label_multi || length(zoom_label_entries[[1]]$views) > 1
+  cat('### ', title, if (has_tabs) '{.tabset}', '\n\n', sep = '')
+}
+zoom_label_entry_heading = function(entry) {
+  if (zoom_label_multi)
+    cat_label_views_heading(paste0(entry$labeller, ', ', entry$model), entry$views, level = 4)
+}
+zoom_label_tab = function(view_name, entry) {
+  cat_label_view_tab(view_name, entry$views, level = if (zoom_label_multi) 4 else 3)
+}
+```
+
+${zoom_label_section_title}
+
+${zoom_label_section_txt}
+
+```{r plot_zoom_labels_vs_clusters, eval = do_label_celltypes, include = do_label_celltypes, fig.height = 12, fig.width = 13, results = 'asis'}
+zoom_label_diagnostic_heading("Zoom clusters versus raw cell-type predictions")
+cat("Labels that are assigned to less than 20% of cells in any cluster are combined into a single `Other` class.\n\n")
+
+for (entry in zoom_label_entries) {
+  zoom_label_entry_heading(entry)
+  for (view_name in names(entry$views)) {
+    zoom_label_tab(view_name, entry)
+    prediction_dt = entry$views[[ view_name ]]$labels_dt[, .(cell_id, prediction = predicted_label_naive %>% factor)]
+    confuse_dt = calc_confuse_dt(
+      prediction_dt, entry$cluster_dt, 'prediction', 'zoom_cluster',
+      min_cl2_p = 0.2, other_cl1_label = 'Other'
+    )
+    draw(plot_cluster_comparison_heatmap(
+      confuse_dt, 'prediction', entry$hi_res_cl,
+      plot_var = 'log_p_cl2', do_sort = 'hclust'
+    ), merge_legend = TRUE)
+    cat("\n\n")
+  }
+}
+```
+
+```{r plot_zoom_labels_over_umap, eval = do_label_celltypes, include = do_label_celltypes, fig.height = 5, fig.width = 12, results = 'asis'}
+zoom_label_diagnostic_heading("Aggregated cell-type predictions over zoom UMAP")
+
+for (entry in zoom_label_entries) {
+  zoom_label_entry_heading(entry)
+
+  # zoom clusters are numbered on the left UMAP, without a legend, because their colours can repeat
+  g_cluster = plot_umap_labels(
+    int_dt,
+    entry$cluster_dt[, .(cell_id, cluster = zoom_cluster)],
+    paste0('zoom cluster\n(', entry$hi_res_cl, ')'),
+    label_clusters = TRUE,
+    show_legend = FALSE
+  )
+  for (view_name in names(entry$views)) {
+    zoom_label_tab(view_name, entry)
+    view   = entry$views[[ view_name ]]
+    g_pred = plot_umap_labels(int_dt, view$labels_dt[, .(cell_id, cluster = predicted_label_agg)],
+      'prediction\n(aggregated)', label_order = view$order, label_colours = view$colours)
+    print(g_cluster + g_pred)
+    cat("\n\n")
+  }
+}
+```
+
+```{r table_zoom_label_totals, eval = do_label_celltypes, include = do_label_celltypes, results = 'asis'}
+zoom_label_diagnostic_heading("Totals for each predicted cell type")
+
+for (entry in zoom_label_entries) {
+  zoom_label_entry_heading(entry)
+  for (view_name in names(entry$views)) {
+    zoom_label_tab(view_name, entry)
+    view = entry$views[[ view_name ]]
+    view$labels_dt %>% calc_labels_table(label_order = view$order) %>% kbl('html') %>%
+      row_spec(row = 0, bold = TRUE) %>%
+      kable_styling(bootstrap_options = 'striped', full_width = FALSE,
+        font_size = 12, position = 'center') %>%
+      scroll_box(width = '60%', height = '500px') %>% print
+    cat("\n\n")
+  }
+}
+```
+
 ## Marker genes
 
 To identify marker genes for each cluster (resolution: `r sel_res`), pseudobulk counts are generated by aggregating the expression values of cells
-within a specific cluster for each sample. Similarly, pseudobulk counts are generated for the remaining clusters
-by aggregating expression values separately for each sample. The resulting pseudobulk values for the target cluster
-are then compared to those of the remaining clusters using `edgeR`.
-
-Counts are normalised using TMM. By default, dispersion estimation accounts for
-differences between clusters when estimating variation between samples within a
-cluster. Setting `marker_genes.mkr_dispersion_use_clusters` to `false` omits
-cluster membership from dispersion estimation; marker tests still compare each
-cluster with the remaining clusters.
-The calculations use `edgeR` through the disk-backed `edger.bp` implementation.
+within a specific cluster for each sample. Similarly, pseudobulk counts are generated for the remaining clusters by aggregating expression values separately for each sample. The resulting pseudobulk values for the target cluster are then compared to those of the remaining clusters using `edgeR`.
 
 ### Heatmaps of marker genes{.tabset}
 
@@ -626,8 +617,8 @@ for (nn in names(mkrs_ls)) {
 ```
 
 ### Highly variable genes{.tabset}
-TMM-normalised pseudobulk log-CPM expression for the top 100 highly variable genes,
-ranked by their variance across eligible cluster-sample pseudobulks.
+
+Pseudobulk log-CPM expression values (TMM-normalised) for the top 100 highly variable genes are shown for each cluster.
 
 ```{r plot_hvgs_pb_hmny, fig.height = 8, fig.width = 8, results = "asis"}
 n_pages = 10
@@ -643,8 +634,7 @@ for (i in seq(1, n_pages * per_p, by = per_p)) {
 
 ### Top marker genes{.tabset}
 
-Normalized pseudobulk expression values of top 10 marker genes with FDR < 0.05 
-and a minimum expression of `r min_cpm_mkr` CPM are shown for each cluster.
+Normalized pseudobulk expression values of top 10 marker genes with FDR < 0.05 and a minimum expression of `r min_cpm_mkr` CPM are shown for each cluster.
 
 ```{r plot_top_markers_pb_min, fig.height = 8, fig.width = 8, results = "asis"}
 for (sel_cl in cl_ord) {
@@ -668,120 +658,6 @@ for (p in names(gsea_ls)) {
   cat('\n\n')
 }
 ```
-
-
-${xgboost_title}
-
-```{r xgb_load_data, eval = do_xgboost, include = FALSE}
-xgb_preds_dt = fread(xgb_predictions_f)
-xgb_gain_dt  = fread(xgb_importance_f)
-xgb_feature_selection = read_xgboost_feature_selection("${xgb_model_card_f}")
-xgb_dt       = merge(xgb_preds_dt, int_dt[, .(cell_id, UMAP1, UMAP2)],
-  by = "cell_id", all.x = TRUE) %>% .[ !is.na(UMAP1) ]
-xgb_style = read_xgboost_style(xgb_predictions_f, sort(unique(xgb_dt$label)))
-xgb_dt = apply_xgboost_style(xgb_dt, xgb_style)
-xgb_has_coarse = length(xgb_style$mapping) > 0
-xgb_val_dt = xgb_dt[split == "validation"]
-
-# Use full-data calls for the four evaluated cell groups when they are available.
-xgb_full_f = sub('_predictions.csv.gz$', '_fulldata_predictions.csv.gz', xgb_predictions_f)
-xgb_full_dt = if (file.exists(xgb_full_f)) fread(xgb_full_f) else copy(xgb_dt)
-xgb_full_dt[!selected & split %in% c('train', 'validation'), split := 'development_holdout']
-xgb_full_dt = apply_xgboost_style(xgb_full_dt, xgb_style)
-```
-
-```{r xgb_load_cpms, eval = do_xgboost, include = FALSE}
-xgb_pb      = read_h5ad(xgb_pseudobulk_f, as = 'SingleCellExperiment')
-if ('X' %in% assayNames(xgb_pb)) {
-  assays(xgb_pb)[['X']] = NULL
-}
-xgb_cpms_dt = xgb_pb %>% make_logcpms_all_rmd("sample_id",
-  lib_size_method = "edger", min_cells = xgb_min_cells, n_cores = n_cores)
-```
-
-${xgb_train_validation_title}
-
-```{r xgb_train_test_split, eval = do_xgboost, include = do_xgboost, fig.height = 6, fig.width = 13}
-plot_train_test_split(xgb_dt)
-```
-
-${xgb_pred_true_title}
-
-${xgb_pred_true_txt}
-
-```{r xgb_pred_true_umap, eval = do_xgboost, include = do_xgboost, fig.height = 7, fig.width = 14, results = 'asis'}
-lbl_type_vec = 'Training labels'
-if (xgb_has_coarse) {
-  lbl_type_vec = c('Coarse labels', 'Training labels')
-}
-for (lbl in lbl_type_vec) {
-  cat('####', lbl, '\n')
-  if (lbl == 'Coarse labels') {
-    is_coarse = TRUE
-  } else {
-    is_coarse = FALSE
-  }
-  print(plot_pred_true_umap(xgb_val_dt, coarse = is_coarse, label_colours=if (is_coarse) xgb_style$coarse_colours else xgb_style$colours))
-  cat('\n\n')
-}
-```
-
-${xgb_confusion_title}
-
-```{r xgb_confusion_matrix, eval = do_xgboost, include = do_xgboost, fig.height = 10, fig.width = 12, results = 'asis'}
-for (sp in names(XGBOOST_CELL_GROUPS)) {
-  cat('\n\n####', XGBOOST_CELL_GROUPS[sp], '\n\n')
-  cells_dt = xgb_full_dt[split == sp & !is.na(label)]
-  if (nrow(cells_dt)) {
-    print(plot_xgboost_confusion(cells_dt, xgb_style$order))
-  } else {
-    cat('No annotated cells in this group.\n\n')
-  }
-}
-```
-
-${xgb_metrics_title}
-
-```{r xgb_metrics_table, eval = do_xgboost, include = do_xgboost, results = 'asis'}
-xgb_metrics_dt = get_metrics_dt(xgb_val_dt)
-cat(format_xgboost_metrics_table(xgb_metrics_dt), '\n\n')
-```
-
-${xgb_precision_recall_title}
-
-```{r xgb_precision_recall, eval = do_xgboost, include = do_xgboost, fig.height = 7, fig.width = 12, results = 'asis'}
-for (zoom in c(FALSE, TRUE)) {
-  cat('\n\n####', if (zoom) 'Zoomed axes' else 'Full axes', '\n\n')
-  print(plot_precision_recall(xgb_metrics_dt, xgb_style$colours, zoom = zoom))
-}
-```
-
-${xgb_gain_title}
-
-```{r xgb_gain_curve, eval = do_xgboost, include = do_xgboost, fig.height = 5, fig.width = 8}
-print(plot_gain_curve(xgb_gain_dt,
-  gain_threshold = xgb_feature_selection$gain_threshold,
-  n_selected_genes = xgb_feature_selection$n_selected_genes))
-```
-
-${xgb_top_genes_title}
-
-${xgb_top_genes_txt}
-
-```{r xgb_top_genes, eval = do_xgboost, include = do_xgboost, fig.height = 8, fig.width = 8, results = "asis"}
-# Pseudobulks contain final-model genes; omit first-pass-only features.
-xgb_top_genes_dt = xgb_gain_dt[gene_id %in% xgb_cpms_dt$gene_id][order(-gain)][1:min(100, .N)]
-n_pages = 10
-per_p   = 10
-p       = 1
-for (i in seq(1, nrow(xgb_top_genes_dt), by = per_p)) {
-  cat('#### page', p, '\n'); p = p + 1
-  sel_gs  = xgb_top_genes_dt[i:min(i + 9, .N)]
-  print(plot_top_xgboost_genes(sel_gs, xgb_cpms_dt, label_order=xgb_style$order, label_colours=xgb_style$colours))
-  cat('\n\n')
-}
-```
-
 
 ## R session info
 

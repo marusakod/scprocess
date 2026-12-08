@@ -4,7 +4,7 @@ def get_run_for_one_batch(batch, RUNS_TO_BATCHES):
   sel_run   = [ run for run, run_batches in RUNS_TO_BATCHES.items() if batch in run_batches ]
   return sel_run
 
-localrules: make_clean_h5ad_paths_yaml
+localrules: make_clean_h5ad_paths_yaml, assign_prediction_chunks
 
 INT_PCA_METHOD                   = config['integration']['int_pca_method']
 PCA_WITH_DOUBLETS_F              = f'{int_dir}/preliminary_pca_{FULL_TAG}_{DATE_STAMP}.csv.gz'
@@ -44,7 +44,7 @@ if INT_PCA_METHOD == 'bpcells':
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'time', attempt)
     conda:
-      '../envs/bpcells_pca.yaml'
+      '../envs/bpcells_pca/bpcells_pca.yaml'
     benchmark:
       f'{benchmark_dir}/integration/preliminary_pca_{DATE_STAMP}.benchmark.txt'
     log:
@@ -105,7 +105,7 @@ if INT_PCA_METHOD == 'bpcells':
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'time', attempt)
     conda:
-      '../envs/integration.yaml'
+      '../envs/integration/integration.yaml'
     benchmark:
       f'{benchmark_dir}/integration/classify_additional_doublets_{DATE_STAMP}.benchmark.txt'
     log:
@@ -158,7 +158,7 @@ if INT_PCA_METHOD == 'bpcells':
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'time', attempt)
     conda:
-      '../envs/bpcells_pca.yaml'
+      '../envs/bpcells_pca/bpcells_pca.yaml'
     benchmark:
       f'{benchmark_dir}/integration/final_pca_{DATE_STAMP}.benchmark.txt'
     log:
@@ -197,7 +197,9 @@ if INT_PCA_METHOD == 'bpcells':
       coldata_f  = f'{qc_dir}/coldata_dt_all_cells_{FULL_TAG}_{DATE_STAMP}.csv.gz',
       tricycle_f = TRICYCLE_SCORES_F if CELL_CYCLE_ENABLED else []
     output:
-      integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz'
+      integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
+      paga_nodes_f  = f'{int_dir}/paga_nodes_{FULL_TAG}_{DATE_STAMP}.csv',
+      paga_edges_f  = f'{int_dir}/paga_edges_{FULL_TAG}_{DATE_STAMP}.csv'
     params:
       int_embedding   = config['integration']['int_embedding'],
       int_cl_method   = config['integration']['int_cl_method'],
@@ -209,14 +211,14 @@ if INT_PCA_METHOD == 'bpcells':
       int_paga_cl_res = get_paga_resolution(config['integration']),
       int_res_ls      = config['integration']['int_res_ls'],
       use_gpu         = config['integration']['int_use_gpu'],
-      tricycle_arg    = f'--tricycle_f {TRICYCLE_SCORES_F}' if CELL_CYCLE_ENABLED else ''
+      tricycle_f      = TRICYCLE_SCORES_F if CELL_CYCLE_ENABLED else ''
     threads: 1
     retries: config['resources']['retries']
     resources:
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'time', attempt)
     conda:
-      '../envs/integration.yaml'
+      '../envs/integration/integration.yaml'
     benchmark:
       f'{benchmark_dir}/integration/run_integration_{DATE_STAMP}.benchmark.txt'
     log:
@@ -235,10 +237,12 @@ if INT_PCA_METHOD == 'bpcells':
         --theta             {params.int_theta} \
         --res_ls_concat     "{params.int_res_ls}" \
         --integration_f     {output.integration_f} \
+        --paga_nodes_f      {output.paga_nodes_f} \
+        --paga_edges_f      {output.paga_edges_f} \
         --batch_var         {params.int_batch_var} \
-        {params.tricycle_arg} \
+        --tricycle_f={params.tricycle_f:q} \
+        --paga-cl-res={params.int_paga_cl_res:q} \
         $( [ "{params.int_use_paga}" == "True" ] && echo "--use-paga" ) \
-        $( [ "{params.int_use_paga}" == "True" ] && echo "--paga-cl-res {params.int_paga_cl_res}" ) \
         $( [ "{params.use_gpu}" == "True" ] && echo "--use-gpu" )
       """
 
@@ -252,7 +256,9 @@ else:
       coldata_f     = f'{qc_dir}/coldata_dt_all_cells_{FULL_TAG}_{DATE_STAMP}.csv.gz',
       tricycle_f    = TRICYCLE_SCORES_F if CELL_CYCLE_ENABLED else []
     output:
-      integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz'
+      integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
+      paga_nodes_f  = f'{int_dir}/paga_nodes_{FULL_TAG}_{DATE_STAMP}.csv',
+      paga_edges_f  = f'{int_dir}/paga_edges_{FULL_TAG}_{DATE_STAMP}.csv'
     params:
       demux_type      = config['multiplexing']['demux_type'],
       exclude_mito    = config['qc']['exclude_mito'],
@@ -269,14 +275,14 @@ else:
       int_paga_cl_res = get_paga_resolution(config['integration']),
       int_res_ls      = config['integration']['int_res_ls'],
       use_gpu         = config['integration']['int_use_gpu'],
-      tricycle_arg    = f'--tricycle_f {TRICYCLE_SCORES_F}' if CELL_CYCLE_ENABLED else ''
+      tricycle_f      = TRICYCLE_SCORES_F if CELL_CYCLE_ENABLED else ''
     threads: 1
     retries: config['resources']['retries']
     resources:
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_integration', 'time', attempt)
     conda:
-      '../envs/integration.yaml'
+      '../envs/integration/integration.yaml'
     benchmark:
       f'{benchmark_dir}/integration/run_integration_{DATE_STAMP}.benchmark.txt'
     log:
@@ -301,10 +307,12 @@ else:
         --theta         {params.int_theta} \
         --res_ls_concat "{params.int_res_ls}" \
         --integration_f {output.integration_f} \
+        --paga_nodes_f  {output.paga_nodes_f} \
+        --paga_edges_f  {output.paga_edges_f} \
         --batch_var     {params.int_batch_var} \
-        {params.tricycle_arg} \
+        --tricycle_f={params.tricycle_f:q} \
+        --paga-cl-res={params.int_paga_cl_res:q} \
         $( [ "{params.int_use_paga}" == "True" ] && echo "--use-paga" ) \
-        $( [ "{params.int_use_paga}" == "True" ] && echo "--paga-cl-res {params.int_paga_cl_res}" ) \
         $( [ "{params.use_gpu}" == "True" ] && echo "--use-gpu" )
       """
 
@@ -335,10 +343,8 @@ rule make_clean_h5ads:
     sel_run         = lambda wildcards: get_run_for_one_batch(wildcards.batch, RUNS_TO_BATCHES),
     run_var         = RUN_VAR,
     batch_var       = BATCH_VAR,
-    cell_cycle_args = (
-      f'--cell_cycle_origin_f {TRICYCLE_ORIGIN_F} ' +
-      (f'--cell_cycle_regression_f {REGRESSION_SINGLETS_ONLY_F}' if CELL_CYCLE_REGRESSION else '')
-    ) if CELL_CYCLE_ENABLED else ''
+    cell_cycle_origin_f     = TRICYCLE_ORIGIN_F if CELL_CYCLE_ENABLED else '',
+    cell_cycle_regression_f = REGRESSION_SINGLETS_ONLY_F if CELL_CYCLE_REGRESSION else ''
   threads: 1
   retries: config['resources']['retries']
   resources:
@@ -349,7 +355,7 @@ rule make_clean_h5ads:
   log:
     f'{logs_dir}/integration/make_clean_h5ads_{{batch}}_{DATE_STAMP}.log'
   conda:
-    '../envs/integration.yaml'
+    '../envs/integration/integration.yaml'
   shell: """
     exec &>> {log}
 
@@ -363,7 +369,8 @@ rule make_clean_h5ads:
       {params.run_var} \
       {params.batch_var} \
       {output.clean_h5ad_f} \
-      {params.cell_cycle_args}
+      --cell_cycle_origin_f={params.cell_cycle_origin_f:q} \
+      --cell_cycle_regression_f={params.cell_cycle_regression_f:q}
     """
 
 
@@ -391,6 +398,25 @@ rule make_clean_h5ad_paths_yaml:
         yaml.dump(fs_dict, f, default_flow_style=False)
 
 
+# Group batches into prediction chunks by cell count; labelling and classifier
+# evaluation read this table once the clean H5ADs exist.
+checkpoint assign_prediction_chunks:
+  input:
+    h5ads_yaml_f = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml'
+  output:
+    chunks_f     = f'{int_dir}/prediction_chunks_{FULL_TAG}_{DATE_STAMP}.csv'
+  log:
+    f'{logs_dir}/integration/assign_prediction_chunks_{DATE_STAMP}.log'
+  conda:
+    '../envs/label_celltypes/label_celltypes.yaml'
+  shell: """
+    exec &>> {log}
+    python3 {scprocess_dir}/scripts/label_celltypes.py assign_prediction_chunks \
+      --h5ads_yaml_f {input.h5ads_yaml_f} \
+      --chunks_f     {output.chunks_f}
+    """
+
+
 rule convert_h5ad_to_sce: 
   input:
     clean_h5ad_f = f'{int_dir}/anndata_cells_clean_{{batch}}_{FULL_TAG}_{DATE_STAMP}.h5ad'
@@ -406,7 +432,7 @@ rule convert_h5ad_to_sce:
   log:
     f'{logs_dir}/integration/convert_h5ad_to_sce_{{batch}}_{DATE_STAMP}.log'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell:"""
     exec &>> {log}
     

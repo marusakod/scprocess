@@ -15,12 +15,15 @@ scprocess_dir = pathlib.Path(config.pop('scprocess_dir'))
 sys.path.append(str(scprocess_dir / 'scripts'))
 from scprocess_utils import (check_join_config, get_resources, prep_resource_params,
   get_join_project_parameters, get_join_source_labels_f, get_join_batch_sources,
-  get_paga_resolution, get_xgboost_spec_inputs, get_join_labeller_parameters)
+  get_paga_resolution, get_xgboost_spec_inputs, get_join_labeller_parameters,
+  get_prediction_chunks)
 
 # Prevent underscore-containing model names from being partially captured as the
 # labeller in join label, log, benchmark, and cluster-name file patterns.
 wildcard_constraints:
   labeller = "celltypist|scprocess"
+
+localrules: join_assign_prediction_chunks
 
 # setup
 scdata_dir    = pathlib.Path(os.getenv('SCPROCESS_DATA_DIR'))
@@ -36,7 +39,7 @@ JOIN_REQUIRE_ALL_CELLS = '--require-all-cells' if JOIN_ZOOM_PARAMS else ''
 JOIN_RETAIN_METADATA = '--retain-metadata' if JOIN_ZOOM_PARAMS else ''
 
 # resource parameters (no ML model for join — uses schema defaults + user overrides)
-RESOURCE_PARAMS = prep_resource_params(config, join_schema_f, scprocess_dir)
+RESOURCE_PARAMS = prep_resource_params(config, scprocess_dir)
 
 # ---------------------------------------------------------------------------
 # Project and derived parameters
@@ -76,7 +79,6 @@ join_int_dir  = JOIN_ZOOM_PARAMS.get('out_dir', str(JOIN_DIR / f"output/{JOIN_TA
 join_mkr_dir  = join_int_dir
 logs_dir      = JOIN_ZOOM_PARAMS.get('logs_dir', str(JOIN_DIR / ".log/join"))
 benchmark_dir = JOIN_ZOOM_PARAMS.get('benchmark_dir', str(JOIN_DIR / ".resources"))
-marker_edger_bp_script = str(scprocess_dir / "scripts/marker_genes_edger_bp.R")
 
 # integration
 INT_N_DIMS     = config['integration']['int_n_dims']
@@ -100,7 +102,8 @@ GSEA_REFS   = ['human_2024', 'human_2020', 'mouse_2024', 'mouse_2020',
 DO_GSEA     = _mkr_cfg['mkr_do_gsea'] and (GENOME_REF in GSEA_REFS)
 
 # Load optional annotation settings and validate installed model metadata.
-LABELLER_PARAMS = get_join_labeller_parameters(config, join_schema_f, scdata_dir)
+LABELLER_PARAMS = (config['label_celltypes'] if JOIN_ZOOM_PARAMS else
+  get_join_labeller_parameters(config, join_schema_f, scdata_dir))
 DO_LABEL        = bool(LABELLER_PARAMS)
 
 # output paths
@@ -122,6 +125,8 @@ JOIN_CYCLE_ARGS = (
   f"out_regression_genes_f = '{joint_cycle_genes_f}'"
 ) if DO_CYCLE_CORRECTION else ''
 joint_integration_f = f"{join_int_dir}/integrated_dt_{JOIN_TAG}_{DATE_STAMP}.csv.gz"
+joint_paga_nodes_f  = f"{join_int_dir}/paga_nodes_{JOIN_TAG}_{DATE_STAMP}.csv"
+joint_paga_edges_f  = f"{join_int_dir}/paga_edges_{JOIN_TAG}_{DATE_STAMP}.csv"
 joint_h5ads_yaml_f  = f"{join_int_dir}/h5ads_clean_paths_{JOIN_TAG}_{DATE_STAMP}.yaml"
 h5ads_dir           = f"{join_int_dir}/h5ads"
 
@@ -193,8 +198,8 @@ if DO_TRAIN_XGB:
     input:
       _join_xgb_model_f,
       _join_xgb_fulldata_f,
-      f"{rmd_dir}/{JOIN_TAG}_train_xgboost.Rmd",
-      f"{docs_dir}/{JOIN_TAG}_train_xgboost.html"
+      f"{rmd_dir}/{JOIN_TAG}_train_{_join_xgb_ref_tag}.Rmd",
+      f"{docs_dir}/{JOIN_TAG}_train_{_join_xgb_ref_tag}.html"
 
 
 rule join_select_hvgs:
@@ -214,7 +219,7 @@ rule join_select_hvgs:
   benchmark:
     f"{benchmark_dir}/join_select_hvgs_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     mkdir -p {join_int_dir}
@@ -246,7 +251,7 @@ rule join_build_matrix:
   benchmark:
     f"{benchmark_dir}/join_build_matrix_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join.py build_joint_matrix \
@@ -276,7 +281,7 @@ rule join_build_coldata:
   benchmark:
     f"{benchmark_dir}/join_build_coldata_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join.py build_joint_coldata \
@@ -304,7 +309,7 @@ rule join_build_sample_metadata:
   benchmark:
     f"{benchmark_dir}/join_build_sample_metadata_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join.py build_joint_sample_metadata \
@@ -334,7 +339,7 @@ rule join_build_qc:
   benchmark:
     f"{benchmark_dir}/join_build_qc_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join.py build_joint_qc \
@@ -362,7 +367,7 @@ rule join_build_bpcells_matrix:
   benchmark:
     f"{benchmark_dir}/join_build_bpcells_matrix_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/bpcells_pca.yaml'
+    '../envs/bpcells_pca/bpcells_pca.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS={threads}
@@ -398,7 +403,7 @@ rule join_pca:
   benchmark:
     f"{benchmark_dir}/join_pca_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/bpcells_pca.yaml'
+    '../envs/bpcells_pca/bpcells_pca.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS={threads}
@@ -424,7 +429,9 @@ rule join_integration:
     coldata_f    = joint_coldata_f,
     pca_f        = joint_pca_f if INT_PCA_METHOD == 'bpcells' else []
   output:
-    integration_f = joint_integration_f
+    integration_f = joint_integration_f,
+    paga_nodes_f  = joint_paga_nodes_f,
+    paga_edges_f  = joint_paga_edges_f
   params:
     embedding         = config['integration']['int_embedding'],
     n_dims            = INT_N_DIMS,
@@ -436,7 +443,7 @@ rule join_integration:
     use_paga          = config['integration']['int_use_paga'],
     paga_cl_res       = get_paga_resolution(config['integration']),
     int_use_gpu       = config['integration']['int_use_gpu'],
-    pca_method        = INT_PCA_METHOD,
+    precomputed_pca_f = joint_pca_f if INT_PCA_METHOD == 'bpcells' else '',
     **({'retain_metadata': JOIN_RETAIN_METADATA} if JOIN_ZOOM_PARAMS else {})
   retries: config['resources']['retries']
   resources:
@@ -447,7 +454,7 @@ rule join_integration:
   benchmark:
     f"{benchmark_dir}/join_integration_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/integration.yaml'
+    '../envs/integration/integration.yaml'
   shell: """
     exec &>> {log}
 
@@ -464,11 +471,13 @@ rule join_integration:
       --batch_var_concat "{params.batch_var_concat}" \
       --res_ls_concat    "{params.res_ls_concat}" \
       --integration_f    {output.integration_f} \
+      --paga_nodes_f     {output.paga_nodes_f} \
+      --paga_edges_f     {output.paga_edges_f} \
+      --paga-cl-res={params.paga_cl_res:q} \
+      --precomputed_pca_f={params.precomputed_pca_f:q} \
       {JOIN_RETAIN_METADATA} \
       $( [ "{params.use_paga}" == "True" ] && echo "--use-paga" ) \
-      $( [ "{params.use_paga}" == "True" ] && echo "--paga-cl-res {params.paga_cl_res}" ) \
-      $( [ "{params.int_use_gpu}" == "True" ] && echo "--use-gpu" ) \
-      $( [ "{params.pca_method}" == "bpcells" ] && echo "--precomputed_pca_f {input.pca_f}" )
+      $( [ "{params.int_use_gpu}" == "True" ] && echo "--use-gpu" )
     """
 
 
@@ -492,7 +501,7 @@ rule join_build_h5ads_yaml:
   benchmark:
     f"{benchmark_dir}/join_build_h5ads_yaml_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/join.py build_join_h5ads_yaml \
@@ -506,8 +515,7 @@ rule join_build_h5ads_yaml:
 rule join_make_pseudobulks:
   input:
     h5ads_yaml_f  = joint_h5ads_yaml_f,
-    integration_f = joint_integration_f,
-    marker_script = marker_edger_bp_script
+    integration_f = joint_integration_f
   output:
     pb_dir = directory(pb_dir)
   params:
@@ -524,14 +532,14 @@ rule join_make_pseudobulks:
   benchmark:
     f"{benchmark_dir}/join_make_pseudobulks_{JOIN_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); make_pseudobulks_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); make_pseudobulks_bpcells(
       integration_f = '{input.integration_f}',
       h5ads_yaml_f  = '{input.h5ads_yaml_f}',
       pb_dir        = '{output.pb_dir}',
@@ -544,8 +552,7 @@ rule join_make_pseudobulks:
 
 rule join_marker_genes_prep:
   input:
-    pb_dir        = pb_dir,
-    marker_script = marker_edger_bp_script
+    pb_dir        = pb_dir
   output:
     prepared_coldata_f = pb_prepared_coldata_f,
     prepared_rowdata_f = pb_prepared_rowdata_f
@@ -562,14 +569,14 @@ rule join_marker_genes_prep:
   benchmark:
     f"{benchmark_dir}/join_marker_genes_prep_{JOIN_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); prepare_pseudobulks_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); prepare_pseudobulks_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{output.prepared_coldata_f}',
       prepared_rowdata_f = '{output.prepared_rowdata_f}',
@@ -582,8 +589,7 @@ rule join_marker_genes_prep:
 rule join_calc_hvgs:
   input:
     pb_dir             = pb_dir,
-    prepared_coldata_f = pb_prepared_coldata_f,
-    marker_script      = marker_edger_bp_script
+    prepared_coldata_f = pb_prepared_coldata_f
   output:
     pb_hvgs_f = pb_hvgs_f
   params:
@@ -598,14 +604,14 @@ rule join_calc_hvgs:
   benchmark:
     f"{benchmark_dir}/join_calc_hvgs_{JOIN_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); calculate_pseudobulk_hvgs_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); calculate_pseudobulk_hvgs_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{input.prepared_coldata_f}',
       pb_hvgs_f          = '{output.pb_hvgs_f}',
@@ -618,8 +624,7 @@ rule join_marker_genes_calc:
   input:
     pb_dir             = pb_dir,
     prepared_coldata_f = pb_prepared_coldata_f,
-    prepared_rowdata_f = pb_prepared_rowdata_f,
-    marker_script      = marker_edger_bp_script
+    prepared_rowdata_f = pb_prepared_rowdata_f
   output:
     mkrs_f = mkrs_f
   params:
@@ -636,14 +641,14 @@ rule join_marker_genes_calc:
   benchmark:
     f"{benchmark_dir}/join_marker_genes_calc_{JOIN_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); calculate_marker_genes_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); calculate_marker_genes_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{input.prepared_coldata_f}',
       prepared_rowdata_f = '{input.prepared_rowdata_f}',
@@ -673,7 +678,7 @@ rule join_marker_plot_data:
   log:
     f"{logs_dir}/join_marker_plot_data_{JOIN_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.log"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     Rscript --vanilla -e "source('{scprocess_dir}/scripts/utils.R'); source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); source('{scprocess_dir}/scripts/marker_genes.R'); make_report_logcpms_bpcells(
@@ -711,7 +716,7 @@ rule join_fgsea:
   benchmark:
     f"{benchmark_dir}/join_fgsea_{JOIN_TAG}_{MKR_SEL_RES}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
     Rscript --vanilla -e "source('{scprocess_dir}/scripts/utils.R'); source('{scprocess_dir}/scripts/fgsea.R'); run_fgsea(
@@ -738,69 +743,120 @@ def _get_labeller_entry(labeller, model):
   return matches[0]
 
 def _join_merge_labels_inputs(wildcards):
+  # Joined zooms reuse parent cell-level calls and vote over their own clusters.
+  if JOIN_ZOOM_PARAMS:
+    return [JOIN_ZOOM_PARAMS['label_sources'][(wildcards.labeller, wildcards.model)]]
   fresh_batches, reuse_label_fs = get_join_batch_sources(
     PROJECT_CFGS, JOIN_PROJECT_IDS, JOIN_BATCH_KEYS, wildcards.labeller, wildcards.model,
     model_sha256 = _get_labeller_entry(wildcards.labeller, wildcards.model).get('model_sha256'))
   pred_fs = expand(
-    f"{join_lbl_dir}/tmp_labels_{{labeller}}_model_{{model}}_{JOIN_TAG}_{DATE_STAMP}_{{batch}}.csv.gz",
-    batch=fresh_batches, allow_missing=True)
+    f"{join_lbl_dir}/tmp_labels_{{labeller}}_model_{{model}}_{JOIN_TAG}_{DATE_STAMP}_{{chunk}}.csv.gz",
+    chunk=list(_get_join_labelling_chunks(wildcards.labeller, wildcards.model)), allow_missing=True)
   if reuse_label_fs:
     pred_fs.append(f"{join_lbl_dir}/tmp_labels_{wildcards.labeller}_model_{wildcards.model}_{JOIN_TAG}_{DATE_STAMP}_reused.csv.gz")
   return pred_fs
 
 
-rule join_celltypist:
-  """Run CellTypist on each batch h5ad for the join integration."""
+# Group the joined batches into prediction chunks by cell count, for labelling
+# and classifier evaluation.
+checkpoint join_assign_prediction_chunks:
   input:
-    adata_f = f"{join_int_dir}/h5ads/{{batch}}.h5ad"
+    h5ads_yaml_f = joint_h5ads_yaml_f
   output:
-    pred_f  = temp(f"{join_lbl_dir}/tmp_labels_celltypist_model_{{model}}_{JOIN_TAG}_{DATE_STAMP}_{{batch}}.csv.gz")
+    chunks_f     = f"{join_int_dir}/prediction_chunks_{JOIN_TAG}_{DATE_STAMP}.csv"
+  log:
+    f"{logs_dir}/join_assign_prediction_chunks_{JOIN_TAG}_{DATE_STAMP}.log"
+  conda:
+    '../envs/label_celltypes/label_celltypes.yaml'
+  shell: """
+    exec &>> {log}
+    python3 {scprocess_dir}/scripts/label_celltypes.py assign_prediction_chunks \
+      --h5ads_yaml_f {input.h5ads_yaml_f} \
+      --chunks_f     {output.chunks_f}
+    """
+
+
+# Batches in each prediction chunk, optionally only those listed in `batches`
+def _get_join_prediction_chunks(batches = None):
+  return get_prediction_chunks(checkpoints.join_assign_prediction_chunks.get().output.chunks_f, batches)
+
+
+def _get_join_labelling_chunks(labeller, model):
+  # Batches without reusable source-project labels, in chunks
+  fresh_batches, _ = get_join_batch_sources(
+    PROJECT_CFGS, JOIN_PROJECT_IDS, JOIN_BATCH_KEYS, labeller, model,
+    model_sha256 = _get_labeller_entry(labeller, model).get('model_sha256'))
+  return _get_join_prediction_chunks(fresh_batches)
+
+
+# Batches predicted by one labelling job
+def _get_join_chunk_batches(wildcards, labeller):
+  return _get_join_labelling_chunks(labeller, wildcards.model)[wildcards.chunk]
+
+
+rule join_celltypist:
+  """Run CellTypist on a chunk of batch h5ads for the join integration."""
+  input:
+    adata_fs = lambda wildcards: [f"{join_int_dir}/h5ads/{batch}.h5ad"
+      for batch in _get_join_chunk_batches(wildcards, 'celltypist')]
+  output:
+    pred_f   = temp(f"{join_lbl_dir}/tmp_labels_celltypist_model_{{model}}_{JOIN_TAG}_{DATE_STAMP}_{{chunk}}.csv.gz")
+  params:
+    batches  = lambda wildcards: _get_join_chunk_batches(wildcards, 'celltypist')
+  wildcard_constraints:
+    chunk    = r'chunk\d+'
   threads: 4
   retries: config['resources']['retries']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'join_celltypist', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'join_celltypist', 'time', attempt)
   log:
-    f"{logs_dir}/join_celltypist_{{model}}_{{batch}}_{DATE_STAMP}.log"
+    f"{logs_dir}/join_celltypist_{{model}}_{{chunk}}_{DATE_STAMP}.log"
   benchmark:
-    f"{benchmark_dir}/join_celltypist_{{model}}_{{batch}}_{DATE_STAMP}.benchmark.txt"
+    f"{benchmark_dir}/join_celltypist_{{model}}_{{chunk}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
-    python3 {scprocess_dir}/scripts/label_celltypes.py celltypist_one_batch \
-      {wildcards.batch} sample_id {wildcards.model} \
-      --adata_f   {input.adata_f} \
+    python3 {scprocess_dir}/scripts/label_celltypes.py celltypist_batches \
+      sample_id {wildcards.model} \
+      --batches   {params.batches} \
+      --adata_fs  {input.adata_fs} \
       --pred_f    {output.pred_f}
     """
 
 
 rule join_scprocess_labeller:
-  """Run scprocess XGBoost labeller on each batch h5ad."""
+  """Run scprocess XGBoost labeller on a chunk of batch h5ads."""
   input:
-    adata_f = f"{join_int_dir}/h5ads/{{batch}}.h5ad"
+    adata_fs = lambda wildcards: [f"{join_int_dir}/h5ads/{batch}.h5ad"
+      for batch in _get_join_chunk_batches(wildcards, 'scprocess')]
   output:
-    pred_f  = temp(f"{join_lbl_dir}/tmp_labels_scprocess_model_{{model}}_{JOIN_TAG}_{DATE_STAMP}_{{batch}}.csv.gz")
+    pred_f   = temp(f"{join_lbl_dir}/tmp_labels_scprocess_model_{{model}}_{JOIN_TAG}_{DATE_STAMP}_{{chunk}}.csv.gz")
   params:
-    model_f = lambda wildcards: _get_labeller_entry('scprocess', wildcards.model)['model_f'],
-    cls_f   = lambda wildcards: _get_labeller_entry('scprocess', wildcards.model)['cls_f'],
-    genes_f = lambda wildcards: _get_labeller_entry('scprocess', wildcards.model)['genes_f']
+    batches  = lambda wildcards: _get_join_chunk_batches(wildcards, 'scprocess'),
+    model_f  = lambda wildcards: _get_labeller_entry('scprocess', wildcards.model)['model_f'],
+    cls_f    = lambda wildcards: _get_labeller_entry('scprocess', wildcards.model)['cls_f'],
+    genes_f  = lambda wildcards: _get_labeller_entry('scprocess', wildcards.model)['genes_f']
+  wildcard_constraints:
+    chunk    = r'chunk\d+'
   threads: 1
   retries: config['resources']['retries']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'join_scprocess_labeller', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'join_scprocess_labeller', 'time', attempt)
   log:
-    f"{logs_dir}/join_scprocess_labeller_{{model}}_{{batch}}_{DATE_STAMP}.log"
+    f"{logs_dir}/join_scprocess_labeller_{{model}}_{{chunk}}_{DATE_STAMP}.log"
   benchmark:
-    f"{benchmark_dir}/join_scprocess_labeller_{{model}}_{{batch}}_{DATE_STAMP}.benchmark.txt"
+    f"{benchmark_dir}/join_scprocess_labeller_{{model}}_{{chunk}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
-    python3 {scprocess_dir}/scripts/label_celltypes.py xgboost_one_batch \
-      {wildcards.batch} sample_id {wildcards.model} \
-      --adata_f   {input.adata_f} \
+    python3 {scprocess_dir}/scripts/label_celltypes.py xgboost_batches \
+      sample_id {wildcards.model} \
+      --batches   {params.batches} \
+      --adata_fs  {input.adata_fs} \
       --model_f   {params.model_f} \
       --cls_f     {params.cls_f} \
       --genes_f   {params.genes_f} \
@@ -826,7 +882,7 @@ rule join_extract_labels:
   log:
     f"{logs_dir}/join_extract_labels_{{labeller}}_{{model}}_{DATE_STAMP}.log"
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/label_celltypes.py extract_naive_predictions \
@@ -843,16 +899,15 @@ rule join_merge_labels:
   input:
     pred_fs       = _join_merge_labels_inputs,
     integration_f = joint_integration_f,
-    label_map_f   = lambda wildcards: (
-      _get_labeller_entry(wildcards.labeller, wildcards.model).get('label_map_f') or [])
+    label_specs_f = lambda wildcards: _get_labeller_entry(wildcards.labeller, wildcards.model)['label_specs_f'] or []
   output:
     pred_out_f    = f"{join_lbl_dir}/labels_{{labeller}}_model_{{model}}_{JOIN_TAG}_{DATE_STAMP}.csv.gz"
   params:
     hi_res_cl   = lambda wildcards: _get_labeller_entry(wildcards.labeller, wildcards.model)['hi_res_cl'],
     min_cl_prop = lambda wildcards: _get_labeller_entry(wildcards.labeller, wildcards.model)['min_cl_prop'],
 
-    # An absent optional input becomes an empty argument for the CLI.
-    label_map_f = lambda wildcards, input: str(input.label_map_f)
+    # no label specification table: an empty argument for the CLI
+    label_specs_f = lambda wildcards, input: str(input.label_specs_f)
   threads: 4
   retries: config['resources']['retries']
   resources:
@@ -863,16 +918,17 @@ rule join_merge_labels:
   benchmark:
     f"{benchmark_dir}/join_merge_labels_{{labeller}}_{{model}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
+
     python3 {scprocess_dir}/scripts/label_celltypes.py aggregate_predictions \
       {input.pred_fs} \
       --int_f           {input.integration_f} \
       --hi_res_cl       {params.hi_res_cl} \
       --min_cl_prop     {params.min_cl_prop} \
       --batch_var       sample_id \
-      --label_map_f     {params.label_map_f:q} \
+      --label_specs_f={params.label_specs_f:q} \
       --agg_f           {output.pred_out_f}
     """
 
@@ -889,7 +945,7 @@ rule join_save_cluster_names:
   log:
     f"{logs_dir}/join_save_cluster_names_{{labeller}}_{{model}}_{DATE_STAMP}.log"
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/label_celltypes.py save_cluster_names \
@@ -902,8 +958,9 @@ rule join_save_cluster_names:
 
 rule join_render_html:
   input:
-    xgb_specs = ([f'{join_xgb_dir}/{_join_xgb_ref_tag}_label_specs.csv', f'{join_xgb_dir}/{_join_xgb_ref_tag}_coarse_label_specs.csv'] if DO_TRAIN_XGB else []),
     integration_f = joint_integration_f,
+    paga_nodes_f  = joint_paga_nodes_f,
+    paga_edges_f  = joint_paga_edges_f,
     qc_f          = joint_qc_f,
     sample_meta_f = joint_sample_meta_f,
     mkrs_f        = mkrs_f,
@@ -912,9 +969,6 @@ rule join_render_html:
     fgsea_files   = [fgsea_bp_f, fgsea_cc_f, fgsea_mf_f] if DO_GSEA else [],
     label_files   = label_fs,
     cluster_names = cluster_names_fs,
-    xgb_files = ([f'{join_xgb_dir}/{_join_xgb_ref_tag}_model_card.json',
-      _join_xgb_fulldata_f, str(scprocess_dir / 'scripts/train_xgboost.R')] if DO_TRAIN_XGB else []),
-    report_helper_f = str(scprocess_dir / "scripts/integration.R"),
     rmd_template_f = str(scprocess_dir / "resources/rmd_templates/join.Rmd.template")
   output:
     r_utils_f     = f"{code_dir}/utils.R",
@@ -942,9 +996,12 @@ rule join_render_html:
     model_ls         = ' '.join(e['model']     for e in LABELLER_PARAMS) if DO_LABEL else '',
     hi_res_cl_ls     = ' '.join(e['hi_res_cl'] for e in LABELLER_PARAMS) if DO_LABEL else '',
     min_cl_prop_ls   = ' '.join(str(e['min_cl_prop']) for e in LABELLER_PARAMS) if DO_LABEL else '',
+    label_specs_f_ls        = ' '.join(e.get('label_specs_f') or '' for e in LABELLER_PARAMS) if DO_LABEL else '',
+    coarse_label_specs_f_ls = ' '.join(e.get('coarse_label_specs_f') or '' for e in LABELLER_PARAMS) if DO_LABEL else '',
     mkr_min_cpm_mkr  = config['marker_genes']['mkr_min_cpm_mkr'],
     mkr_min_cells    = config['marker_genes']['mkr_min_cells'],
     mkr_gsea_cut     = config['marker_genes']['mkr_gsea_cut'],
+    mkr_adjust_project_id = str(config['marker_genes']['mkr_adjust_project_id']).upper(),
     integration_f    = joint_integration_f,
     qc_f             = joint_qc_f,
     mkrs_f           = mkrs_f,
@@ -954,14 +1011,7 @@ rule join_render_html:
     fgsea_go_cc_f    = fgsea_cc_f if DO_GSEA else '',
     fgsea_go_mf_f    = fgsea_mf_f if DO_GSEA else '',
     proj_dir         = str(JOIN_DIR),
-    scprocess_dir    = str(scprocess_dir),
-    date_stamp       = DATE_STAMP,
-    do_xgboost       = DO_TRAIN_XGB,
-    xgb_predictions_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_predictions.csv.gz' if DO_TRAIN_XGB else '',
-    xgb_importance_f  = f'{join_xgb_dir}/{_join_xgb_ref_tag}_gene_importance.csv' if DO_TRAIN_XGB else '',
-    xgb_model_card_f  = f'{join_xgb_dir}/{_join_xgb_ref_tag}_model_card.json' if DO_TRAIN_XGB else '',
-    xgb_pseudobulk_f  = f'{join_xgb_dir}/{_join_xgb_ref_tag}_pseudobulk.h5ad' if DO_TRAIN_XGB else '',
-    xgb_min_cells     = _join_xgb_cfg.get('min_cells_expressed', 10) if DO_TRAIN_XGB else 10
+    date_stamp       = DATE_STAMP
   threads: 1
   retries: config['resources']['retries']
   resources:
@@ -972,7 +1022,7 @@ rule join_render_html:
   benchmark:
     f"{benchmark_dir}/join_render_html_{JOIN_TAG}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -1012,10 +1062,15 @@ rule join_render_html:
       model_ls         = '{params.model_ls}',
       hi_res_cl_ls     = '{params.hi_res_cl_ls}',
       min_cl_prop_ls   = '{params.min_cl_prop_ls}',
+      label_specs_f_ls        = '{params.label_specs_f_ls}',
+      coarse_label_specs_f_ls = '{params.coarse_label_specs_f_ls}',
       mkr_min_cpm_mkr  =  {params.mkr_min_cpm_mkr},
       mkr_min_cells    =  {params.mkr_min_cells},
       mkr_gsea_cut     =  {params.mkr_gsea_cut},
+      mkr_adjust_project_id = {params.mkr_adjust_project_id},
       integration_f    = '{params.integration_f}',
+      paga_nodes_f     = '{input.paga_nodes_f}',
+      paga_edges_f     = '{input.paga_edges_f}',
       qc_f             = '{params.qc_f}',
       sample_meta_f    = '{input.sample_meta_f}',
       mkrs_f           = '{params.mkrs_f}',
@@ -1024,14 +1079,7 @@ rule join_render_html:
       fgsea_go_bp_f    = '{params.fgsea_go_bp_f}',
       fgsea_go_cc_f    = '{params.fgsea_go_cc_f}',
       fgsea_go_mf_f    = '{params.fgsea_go_mf_f}',
-      scprocess_dir    = '{params.scprocess_dir}',
-      date_stamp       = '{params.date_stamp}',
-      do_xgboost       = '{params.do_xgboost}',
-      xgb_predictions_f = '{params.xgb_predictions_f}',
-      xgb_importance_f  = '{params.xgb_importance_f}',
-      xgb_model_card_f  = '{params.xgb_model_card_f}',
-      xgb_pseudobulk_f  = '{params.xgb_pseudobulk_f}',
-      xgb_min_cells     = '{params.xgb_min_cells}'
+      date_stamp       = '{params.date_stamp}'
     )"
     """
 
@@ -1040,10 +1088,10 @@ if DO_TRAIN_XGB:
 
   rule join_train_xgboost_prepare:
     input:
-      annots_f = _join_xgb_cfg['annots_f'],
-      integration_f = joint_integration_f,
-      h5ads_yaml = joint_h5ads_yaml_f,
-      planner = str(scprocess_dir / 'scripts/train_xgboost.py'),
+      annots_f          = _join_xgb_cfg['annots_f'],
+      integration_f     = joint_integration_f,
+      sample_metadata_f = joint_sample_meta_f,
+      h5ads_yaml        = joint_h5ads_yaml_f,
     output:
       training_metadata_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_training_metadata.csv.gz',
       coverage_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_split_coverage.csv',
@@ -1057,25 +1105,27 @@ if DO_TRAIN_XGB:
       test_groups                      = _join_xgb_cfg.get('test_groups', []),
       validation_group_var             = _join_xgb_cfg['validation_group_var'],
       validation_fraction              = _join_xgb_cfg['validation_fraction'],
-      validation_variable_combinations = _join_xgb_cfg['validation_variable_combinations'],
-      sampling_variable_combinations   = _join_xgb_cfg['sampling_variable_combinations'],
-      train_cells_per_label             = _join_xgb_cfg['train_cells_per_label'],
-      validation_cells_per_label        = _join_xgb_cfg['validation_cells_per_label'],
-      min_cells_per_label               = _join_xgb_cfg['min_cells_per_label'],
-      seed                             = _join_xgb_cfg['seed'],
-      batch_var = 'sample_id',
-      is_join   = 1,
+      validation_balancing_groups      = _join_xgb_cfg['validation_balancing_groups'],
+      sampling_balancing_groups        = _join_xgb_cfg['sampling_balancing_groups'],
+      train_cells_per_label            = _join_xgb_cfg['train_cells_per_label'],
+      validation_cells_per_label       = _join_xgb_cfg['validation_cells_per_label'],
+      min_cells_per_label              = _join_xgb_cfg['min_cells_per_label'],
+      batch_var                        = 'sample_id',
+      is_join                          = 1,
     threads: 1
     retries: config['resources']['retries']
     resources:
-      mem_mb = config['resources']['gb_join_train_xgboost_prepare'] * 1024,
-      runtime = config['resources']['mins_join_train_xgboost_prepare']
+      mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
+        'join_train_xgboost_prepare', 'memory', attempt),
+      runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
+        'join_train_xgboost_prepare', 'time', attempt)
     log: f'{join_xgb_dir}/{_join_xgb_ref_tag}_training_metadata.csv.gz' + '.log'
-    conda: '../envs/label_celltypes.yaml'
+    conda: '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py prepare \
         --annots_f {input.annots_f:q} --integration_f {input.integration_f:q} \
+        --sample_metadata_f {input.sample_metadata_f:q} \
         --h5ads_yaml {input.h5ads_yaml:q} --batch_var {params.batch_var:q} \
         --is_join {params.is_join} \
         --excluded_labels {params.excluded_labels:q} \
@@ -1085,12 +1135,12 @@ if DO_TRAIN_XGB:
         --test_groups {params.test_groups:q} \
         --validation_group_var {params.validation_group_var:q} \
         --validation_fraction {params.validation_fraction:q} \
-        --validation_variable_combinations {params.validation_variable_combinations:q} \
-        --sampling_variable_combinations {params.sampling_variable_combinations:q} \
+        --validation_balancing_groups {params.validation_balancing_groups:q} \
+        --sampling_balancing_groups {params.sampling_balancing_groups:q} \
         --train_cells_per_label {params.train_cells_per_label:q} \
         --validation_cells_per_label {params.validation_cells_per_label:q} \
         --min_cells_per_label {params.min_cells_per_label:q} \
-        --seed {params.seed:q} --training_metadata_f {output.training_metadata_f:q} \
+        --training_metadata_f {output.training_metadata_f:q} \
         --coverage_f {output.coverage_f:q} --counts_f {output.counts_f:q}
       """
 
@@ -1099,22 +1149,22 @@ if DO_TRAIN_XGB:
     input:
       training_metadata_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_training_metadata.csv.gz',
       h5ads_yaml = joint_h5ads_yaml_f,
-      trainer = str(scprocess_dir / "scripts/train_xgboost.py"),
     output:
       model_f   = f'{join_xgb_dir}/{_join_xgb_ref_tag}_xgboost_model.json',
       cls_f     = f'{join_xgb_dir}/{_join_xgb_ref_tag}_allowed_cls.csv',
       genes_f   = f'{join_xgb_dir}/{_join_xgb_ref_tag}_selected_genes.txt',
       imp_f     = f'{join_xgb_dir}/{_join_xgb_ref_tag}_gene_importance.csv',
+      label_imp_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_gene_importance_by_label.csv',
       preds_f   = f'{join_xgb_dir}/{_join_xgb_ref_tag}_predictions.csv.gz',
       pb_f      = f'{join_xgb_dir}/{_join_xgb_ref_tag}_pseudobulk.h5ad',
       model_card_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_model_card.json',
     params:
-      output_dir = join_xgb_dir,
+      batch_var              = 'sample_id',
+      output_dir             = join_xgb_dir,
       xgboost_tag            = _join_xgb_cfg['xgboost_tag'],
       use_gpu                = int(_join_xgb_cfg['use_gpu']),
       gene_exclude_re        = _join_xgb_cfg.get('gene_exclude_re') or '',
       min_cells_expressed    = _join_xgb_cfg['min_cells_expressed'],
-      seed                   = _join_xgb_cfg['seed'],
       pass1_subsample        = _join_xgb_cfg['pass1_subsample'],
       pass1_colsample_bytree = _join_xgb_cfg['pass1_colsample_bytree'],
       pass1_learning_rate    = _join_xgb_cfg['pass1_learning_rate'],
@@ -1127,6 +1177,9 @@ if DO_TRAIN_XGB:
       pass2_learning_rate    = _join_xgb_cfg['pass2_learning_rate'],
       pass2_nrounds          = _join_xgb_cfg['pass2_nrounds'],
       pass2_early_stopping   = _join_xgb_cfg['pass2_early_stopping'],
+      downsample_copies      = _join_xgb_cfg['downsample_copies'],
+      downsample_min_umis    = _join_xgb_cfg['downsample_min_umis'],
+      downsample_max_umis    = _join_xgb_cfg['downsample_max_umis'],
     threads: 8
     retries: config['resources']['retries']
     resources:
@@ -1137,16 +1190,16 @@ if DO_TRAIN_XGB:
     benchmark:
       f"{benchmark_dir}/join_train_xgboost_{_join_xgb_ref_tag}_{DATE_STAMP}.benchmark.txt"
     conda:
-      '../envs/train_xgboost_gpu.yaml' if _join_xgb_cfg['use_gpu'] else '../envs/label_celltypes.yaml'
+      '../envs/train_xgboost_gpu/train_xgboost_gpu.yaml' if _join_xgb_cfg['use_gpu'] else '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py train \
+        --batch_var {params.batch_var:q} \
         --training_metadata_f {input.training_metadata_f:q} --h5ads_yaml {input.h5ads_yaml:q} \
         --xgboost_tag {params.xgboost_tag:q} \
         --use_gpu {params.use_gpu:q} \
         --gene_exclude_re={params.gene_exclude_re:q} \
         --min_cells_expressed {params.min_cells_expressed:q} \
-        --seed {params.seed:q} \
         --pass1_subsample {params.pass1_subsample:q} \
         --pass1_colsample_bytree {params.pass1_colsample_bytree:q} \
         --pass1_learning_rate {params.pass1_learning_rate:q} \
@@ -1159,36 +1212,44 @@ if DO_TRAIN_XGB:
         --pass2_learning_rate {params.pass2_learning_rate:q} \
         --pass2_nrounds {params.pass2_nrounds:q} \
         --pass2_early_stopping {params.pass2_early_stopping:q} \
+        --downsample_copies {params.downsample_copies:q} \
+        --downsample_min_umis {params.downsample_min_umis:q} \
+        --downsample_max_umis {params.downsample_max_umis:q} \
         --output_dir {params.output_dir:q} \
         --n_cores {threads}
       """
 
   rule join_train_xgboost_predict:
     input:
-      adata_f = f"{join_int_dir}/h5ads/{{batch}}.h5ad",
-      model_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_xgboost_model.json',
-      cls_f   = f'{join_xgb_dir}/{_join_xgb_ref_tag}_allowed_cls.csv',
-      genes_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_selected_genes.txt',
+      adata_fs = lambda wildcards: [f"{join_int_dir}/h5ads/{batch}.h5ad"
+        for batch in _get_join_prediction_chunks()[wildcards.chunk]],
+      model_f  = f'{join_xgb_dir}/{_join_xgb_ref_tag}_xgboost_model.json',
+      cls_f    = f'{join_xgb_dir}/{_join_xgb_ref_tag}_allowed_cls.csv',
+      genes_f  = f'{join_xgb_dir}/{_join_xgb_ref_tag}_selected_genes.txt',
     output:
-      pred_f  = temp(f"{join_xgb_dir}/tmp_fulldata_predict_{_join_xgb_ref_tag}_{{batch}}.csv.gz")
+      pred_f  = temp(f"{join_xgb_dir}/tmp_fulldata_predict_{_join_xgb_ref_tag}_{{chunk}}.csv.gz")
     params:
+      batches = lambda wildcards: _get_join_prediction_chunks()[wildcards.chunk],
       ref_tag = _join_xgb_ref_tag
+    wildcard_constraints:
+      chunk   = r'chunk\d+'
     threads: 1
     retries: config['resources']['retries']
     resources:
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'join_train_xgboost_predict', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'join_train_xgboost_predict', 'time', attempt)
     log:
-      f"{logs_dir}/join_train_xgboost_predict_{_join_xgb_ref_tag}_{{batch}}_{DATE_STAMP}.log"
+      f"{logs_dir}/join_train_xgboost_predict_{_join_xgb_ref_tag}_{{chunk}}_{DATE_STAMP}.log"
     benchmark:
-      f"{benchmark_dir}/join_train_xgboost_predict_{_join_xgb_ref_tag}_{{batch}}_{DATE_STAMP}.benchmark.txt"
+      f"{benchmark_dir}/join_train_xgboost_predict_{_join_xgb_ref_tag}_{{chunk}}_{DATE_STAMP}.benchmark.txt"
     conda:
-      '../envs/label_celltypes.yaml'
+      '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
-      python3 {scprocess_dir}/scripts/label_celltypes.py xgboost_one_batch \
-        {wildcards.batch} batch {params.ref_tag} \
-        --adata_f   {input.adata_f} \
+      python3 {scprocess_dir}/scripts/label_celltypes.py xgboost_batches \
+        batch {params.ref_tag} \
+        --batches   {params.batches} \
+        --adata_fs  {input.adata_fs} \
         --model_f   {input.model_f} \
         --cls_f     {input.cls_f} \
         --genes_f   {input.genes_f} \
@@ -1198,9 +1259,9 @@ if DO_TRAIN_XGB:
 
   rule join_train_xgboost_combine:
     input:
-      pred_fs          = expand(
-        f"{join_xgb_dir}/tmp_fulldata_predict_{_join_xgb_ref_tag}_{{batch}}.csv.gz",
-        batch=JOIN_BATCH_KEYS),
+      pred_fs          = lambda wildcards: expand(
+        f"{join_xgb_dir}/tmp_fulldata_predict_{_join_xgb_ref_tag}_{{chunk}}.csv.gz",
+        chunk=list(_get_join_prediction_chunks())),
 
 
       training_metadata_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_training_metadata.csv.gz',
@@ -1218,12 +1279,49 @@ if DO_TRAIN_XGB:
     benchmark:
       f"{benchmark_dir}/join_train_xgboost_combine_{_join_xgb_ref_tag}_{DATE_STAMP}.benchmark.txt"
     conda:
-      '../envs/label_celltypes.yaml'
+      '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py combine \
         {input.pred_fs:q} --training_metadata_f {input.training_metadata_f:q} --integration_f {input.integration_f:q} \
         --output_f {output.fulldata_f:q}
+      """
+
+
+  # Accuracy of the final model on unused cells thinned to fixed depths.
+  rule join_train_xgboost_depth_evaluation:
+    input:
+      training_metadata_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_training_metadata.csv.gz',
+      h5ads_yaml          = joint_h5ads_yaml_f,
+      model_f             = f'{join_xgb_dir}/{_join_xgb_ref_tag}_xgboost_model.json',
+      cls_f               = f'{join_xgb_dir}/{_join_xgb_ref_tag}_allowed_cls.csv',
+      genes_f             = f'{join_xgb_dir}/{_join_xgb_ref_tag}_selected_genes.txt'
+    output:
+      depth_evaluation_f  = f'{join_xgb_dir}/{_join_xgb_ref_tag}_depth_evaluation.csv.gz'
+    params:
+      batch_var = 'sample_id'
+    threads: 4
+    retries: config['resources']['retries']
+    resources:
+      mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'join_train_xgboost_depth_evaluation', 'memory', attempt),
+      runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'join_train_xgboost_depth_evaluation', 'time', attempt)
+    log:
+      f"{logs_dir}/join_train_xgboost_depth_evaluation_{_join_xgb_ref_tag}_{DATE_STAMP}.log"
+    benchmark:
+      f"{benchmark_dir}/join_train_xgboost_depth_evaluation_{_join_xgb_ref_tag}_{DATE_STAMP}.benchmark.txt"
+    conda:
+      '../envs/label_celltypes/label_celltypes.yaml'
+    shell: """
+      exec &>> {log}
+      python3 {scprocess_dir}/scripts/train_xgboost.py depth \
+        --batch_var           {params.batch_var:q} \
+        --training_metadata_f {input.training_metadata_f:q} \
+        --h5ads_yaml          {input.h5ads_yaml:q} \
+        --model_f             {input.model_f:q} \
+        --cls_f               {input.cls_f:q} \
+        --genes_f             {input.genes_f:q} \
+        --output_f            {output.depth_evaluation_f:q} \
+        --n_cores             {threads}
       """
 
 
@@ -1233,7 +1331,6 @@ if DO_TRAIN_XGB:
       counts_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_label_counts.csv',
       predictions_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_fulldata_predictions.csv.gz',
       specifications = get_xgboost_spec_inputs(_join_xgb_cfg),
-      script_f = str(scprocess_dir / "scripts/train_xgboost.py"),
     output:
       label_specs_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_label_specs.csv',
       coarse_label_specs_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_coarse_label_specs.csv',
@@ -1249,7 +1346,7 @@ if DO_TRAIN_XGB:
       mem_mb = 2048,
       runtime = 5
     log: f'{join_xgb_dir}/{_join_xgb_ref_tag}_specs.log'
-    conda: '../envs/label_celltypes.yaml'
+    conda: '../envs/label_celltypes/label_celltypes.yaml'
     shell: """
       exec &>> {log}
       python3 {scprocess_dir}/scripts/train_xgboost.py specs \
@@ -1264,18 +1361,19 @@ if DO_TRAIN_XGB:
   rule join_render_html_train_xgboost:
     input:
       model_card_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_model_card.json',
-      train_script_f = str(scprocess_dir / 'scripts/train_xgboost.R'),
       template_f = str(scprocess_dir / 'resources/rmd_templates/train_xgboost.Rmd.template'),
       label_specs_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_label_specs.csv',
       coarse_label_specs_f = f'{join_xgb_dir}/{_join_xgb_ref_tag}_coarse_label_specs.csv',
       preds_f              = f'{join_xgb_dir}/{_join_xgb_ref_tag}_predictions.csv.gz',
       imp_f                = f'{join_xgb_dir}/{_join_xgb_ref_tag}_gene_importance.csv',
+      label_imp_f          = f'{join_xgb_dir}/{_join_xgb_ref_tag}_gene_importance_by_label.csv',
       pb_f                 = f'{join_xgb_dir}/{_join_xgb_ref_tag}_pseudobulk.h5ad',
       label_counts_f       = f'{join_xgb_dir}/{_join_xgb_ref_tag}_label_counts.csv',
-      fulldata_preds_f     = _join_xgb_fulldata_f
+      fulldata_preds_f     = _join_xgb_fulldata_f,
+      depth_evaluation_f   = f'{join_xgb_dir}/{_join_xgb_ref_tag}_depth_evaluation.csv.gz'
     output:
-      rmd_f         = f"{rmd_dir}/{JOIN_TAG}_train_xgboost.Rmd",
-      html_f        = f"{docs_dir}/{JOIN_TAG}_train_xgboost.html"
+      rmd_f         = f"{rmd_dir}/{JOIN_TAG}_train_{_join_xgb_ref_tag}.Rmd",
+      html_f        = f"{docs_dir}/{JOIN_TAG}_train_{_join_xgb_ref_tag}.html"
     params:
       your_name            = config['join'].get('your_name', ''),
       affiliation          = config['join'].get('affiliation', ''),
@@ -1289,7 +1387,14 @@ if DO_TRAIN_XGB:
       label_counts_f       = f'{join_xgb_dir}/{_join_xgb_ref_tag}_label_counts.csv',
       fulldata_predictions_f = _join_xgb_fulldata_f,
       integration_f        = joint_integration_f,
-      min_cells            = _join_xgb_cfg.get('min_cells_expressed', 10),
+      batch_var            = 'sample_id',
+      min_cells            = _join_xgb_cfg['min_cells_expressed'],
+      test_group_var       = _join_xgb_cfg.get('test_group_var') or '',
+      test_groups          = ','.join(_join_xgb_cfg.get('test_groups', [])),
+      validation_group_var = _join_xgb_cfg['validation_group_var'],
+      train_cells_per_label      = _join_xgb_cfg['train_cells_per_label'],
+      validation_cells_per_label = _join_xgb_cfg['validation_cells_per_label'],
+      min_cells_per_label        = _join_xgb_cfg['min_cells_per_label'],
     threads: 1
     retries: config['resources']['retries']
     resources:
@@ -1300,7 +1405,7 @@ if DO_TRAIN_XGB:
     benchmark:
       f"{benchmark_dir}/join_render_html_train_xgboost_{_join_xgb_ref_tag}_{DATE_STAMP}.benchmark.txt"
     conda:
-      '../envs/rlibs.yaml'
+      '../envs/rlibs/rlibs.yaml'
     shell: """
       exec &>> {log}
       cp {scprocess_dir}/scripts/utils.R          {params.proj_dir}/code/utils.R
@@ -1312,22 +1417,31 @@ if DO_TRAIN_XGB:
 
       Rscript --vanilla -e "source('{scprocess_dir}/scripts/render_htmls.R'); \\
         render_html(
-          rule_name       = '$rule',
-          proj_dir        = '{params.proj_dir}',
-          temp_f          = '$template_f',
-          rmd_f           = '{output.rmd_f}',
-          your_name       = '{params.your_name}',
-          affiliation     = '{params.affiliation}',
-          short_tag       = '{params.short_tag}',
-          ref_tag         = '{params.ref_tag}',
-          predictions_f   = '{params.predictions_f}',
-          importance_f    = '{params.importance_f}',
-          model_card_f    = '{input.model_card_f}',
-          pseudobulk_f    = '{params.pseudobulk_f}',
+          rule_name              = '$rule',
+          proj_dir               = '{params.proj_dir}',
+          temp_f                 = '$template_f',
+          rmd_f                  = '{output.rmd_f}',
+          your_name              = '{params.your_name}',
+          affiliation            = '{params.affiliation}',
+          short_tag              = '{params.short_tag}',
+          ref_tag                = '{params.ref_tag}',
+          predictions_f          = '{params.predictions_f}',
+          importance_f           = '{params.importance_f}',
+          importance_by_label_f  = '{input.label_imp_f}',
+          model_card_f           = '{input.model_card_f}',
+          pseudobulk_f           = '{params.pseudobulk_f}',
           label_counts_f         = '{params.label_counts_f}',
           fulldata_predictions_f = '{params.fulldata_predictions_f}',
+          depth_evaluation_f     = '{input.depth_evaluation_f}',
           integration_f          = '{params.integration_f}',
+          batch_var              = '{params.batch_var}',
           min_cells              = '{params.min_cells}',
+          test_group_var         = '{params.test_group_var}',
+          test_groups            = '{params.test_groups}',
+          validation_group_var   = '{params.validation_group_var}',
+          train_cells_per_label      = '{params.train_cells_per_label}',
+          validation_cells_per_label = '{params.validation_cells_per_label}',
+          min_cells_per_label        = '{params.min_cells_per_label}',
           n_cores                = '{threads}'
         )"
       """

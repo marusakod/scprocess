@@ -17,6 +17,9 @@ sys.path.append(str(scprocess_dir / 'scripts'))
 from scprocess_utils import *
 from zoom import *
 
+# optional zoom selected by `scprocess run -r zoom --zoom NAME`; absent runs all
+# zooms. Remove it before the project config is validated.
+ZOOM_NAME       = config.pop('zoom_name', None)
 
 # define some things
 proj_schema_f   = scprocess_dir / "resources/schemas/config.schema.json"
@@ -33,12 +36,27 @@ RUNS                = list(RUN_PARAMS.keys())
 BATCH_PARAMS, BATCH_VAR, SAMPLES = get_batch_parameters(config, RUNS, scdata_dir)
 BATCHES             = list(BATCH_PARAMS.keys())
 RUNS_TO_BATCHES, RUNS_TO_SAMPLES, _ = get_runs_to_batches(config, RUNS, BATCHES, BATCH_VAR, LIBS)
-RESOURCE_PARAMS     = prep_resource_params(config, proj_schema_f, scprocess_dir, LIB_PARAMS, BATCHES)
+RESOURCE_PARAMS     = prep_resource_params(config, scprocess_dir, LIB_PARAMS, BATCHES)
 LABELLER_PARAMS     = get_labeller_parameters(config, proj_schema_f, scdata_dir)
 
 # get zoom parameters
 ZOOM_PARAMS         = get_zoom_parameters(config, zoom_schema_f, scdata_dir)
-ZOOMS               = list(ZOOM_PARAMS.keys())
+ZOOMS               = get_zooms_to_run(ZOOM_PARAMS, ZOOM_NAME)
+
+# check the label_celltypes entries of every zoom now, rather than when its report is built
+for _zoom_name in ZOOM_PARAMS:
+  get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, _zoom_name)
+
+# Keep report and training file patterns distinct, e.g. so that
+# X_fulldata_predictions.csv.gz cannot match {ref_tag}_predictions.csv.gz and
+# zoom_neurons_train_xgboost_x.html cannot match zoom_{zoom_name}_{mkr_sel_res}.html.
+# '(?!)' never matches, for projects whose zooms train no classifier.
+ZOOM_XGB_TAGS       = [ZOOM_PARAMS[zoom_name]['train_xgboost']['xgboost_tag']
+  for zoom_name in ZOOM_PARAMS if 'train_xgboost' in ZOOM_PARAMS[zoom_name]]
+
+wildcard_constraints:
+  mkr_sel_res = r'[0-9]+(\.[0-9]+)?',
+  ref_tag     = '|'.join(re.escape(tag) for tag in ZOOM_XGB_TAGS) or '(?!)'
 
 # unpack some variables that we use a lot
 PROJ_DIR        = config['project']['proj_dir']
@@ -62,7 +80,6 @@ docs_dir      = f"{PROJ_DIR}/public"
 zoom_dir      = f"{PROJ_DIR}/output/{SHORT_TAG}_zoom"
 TRICYCLE_SCORES_F = f'{cell_cycle_dir}/tricycle_scores_{FULL_TAG}_{DATE_STAMP}.csv.gz'
 
-MARKER_EDGER_BP_SCRIPT_F = str(scprocess_dir / 'scripts/marker_genes_edger_bp.R')
 
 # define zoom marker outputs
 zoom_mkr_report_outs = [
@@ -116,18 +133,6 @@ zoom_cluster_names_fs = [
   if ZOOM_PARAMS[zoom_name]['zoom']['save_cluster_names_file']
 ]
 
-zoom_xgb_outs = []
-for zoom_name in ZOOMS:
-  if 'train_xgboost' in ZOOM_PARAMS[zoom_name]:
-    _zxgb = ZOOM_PARAMS[zoom_name]['train_xgboost']
-    _zxgb_ref_tag = _zxgb['xgboost_tag']
-    _zxgb_mkr_sel_res = ZOOM_PARAMS[zoom_name]['marker_genes']['mkr_sel_res']
-    zoom_xgb_outs.extend([
-      f'{zoom_dir}/{zoom_name}/train_xgboost/{_zxgb_ref_tag}_xgboost_model.json',
-      f'{zoom_dir}/{zoom_name}/train_xgboost/{_zxgb_ref_tag}_predictions.csv.gz',
-      f'{docs_dir}/{SHORT_TAG}_zoom_{zoom_name}_{_zxgb_mkr_sel_res}.html',
-    ])
-
 rule zoom:
   input:
     # zoom sample qc
@@ -158,14 +163,8 @@ rule zoom:
     zoom_cluster_names_fs,
 
 
-if zoom_xgb_outs:
-  rule zoom_train_xgboost_all:
-    input:
-      zoom_xgb_outs
 
-
-
-localrules: zoom_make_tmp_pb_cells_df, zoom_make_hvg_df, zoom_merge_group_mean_var, zoom_merge_stats_for_std_variance, zoom_copy_train_xgboost_r
+localrules: zoom_assign_prediction_chunks, zoom_make_tmp_pb_cells_df, zoom_make_hvg_df, zoom_merge_group_mean_var, zoom_merge_stats_for_std_variance, zoom_copy_train_xgboost_r
 
 
 rule zoom_check_clusters:
@@ -184,7 +183,7 @@ rule zoom_check_clusters:
   log:
     f'{logs_dir}/zoom/zoom_check_clusters_{{zoom_name}}_{DATE_STAMP}.log'
   conda:
-    '../envs/scprocess_local.yaml'
+    '../envs/py_env/py_env.yaml'
   shell: """
     exec &>> {log}
 
@@ -204,7 +203,7 @@ rule zoom_save_cluster_names:
   log:
     f'{logs_dir}/zoom/zoom_save_cluster_names_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.log'
   conda:
-    '../envs/scprocess_local.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/label_celltypes.py save_cluster_names \
@@ -233,8 +232,8 @@ rule zoom_filter_cells_qc:
     qc_max_mito   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['qc'].get('qc_max_mito'),
     qc_min_splice = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['qc'].get('qc_min_splice'),
     qc_max_splice = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['qc'].get('qc_max_splice'),
-    batch_var     = BATCH_VAR,
-    exclude_batches = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['zoom'].get('exclude', {}).get(BATCH_VAR, [])
+    exclude_sample_ids = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['zoom'].get('exclude', {}).get('sample_id', []),
+    exclude_pool_ids   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['zoom'].get('exclude', {}).get('pool_id', [])
   threads: 1
   retries: config['resources']['retries']
   resources:
@@ -262,39 +261,44 @@ rule zoom_filter_cells_qc:
         qc_max_mito   = params.qc_max_mito,
         qc_min_splice = params.qc_min_splice,
         qc_max_splice = params.qc_max_splice,
-        batch_var     = params.batch_var,
-        exclude_batches = params.exclude_batches
+        exclude_sample_ids = params.exclude_sample_ids,
+        exclude_pool_ids   = params.exclude_pool_ids
       )
 
 
 rule zoom_aggregate_labels:
-  """Re-aggregate retained naive predictions using the zoom's high-resolution clusters."""
+  """Re-aggregate the project's predictions for one label_celltypes entry using the zoom's high-resolution clusters."""
   input:
-    labels_f      = f'{zoom_dir}/{{zoom_name}}/filtered_labels_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
-    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
+    # all cells of the project; joining to the zoom integration keeps just the cells in the zoom
+    labels_f      = lambda wildcards: get_zoom_parent_labels_f(
+      PROJ_DIR, SHORT_TAG, FULL_TAG, DATE_STAMP, wildcards.labeller, wildcards.model),
+    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    label_specs_f = lambda wildcards: get_zoom_label_entry(
+      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name, wildcards.labeller, wildcards.model)['label_specs_f'] or []
   output:
-    labels_f      = f'{zoom_dir}/{{zoom_name}}/aggregated_labels_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
+    labels_f      = f'{zoom_dir}/{{zoom_name}}/aggregated_labels_{FULL_TAG}_{{zoom_name}}_{{labeller}}_{{model}}_{DATE_STAMP}.csv.gz'
+  wildcard_constraints:
+    labeller      = 'celltypist|scprocess'
   params:
-    hi_res_cl     = lambda wildcards: get_zoom_labeller_entry(
-      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)['hi_res_cl'],
-    min_cl_prop   = lambda wildcards: get_zoom_labeller_entry(
-      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)['min_cl_prop'],
-    label_map_f   = lambda wildcards: get_zoom_labeller_entry(
-      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name).get('label_map_f', ''),
+    hi_res_cl     = lambda wildcards: get_zoom_label_entry(
+      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name, wildcards.labeller, wildcards.model)['hi_res_cl'],
+    min_cl_prop   = lambda wildcards: get_zoom_label_entry(
+      ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name, wildcards.labeller, wildcards.model)['min_cl_prop'],
+    label_specs_f = lambda wildcards, input: str(input.label_specs_f),
     batch_var     = BATCH_VAR
   threads: 4
   retries: config['resources']['retries']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
-      'zoom_aggregate_labels', 'memory', attempt, csv_rule = 'merge_labels'),
+      'zoom_aggregate_labels', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
-      'zoom_aggregate_labels', 'time', attempt, csv_rule = 'merge_labels')
+      'zoom_aggregate_labels', 'time', attempt)
   log:
-    f'{logs_dir}/zoom/zoom_aggregate_labels_{{zoom_name}}_{DATE_STAMP}.log'
+    f'{logs_dir}/zoom/zoom_aggregate_labels_{{zoom_name}}_{{labeller}}_{{model}}_{DATE_STAMP}.log'
   benchmark:
-    f'{benchmark_dir}/zoom/zoom_aggregate_labels_{{zoom_name}}_{DATE_STAMP}.benchmark.txt'
+    f'{benchmark_dir}/zoom/zoom_aggregate_labels_{{zoom_name}}_{{labeller}}_{{model}}_{DATE_STAMP}.benchmark.txt'
   conda:
-    '../envs/label_celltypes.yaml'
+    '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
 
@@ -304,8 +308,8 @@ rule zoom_aggregate_labels:
       --hi_res_cl       {params.hi_res_cl} \
       --min_cl_prop     {params.min_cl_prop} \
       --batch_var       {params.batch_var} \
-      --agg_f           {output.labels_f} \
-      $( [ "{params.label_map_f}" != "" ] && echo "--label_map_f {params.label_map_f}" )
+      --label_specs_f={params.label_specs_f:q} \
+      --agg_f           {output.labels_f}
     """
 
 
@@ -368,15 +372,15 @@ rule zoom_make_one_pb_cells:
   retries: config['resources']['retries']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 
-      'zoom_make_one_pb_cells', 'memory', attempt, wildcards.run, csv_rule = 'make_one_pb_cells'),
+      'zoom_make_one_pb_cells', 'memory', attempt, wildcards.run),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
-      'zoom_make_one_pb_cells', 'time', attempt, wildcards.run, csv_rule = 'make_one_pb_cells')
+      'zoom_make_one_pb_cells', 'time', attempt, wildcards.run)
   benchmark:
     f'{benchmark_dir}/zoom/zoom_make_one_pb_cells_{{zoom_name}}_{{run}}_{DATE_STAMP}.benchmark.txt'
   log:
     f'{logs_dir}/zoom/zoom_make_one_pb_cells_{{zoom_name}}_{{run}}_{DATE_STAMP}.log'
   conda: 
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -454,7 +458,7 @@ rule zoom_merge_pb_cells:
   log:
     f'{logs_dir}/zoom/zoom_merge_pb_cells_{{zoom_name}}_{DATE_STAMP}.log'
   conda: 
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -489,7 +493,7 @@ rule zoom_calculate_ambient_genes:
   log:
     f'{logs_dir}/zoom/zoom_calculate_ambient_genes_{{zoom_name}}_{DATE_STAMP}.log'
   conda: 
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -552,15 +556,15 @@ rule zoom_make_tmp_csr_matrix:
   retries: config['resources']['retries']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 
-      'zoom_make_tmp_csr_matrix', 'memory', attempt, csv_rule = 'make_tmp_csr_matrix'),
+      'zoom_make_tmp_csr_matrix', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
-      'zoom_make_tmp_csr_matrix', 'time', attempt, csv_rule = 'make_tmp_csr_matrix')
+      'zoom_make_tmp_csr_matrix', 'time', attempt)
   benchmark:
     f'{benchmark_dir}/zoom/zoom_make_tmp_csr_matrix_{{zoom_name}}_{DATE_STAMP}.benchmark.txt'
   log:
     f'{logs_dir}/zoom/zoom_make_tmp_csr_matrix_{{zoom_name}}_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -592,15 +596,15 @@ rule zoom_get_stats_for_std_variance_for_sample:
   retries: config['resources']['retries']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 
-      'zoom_get_stats_for_std_variance_for_sample', 'memory', attempt, csv_rule = 'get_stats_for_std_variance_for_sample'),
+      'zoom_get_stats_for_std_variance_for_sample', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
-      'zoom_get_stats_for_std_variance_for_sample', 'time', attempt, csv_rule = 'get_stats_for_std_variance_for_sample')
+      'zoom_get_stats_for_std_variance_for_sample', 'time', attempt)
   benchmark:
     f'{benchmark_dir}/zoom/zoom_get_stats_for_std_variance_for_sample_{{zoom_name}}_{{batch}}_{DATE_STAMP}.benchmark.txt'
   log:
     f'{logs_dir}/zoom/zoom_get_stats_for_std_variance_for_sample_{{zoom_name}}_{{batch}}_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -641,7 +645,7 @@ rule zoom_get_mean_var_for_group:
   log:
     f'{logs_dir}/zoom/zoom_get_mean_var_for_group_{{zoom_name}}_{{group}}_chunk_{{chunk}}_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -672,12 +676,6 @@ rule zoom_merge_group_mean_var:
   output:
     mean_var_merged_f = temp(f'{zoom_dir}/{{zoom_name}}/means_variances_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz')
   threads: 1
-  retries: config['resources']['retries']
-  resources:
-    mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 
-      'zoom_merge_group_mean_var', 'memory', attempt),
-    runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 
-      'zoom_merge_group_mean_var', 'time', attempt)
   log:
     f'{logs_dir}/zoom/zoom_get_mean_var_for_group_{{zoom_name}}_{DATE_STAMP}.log'
   run:
@@ -701,7 +699,7 @@ rule zoom_get_estimated_variances:
   threads: 1
   retries: config['resources']['retries']
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 
       'zoom_get_estimated_variances', 'memory', attempt),
@@ -751,7 +749,7 @@ rule zoom_get_stats_for_std_variance_for_group:
   log:
     f'{logs_dir}/zoom/zoom_get_stats_for_std_variance_for_group_{{zoom_name}}_{{group}}_chunk_{{chunk}}_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -792,29 +790,31 @@ rule zoom_merge_stats_for_std_variance:
         
 rule zoom_get_highly_variable_genes:
   input:
-    std_var_stats_f = f'{zoom_dir}/{{zoom_name}}/standardized_variance_stats_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz', 
-    empty_gs_fs     = f'{zoom_dir}/{{zoom_name}}/edger_empty_genes_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz' 
+    std_var_stats_f = f'{zoom_dir}/{{zoom_name}}/standardized_variance_stats_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    empty_gs_fs     = f'{zoom_dir}/{{zoom_name}}/edger_empty_genes_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    gene_info_f     = config['mapping_af']['gene_info_f']
   output:
     hvg_f           = f'{zoom_dir}/{{zoom_name}}/hvg_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
   threads: 1
   retries: config['resources']['retries']
   params:
-    zoom_hvg_method   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_method'],
-    zoom_n_hvgs       = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_n_hvgs'],
-    batch_var         = BATCH_VAR,
-    zoom_exc_gs_f     = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_exclude_from_file'] if 'hvg_exclude_from_file' in ZOOM_PARAMS[wildcards.zoom_name]['hvg'] else [],
-    zoom_exc_ambient  = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_exclude_ambient_genes']
+    zoom_hvg_method      = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_method'],
+    zoom_n_hvgs          = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_n_hvgs'],
+    batch_var            = BATCH_VAR,
+    zoom_exc_gs_f        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_exclude_from_file'] if 'hvg_exclude_from_file' in ZOOM_PARAMS[wildcards.zoom_name]['hvg'] else [],
+    zoom_keep_ambient_gs_f = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_keep_ambient_from_file'] if 'hvg_keep_ambient_from_file' in ZOOM_PARAMS[wildcards.zoom_name]['hvg'] else [],
+    zoom_exc_ambient     = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['hvg']['hvg_exclude_ambient_genes']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 
-      'zoom_get_highly_variable_genes', 'memory', attempt, csv_rule = 'get_highly_variable_genes'),
+      'zoom_get_highly_variable_genes', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
-      'zoom_get_highly_variable_genes', 'time', attempt, csv_rule = 'get_highly_variable_genes')
+      'zoom_get_highly_variable_genes', 'time', attempt)
   benchmark:
     f'{benchmark_dir}/zoom/zoom_get_highly_variable_genes_{{zoom_name}}_{DATE_STAMP}.benchmark.txt'
   log:
     f'{logs_dir}/zoom/zoom_get_highly_variable_genes_{{zoom_name}}_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -822,9 +822,15 @@ rule zoom_get_highly_variable_genes:
     if [ "{params.zoom_exc_ambient}" = "True" ]; then
       NOAMBIENT_FLAG="--noambient"
     fi
+    # an omitted hvg_exclude_from_file/hvg_keep_ambient_from_file is an empty list, which renders as ""
     EXC_GS_F_FLAG=""
-    if [ "{params.zoom_exc_gs_f}" != "None" ]; then
+    if [ "{params.zoom_exc_gs_f}" != "" ]; then
       EXC_GS_F_FLAG="--exc_gs_f {params.zoom_exc_gs_f}"
+    fi
+
+    KEEP_AMBIENT_GS_F_FLAG=""
+    if [ "{params.zoom_keep_ambient_gs_f}" != "" ]; then
+      KEEP_AMBIENT_GS_F_FLAG="--keep_ambient_gs_f {params.zoom_keep_ambient_gs_f}"
     fi
 
     python3 {scprocess_dir}/scripts/hvgs.py calculate_hvgs \
@@ -833,17 +839,20 @@ rule zoom_get_highly_variable_genes:
       {params.zoom_hvg_method} \
       {params.batch_var} \
       {params.zoom_n_hvgs} \
+      --gene_info_f {input.gene_info_f} \
       --empty_gs_f {input.empty_gs_fs} \
       $NOAMBIENT_FLAG \
-      $EXC_GS_F_FLAG
+      $EXC_GS_F_FLAG \
+      $KEEP_AMBIENT_GS_F_FLAG
     """
 
 
 rule zoom_create_hvg_matrix:
   input: 
+    # this zoom's chunked counts for every batch; allow_missing keeps {zoom_name} as a wildcard
     clean_h5_f    = expand(
       f'{zoom_dir}/{{zoom_name}}/chunked_counts_{{batch}}_{FULL_TAG}_{DATE_STAMP}.h5',
-      zoom_name = ZOOMS, batch = BATCHES
+      batch = BATCHES, allow_missing = True
     ),
     smpl_stats_f  = f'{zoom_dir}/{{zoom_name}}/zoom_{BATCH_VAR}_statistics_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv', 
     hvg_paths_f   = f'{zoom_dir}/{{zoom_name}}/hvg_paths_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv', 
@@ -857,15 +866,15 @@ rule zoom_create_hvg_matrix:
   retries: config['resources']['retries']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 
-      'zoom_create_hvg_matrix', 'memory', attempt, csv_rule = 'create_hvg_matrix'),
+      'zoom_create_hvg_matrix', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
-      'zoom_create_hvg_matrix', 'time', attempt, csv_rule = 'create_hvg_matrix')
+      'zoom_create_hvg_matrix', 'time', attempt)
   benchmark:
     f'{benchmark_dir}/zoom/zoom_create_hvg_matrix_{{zoom_name}}_{DATE_STAMP}.benchmark.txt'
   log:
     f'{logs_dir}/zoom/zoom_create_hvg_matrix_{{zoom_name}}_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -918,15 +927,15 @@ rule zoom_pca:
   retries: config['resources']['retries']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
-      'zoom_run_integration', 'memory', attempt, csv_rule = 'run_integration'),
+      'zoom_run_integration', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
-      'zoom_run_integration', 'time', attempt, csv_rule = 'run_integration')
+      'zoom_run_integration', 'time', attempt)
   benchmark:
     f'{benchmark_dir}/zoom/zoom_pca_{{zoom_name}}_{DATE_STAMP}.benchmark.txt'
   log:
     f'{logs_dir}/zoom/zoom_pca_{{zoom_name}}_{DATE_STAMP}.log'
   conda:
-    '../envs/bpcells_pca.yaml'
+    '../envs/bpcells_pca/bpcells_pca.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS={threads}
@@ -960,7 +969,9 @@ rule zoom_run_integration:
     sample_qc_f   = f'{zoom_dir}/{{zoom_name}}/zoom_{BATCH_VAR}_statistics_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv',
     pca_f         = zoom_pca_input
   output:
-    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
+    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    paga_nodes_f  = f'{zoom_dir}/{{zoom_name}}/paga_nodes_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv',
+    paga_edges_f  = f'{zoom_dir}/{{zoom_name}}/paga_edges_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv'
   params:
     demux_type            = config['multiplexing']['demux_type'],
     exclude_mito          = config['qc']['exclude_mito'],
@@ -973,21 +984,21 @@ rule zoom_run_integration:
     zoom_int_paga_cl_res  = lambda wildcards: get_paga_resolution(ZOOM_PARAMS[wildcards.zoom_name]['integration']),
     zoom_int_res_ls       = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['integration']['int_res_ls'],
     zoom_int_use_gpu      = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['integration']['int_use_gpu'],
-    zoom_pca_method       = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['integration']['int_pca_method'],
+    precomputed_pca_f     = lambda wildcards, input: str(input.pca_f),
     batch_var             = BATCH_VAR,
   threads: 8
   retries: config['resources']['retries']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 
-      'zoom_run_integration', 'memory', attempt, csv_rule = 'run_integration'),
+      'zoom_run_integration', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
-      'zoom_run_integration', 'time', attempt, csv_rule = 'run_integration')
+      'zoom_run_integration', 'time', attempt)
   benchmark: 
     f'{benchmark_dir}/zoom/zoom_run_integration_{{zoom_name}}_{DATE_STAMP}.benchmark.txt'
   log: 
     f'{logs_dir}/zoom/zoom_run_integration_{{zoom_name}}_{DATE_STAMP}.log'
   conda: 
-    '../envs/integration.yaml'
+    '../envs/integration/integration.yaml'
   shell: """
     exec &>> {log}
 
@@ -1004,19 +1015,20 @@ rule zoom_run_integration:
       --theta         {params.zoom_int_theta} \
       --res_ls_concat "{params.zoom_int_res_ls}" \
       --integration_f {output.integration_f} \
+      --paga_nodes_f  {output.paga_nodes_f} \
+      --paga_edges_f  {output.paga_edges_f} \
       --batch_var     {params.batch_var} \
+      --paga-cl-res={params.zoom_int_paga_cl_res:q} \
+      --precomputed_pca_f={params.precomputed_pca_f:q} \
       $( [ "{params.zoom_int_use_paga}" == "True" ] && echo "--use-paga" ) \
-      $( [ "{params.zoom_int_use_paga}" == "True" ] && echo "--paga-cl-res {params.zoom_int_paga_cl_res}" ) \
-      $( [ "{params.zoom_int_use_gpu}" == "True" ] && echo "--use-gpu" ) \
-      $( [ "{params.zoom_pca_method}" == "bpcells" ] && echo "--precomputed_pca_f {input.pca_f}" )
+      $( [ "{params.zoom_int_use_gpu}" == "True" ] && echo "--use-gpu" )
     """
 
 
 rule zoom_make_marker_pseudobulks:
   input:
     h5ads_yaml_f  = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
-    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
-    marker_script = MARKER_EDGER_BP_SCRIPT_F
+    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
   output:
     pb_dir = directory(f'{zoom_dir}/{{zoom_name}}/pb_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.bpcells')
   params:
@@ -1034,14 +1046,14 @@ rule zoom_make_marker_pseudobulks:
   benchmark:
     f"{benchmark_dir}/zoom/zoom_make_marker_pseudobulks_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); make_pseudobulks_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); make_pseudobulks_bpcells(
       integration_f = '{input.integration_f}',
       h5ads_yaml_f  = '{input.h5ads_yaml_f}',
       pb_dir        = '{output.pb_dir}',
@@ -1056,8 +1068,7 @@ rule zoom_make_marker_pseudobulks:
 
 rule zoom_prepare_marker_pseudobulks:
   input:
-    pb_dir        = f'{zoom_dir}/{{zoom_name}}/pb_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.bpcells',
-    marker_script = MARKER_EDGER_BP_SCRIPT_F
+    pb_dir        = f'{zoom_dir}/{{zoom_name}}/pb_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.bpcells'
   output:
     prepared_coldata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_coldata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
     prepared_rowdata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_rowdata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz'
@@ -1074,14 +1085,14 @@ rule zoom_prepare_marker_pseudobulks:
   benchmark:
     f"{benchmark_dir}/zoom/zoom_prepare_marker_pseudobulks_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); prepare_pseudobulks_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); prepare_pseudobulks_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{output.prepared_coldata_f}',
       prepared_rowdata_f = '{output.prepared_rowdata_f}',
@@ -1094,8 +1105,7 @@ rule zoom_prepare_marker_pseudobulks:
 rule zoom_calc_marker_hvgs:
   input:
     pb_dir             = f'{zoom_dir}/{{zoom_name}}/pb_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.bpcells',
-    prepared_coldata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_coldata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
-    marker_script      = MARKER_EDGER_BP_SCRIPT_F
+    prepared_coldata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_coldata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz'
   output:
     pb_hvgs_f = f'{zoom_dir}/{{zoom_name}}/pb_hvgs_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz'
   params:
@@ -1110,14 +1120,14 @@ rule zoom_calc_marker_hvgs:
   benchmark:
     f"{benchmark_dir}/zoom/zoom_calc_marker_hvgs_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); calculate_pseudobulk_hvgs_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); calculate_pseudobulk_hvgs_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{input.prepared_coldata_f}',
       pb_hvgs_f          = '{output.pb_hvgs_f}',
@@ -1130,8 +1140,7 @@ rule zoom_run_marker_genes:
   input:
     pb_dir             = f'{zoom_dir}/{{zoom_name}}/pb_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.bpcells',
     prepared_coldata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_coldata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
-    prepared_rowdata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_rowdata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
-    marker_script      = MARKER_EDGER_BP_SCRIPT_F
+    prepared_rowdata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_rowdata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz'
   output:
     mkrs_f = f'{zoom_dir}/{{zoom_name}}/pb_marker_genes_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz'
   params:
@@ -1148,14 +1157,14 @@ rule zoom_run_marker_genes:
   benchmark:
     f"{benchmark_dir}/zoom/zoom_run_marker_genes_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
     export OPENBLAS_NUM_THREADS=1
     export MKL_NUM_THREADS=1
     export OMP_NUM_THREADS=1
 
-    Rscript --vanilla -e "source('{input.marker_script}'); calculate_marker_genes_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); calculate_marker_genes_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{input.prepared_coldata_f}',
       prepared_rowdata_f = '{input.prepared_rowdata_f}',
@@ -1173,9 +1182,6 @@ rule zoom_prepare_marker_plot_data:
     prepared_coldata_f = f'{zoom_dir}/{{zoom_name}}/pb_prepared_coldata_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
     mkrs_f             = f'{zoom_dir}/{{zoom_name}}/pb_marker_genes_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
     pb_hvgs_f          = f'{zoom_dir}/{{zoom_name}}/pb_hvgs_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
-    marker_script      = MARKER_EDGER_BP_SCRIPT_F,
-    marker_plot_script = str(scprocess_dir / 'scripts/marker_genes.R'),
-    utils_script       = str(scprocess_dir / 'scripts/utils.R'),
     custom_marker_fs   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['marker_genes']['custom_mkr_paths'].split(',') if ZOOM_PARAMS[wildcards.zoom_name]['marker_genes']['custom_mkr_paths'] else [],
     ambient_f          = f'{zoom_dir}/{{zoom_name}}/edger_empty_genes_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz'
   output:
@@ -1194,10 +1200,10 @@ rule zoom_prepare_marker_plot_data:
   benchmark:
     f"{benchmark_dir}/zoom/zoom_prepare_marker_plot_data_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.benchmark.txt"
   conda:
-    '../envs/rlibs_bpcells.yaml'
+    '../envs/rlibs_bpcells/rlibs_bpcells.yaml'
   shell: """
     exec &>> {log}
-    Rscript --vanilla -e "source('{input.utils_script}'); source('{input.marker_script}'); source('{input.marker_plot_script}'); make_report_logcpms_bpcells(
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/utils.R'); source('{scprocess_dir}/scripts/marker_genes_edger_bp.R'); source('{scprocess_dir}/scripts/marker_genes.R'); make_report_logcpms_bpcells(
       pb_dir             = '{input.pb_dir}',
       prepared_coldata_f = '{input.prepared_coldata_f}',
       mkrs_f             = '{input.mkrs_f}',
@@ -1229,14 +1235,14 @@ rule zoom_run_fgsea:
   retries: config['resources']['retries']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 
-      'zoom_run_fgsea', 'memory', attempt, csv_rule = 'run_fgsea'),
+      'zoom_run_fgsea', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
-      'zoom_run_fgsea', 'time', attempt, csv_rule = 'run_fgsea')
+      'zoom_run_fgsea', 'time', attempt)
   benchmark:
     f'{benchmark_dir}/zoom/zoom_run_fgsea_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.benchmark.txt'
   log:
     f'{logs_dir}/zoom/zoom_run_fgsea_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.log'
-  conda: '../envs/rlibs.yaml'
+  conda: '../envs/rlibs/rlibs.yaml'
   shell:"""
     exec &>> {log}
 
@@ -1279,7 +1285,7 @@ rule zoom_make_subsets:
   resources:
     mem_mb  = lambda w, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'zoom_make_subsets', 'memory', attempt),
     runtime = lambda w, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'zoom_make_subsets', 'time', attempt)
-  conda: '../envs/rlibs.yaml'
+  conda: '../envs/rlibs/rlibs.yaml'
   shell:"""
     exec &>> {log}
 
@@ -1303,10 +1309,10 @@ rule zoom_make_subsets:
 
 rule zoom_train_xgboost_prepare:
   input:
-    annots_f = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['annots_f'],
-    integration_f = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
-    h5ads_yaml = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
-    planner = str(scprocess_dir / 'scripts/train_xgboost.py'),
+    annots_f          = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['annots_f'],
+    integration_f     = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    sample_metadata_f = config['project']['sample_metadata'],
+    h5ads_yaml        = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
   output:
     training_metadata_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_training_metadata.csv.gz',
     coverage_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_split_coverage.csv',
@@ -1320,25 +1326,27 @@ rule zoom_train_xgboost_prepare:
     test_groups                      = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost'].get('test_groups', []),
     validation_group_var             = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_group_var'],
     validation_fraction              = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_fraction'],
-    validation_variable_combinations = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_variable_combinations'],
-    sampling_variable_combinations   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['sampling_variable_combinations'],
+    validation_balancing_groups = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_balancing_groups'],
+    sampling_balancing_groups   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['sampling_balancing_groups'],
     train_cells_per_label             = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['train_cells_per_label'],
     validation_cells_per_label        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_cells_per_label'],
     min_cells_per_label               = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['min_cells_per_label'],
-    seed                             = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['seed'],
     batch_var = BATCH_VAR,
     is_join   = 0,
   threads: 1
   retries: config['resources']['retries']
   resources:
-    mem_mb = config['resources']['gb_train_xgboost_prepare'] * 1024,
-    runtime = config['resources']['mins_train_xgboost_prepare']
+    mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
+      'zoom_train_xgboost_prepare', 'memory', attempt),
+    runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
+      'zoom_train_xgboost_prepare', 'time', attempt)
   log: f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_training_metadata.csv.gz' + '.log'
-  conda: '../envs/label_celltypes.yaml'
+  conda: '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/train_xgboost.py prepare \
       --annots_f {input.annots_f:q} --integration_f {input.integration_f:q} \
+      --sample_metadata_f {input.sample_metadata_f:q} \
       --h5ads_yaml {input.h5ads_yaml:q} --batch_var {params.batch_var:q} \
       --is_join {params.is_join} \
       --excluded_labels {params.excluded_labels:q} \
@@ -1348,36 +1356,36 @@ rule zoom_train_xgboost_prepare:
       --test_groups {params.test_groups:q} \
       --validation_group_var {params.validation_group_var:q} \
       --validation_fraction {params.validation_fraction:q} \
-      --validation_variable_combinations {params.validation_variable_combinations:q} \
-      --sampling_variable_combinations {params.sampling_variable_combinations:q} \
+      --validation_balancing_groups {params.validation_balancing_groups:q} \
+      --sampling_balancing_groups {params.sampling_balancing_groups:q} \
       --train_cells_per_label {params.train_cells_per_label:q} \
       --validation_cells_per_label {params.validation_cells_per_label:q} \
       --min_cells_per_label {params.min_cells_per_label:q} \
-      --seed {params.seed:q} --training_metadata_f {output.training_metadata_f:q} \
+      --training_metadata_f {output.training_metadata_f:q} \
       --coverage_f {output.coverage_f:q} --counts_f {output.counts_f:q}
     """
 
 
-rule zoom_train_xgboost:
+rule zoom_train_xgboost_train:
   input:
     training_metadata_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_training_metadata.csv.gz',
     h5ads_yaml = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
-    trainer = str(scprocess_dir / "scripts/train_xgboost.py"),
   output:
     model_f  = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_xgboost_model.json',
     cls_f    = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_allowed_cls.csv',
     genes_f  = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_selected_genes.txt',
     imp_f    = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_gene_importance.csv',
+    label_imp_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_gene_importance_by_label.csv',
     preds_f  = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_predictions.csv.gz',
     pb_f     = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_pseudobulk.h5ad',
     model_card_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_model_card.json',
   params:
+    batch_var              = BATCH_VAR,
     output_dir = lambda wildcards: f'{zoom_dir}/{wildcards.zoom_name}/train_xgboost',
     xgboost_tag            = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['xgboost_tag'],
     use_gpu                = lambda wildcards: int(ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['use_gpu']),
     gene_exclude_re        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost'].get('gene_exclude_re') or '',
     min_cells_expressed    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['min_cells_expressed'],
-    seed                   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['seed'],
     pass1_subsample        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['pass1_subsample'],
     pass1_colsample_bytree = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['pass1_colsample_bytree'],
     pass1_learning_rate    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['pass1_learning_rate'],
@@ -1390,28 +1398,31 @@ rule zoom_train_xgboost:
     pass2_learning_rate    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['pass2_learning_rate'],
     pass2_nrounds          = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['pass2_nrounds'],
     pass2_early_stopping   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['pass2_early_stopping'],
+    downsample_copies      = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['downsample_copies'],
+    downsample_min_umis    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['downsample_min_umis'],
+    downsample_max_umis    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['downsample_max_umis'],
   threads: 8
   retries: config['resources']['retries']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
-      'zoom_train_xgboost', 'memory', attempt),
+      'zoom_train_xgboost_train', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
-      'zoom_train_xgboost', 'time', attempt)
+      'zoom_train_xgboost_train', 'time', attempt)
   log:
     f'{logs_dir}/zoom/zoom_train_xgboost_{{zoom_name}}_{{ref_tag}}_{DATE_STAMP}.log'
   benchmark:
     f'{benchmark_dir}/zoom/zoom_train_xgboost_{{zoom_name}}_{{ref_tag}}_{DATE_STAMP}.benchmark.txt'
   conda:
-    lambda wildcards: '../envs/train_xgboost_gpu.yaml' if ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['use_gpu'] else '../envs/label_celltypes.yaml'
+    lambda wildcards: '../envs/train_xgboost_gpu/train_xgboost_gpu.yaml' if ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['use_gpu'] else '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/train_xgboost.py train \
+      --batch_var {params.batch_var:q} \
       --training_metadata_f {input.training_metadata_f:q} --h5ads_yaml {input.h5ads_yaml:q} \
       --xgboost_tag {params.xgboost_tag:q} \
       --use_gpu {params.use_gpu:q} \
       --gene_exclude_re={params.gene_exclude_re:q} \
       --min_cells_expressed {params.min_cells_expressed:q} \
-      --seed {params.seed:q} \
       --pass1_subsample {params.pass1_subsample:q} \
       --pass1_colsample_bytree {params.pass1_colsample_bytree:q} \
       --pass1_learning_rate {params.pass1_learning_rate:q} \
@@ -1424,6 +1435,9 @@ rule zoom_train_xgboost:
       --pass2_learning_rate {params.pass2_learning_rate:q} \
       --pass2_nrounds {params.pass2_nrounds:q} \
       --pass2_early_stopping {params.pass2_early_stopping:q} \
+      --downsample_copies {params.downsample_copies:q} \
+      --downsample_min_umis {params.downsample_min_umis:q} \
+      --downsample_max_umis {params.downsample_max_umis:q} \
       --output_dir {params.output_dir:q} \
       --n_cores {threads}
     """
@@ -1433,9 +1447,8 @@ rule zoom_train_xgboost_specs:
   input:
     cls_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_allowed_cls.csv',
     counts_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_label_counts.csv',
-    predictions_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_predictions.csv.gz',
+    predictions_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_fulldata_predictions.csv.gz',
     specifications = lambda wildcards: get_xgboost_spec_inputs(ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']),
-    script_f = str(scprocess_dir / "scripts/train_xgboost.py"),
   output:
     label_specs_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_label_specs.csv',
     coarse_label_specs_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_coarse_label_specs.csv',
@@ -1451,7 +1464,7 @@ rule zoom_train_xgboost_specs:
     mem_mb = 2048,
     runtime = 5
   log: f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_specs.log'
-  conda: '../envs/label_celltypes.yaml'
+  conda: '../envs/label_celltypes/label_celltypes.yaml'
   shell: """
     exec &>> {log}
     python3 {scprocess_dir}/scripts/train_xgboost.py specs \
@@ -1463,27 +1476,242 @@ rule zoom_train_xgboost_specs:
     """
 
 
+# Group the project's batches into prediction chunks by cell count; shared by
+# every zoom's classifier evaluation.
+checkpoint zoom_assign_prediction_chunks:
+  input:
+    h5ads_yaml_f = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml'
+  output:
+    chunks_f     = f'{zoom_dir}/prediction_chunks_{FULL_TAG}_{DATE_STAMP}.csv'
+  log:
+    f'{logs_dir}/zoom/zoom_assign_prediction_chunks_{DATE_STAMP}.log'
+  conda:
+    '../envs/label_celltypes/label_celltypes.yaml'
+  shell: """
+    exec &>> {log}
+    python3 {scprocess_dir}/scripts/label_celltypes.py assign_prediction_chunks \
+      --h5ads_yaml_f {input.h5ads_yaml_f} \
+      --chunks_f     {output.chunks_f}
+    """
+
+
+def _get_zoom_prediction_chunks():
+  return get_prediction_chunks(checkpoints.zoom_assign_prediction_chunks.get().output.chunks_f)
+
+
+# Predict every project cell with the zoom's classifier, in chunks of batches;
+# combine keeps zoom cells.
+rule zoom_train_xgboost_predict:
+  input:
+    adata_fs = lambda wildcards: [f'{int_dir}/anndata_cells_clean_{batch}_{FULL_TAG}_{DATE_STAMP}.h5ad'
+      for batch in _get_zoom_prediction_chunks()[wildcards.chunk]],
+    model_f  = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_xgboost_model.json',
+    cls_f    = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_allowed_cls.csv',
+    genes_f  = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_selected_genes.txt',
+  output:
+    pred_f  = temp(f'{zoom_dir}/{{zoom_name}}/train_xgboost/tmp_fulldata_predict_{{ref_tag}}_{{chunk}}.csv.gz')
+  params:
+    batches   = lambda wildcards: _get_zoom_prediction_chunks()[wildcards.chunk],
+    batch_var = BATCH_VAR
+  wildcard_constraints:
+    chunk = r'chunk\d+'
+  threads: 1
+  retries: config['resources']['retries']
+  resources:
+    mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
+      'zoom_train_xgboost_predict', 'memory', attempt),
+    runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
+      'zoom_train_xgboost_predict', 'time', attempt)
+  log:
+    f'{logs_dir}/zoom/zoom_train_xgboost_predict_{{zoom_name}}_{{ref_tag}}_{{chunk}}_{DATE_STAMP}.log'
+  benchmark:
+    f'{benchmark_dir}/zoom/zoom_train_xgboost_predict_{{zoom_name}}_{{ref_tag}}_{{chunk}}_{DATE_STAMP}.benchmark.txt'
+  conda:
+    '../envs/label_celltypes/label_celltypes.yaml'
+  shell: """
+    exec &>> {log}
+    python3 {scprocess_dir}/scripts/label_celltypes.py xgboost_batches \
+      {params.batch_var} {wildcards.ref_tag} \
+      --batches  {params.batches} \
+      --adata_fs {input.adata_fs} \
+      --model_f  {input.model_f} \
+      --cls_f    {input.cls_f} \
+      --genes_f  {input.genes_f} \
+      --pred_f   {output.pred_f}
+    """
+
+
+# Combine full-data calls for the zoom's integrated cells and evaluate each saved split.
+rule zoom_train_xgboost_combine:
+  input:
+    pred_fs = lambda wildcards: expand(
+      f'{zoom_dir}/{wildcards.zoom_name}/train_xgboost/tmp_fulldata_predict_{wildcards.ref_tag}_{{chunk}}.csv.gz',
+      chunk = list(_get_zoom_prediction_chunks())),
+    training_metadata_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_training_metadata.csv.gz',
+    integration_f       = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+  output:
+    fulldata_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_fulldata_predictions.csv.gz'
+  retries: config['resources']['retries']
+  resources:
+    mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
+      'zoom_train_xgboost_combine', 'memory', attempt),
+    runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
+      'zoom_train_xgboost_combine', 'time', attempt)
+  log:
+    f'{logs_dir}/zoom/zoom_train_xgboost_combine_{{zoom_name}}_{{ref_tag}}_{DATE_STAMP}.log'
+  benchmark:
+    f'{benchmark_dir}/zoom/zoom_train_xgboost_combine_{{zoom_name}}_{{ref_tag}}_{DATE_STAMP}.benchmark.txt'
+  conda:
+    '../envs/label_celltypes/label_celltypes.yaml'
+  shell: """
+    exec &>> {log}
+    python3 {scprocess_dir}/scripts/train_xgboost.py combine \
+      {input.pred_fs:q} \
+      --training_metadata_f {input.training_metadata_f:q} \
+      --integration_f       {input.integration_f:q} \
+      --output_f            {output.fulldata_f:q}
+    """
+
+
+# Accuracy of the final model on unused zoom cells thinned to fixed depths.
+rule zoom_train_xgboost_depth_evaluation:
+  input:
+    training_metadata_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_training_metadata.csv.gz',
+    h5ads_yaml          = f'{int_dir}/h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml',
+    model_f             = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_xgboost_model.json',
+    cls_f               = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_allowed_cls.csv',
+    genes_f             = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_selected_genes.txt'
+  output:
+    depth_evaluation_f  = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_depth_evaluation.csv.gz'
+  params:
+    batch_var = BATCH_VAR
+  threads: 4
+  retries: config['resources']['retries']
+  resources:
+    mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
+      'zoom_train_xgboost_depth_evaluation', 'memory', attempt),
+    runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
+      'zoom_train_xgboost_depth_evaluation', 'time', attempt)
+  log:
+    f'{logs_dir}/zoom/zoom_train_xgboost_depth_evaluation_{{zoom_name}}_{{ref_tag}}_{DATE_STAMP}.log'
+  benchmark:
+    f'{benchmark_dir}/zoom/zoom_train_xgboost_depth_evaluation_{{zoom_name}}_{{ref_tag}}_{DATE_STAMP}.benchmark.txt'
+  conda:
+    '../envs/label_celltypes/label_celltypes.yaml'
+  shell: """
+    exec &>> {log}
+    python3 {scprocess_dir}/scripts/train_xgboost.py depth \
+      --batch_var           {params.batch_var:q} \
+      --training_metadata_f {input.training_metadata_f:q} \
+      --h5ads_yaml          {input.h5ads_yaml:q} \
+      --model_f             {input.model_f:q} \
+      --cls_f               {input.cls_f:q} \
+      --genes_f             {input.genes_f:q} \
+      --output_f            {output.depth_evaluation_f:q} \
+      --n_cores             {threads}
+    """
+
+
+# Standalone classifier report, separate from the zoom report.
+rule render_html_zoom_train_xgboost:
+  input:
+    model_card_f         = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_model_card.json',
+    label_specs_f        = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_label_specs.csv',
+    coarse_label_specs_f = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_coarse_label_specs.csv',
+    preds_f              = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_predictions.csv.gz',
+    imp_f                = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_gene_importance.csv',
+    label_imp_f          = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_gene_importance_by_label.csv',
+    pb_f                 = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_pseudobulk.h5ad',
+    label_counts_f       = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_label_counts.csv',
+    fulldata_preds_f     = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_fulldata_predictions.csv.gz',
+    depth_evaluation_f   = f'{zoom_dir}/{{zoom_name}}/train_xgboost/{{ref_tag}}_depth_evaluation.csv.gz',
+    integration_f        = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    template_f           = str(scprocess_dir / 'resources/rmd_templates/train_xgboost.Rmd.template'),
+    r_train_f            = f'{code_dir}/train_xgboost.R',
+    r_mkr_f              = f'{code_dir}/marker_genes.R',
+    r_utils_f            = f'{code_dir}/utils.R'
+  output:
+    rmd_f  = f'{rmd_dir}/{SHORT_TAG}_zoom_{{zoom_name}}_train_{{ref_tag}}.Rmd',
+    html_f = f'{docs_dir}/{SHORT_TAG}_zoom_{{zoom_name}}_train_{{ref_tag}}.html'
+  params:
+    your_name   = config['project']['your_name'],
+    affiliation = config['project']['affiliation'],
+    proj_dir    = PROJ_DIR,
+    report_tag  = lambda wildcards: f'{SHORT_TAG}_zoom_{wildcards.zoom_name}',
+    batch_var   = BATCH_VAR,
+    min_cells   = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['min_cells_expressed'],
+    test_group_var       = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost'].get('test_group_var') or '',
+    test_groups          = lambda wildcards: ','.join(ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost'].get('test_groups', [])),
+    validation_group_var = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_group_var'],
+    train_cells_per_label      = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['train_cells_per_label'],
+    validation_cells_per_label = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['validation_cells_per_label'],
+    min_cells_per_label        = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['train_xgboost']['min_cells_per_label']
+  threads: 1
+  retries: config['resources']['retries']
+  resources:
+    mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
+      'render_html_zoom_train_xgboost', 'memory', attempt),
+    runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
+      'render_html_zoom_train_xgboost', 'time', attempt)
+  log:
+    f'{logs_dir}/zoom/render_html_zoom_train_xgboost_{{zoom_name}}_{{ref_tag}}_{DATE_STAMP}.log'
+  benchmark:
+    f'{benchmark_dir}/zoom/render_html_zoom_train_xgboost_{{zoom_name}}_{{ref_tag}}_{DATE_STAMP}.benchmark.txt'
+  conda:
+    '../envs/rlibs/rlibs.yaml'
+  shell: """
+    exec &>> {log}
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/render_htmls.R'); \\
+      render_html(
+        rule_name              = 'train_xgboost',
+        proj_dir               = '{params.proj_dir}',
+        temp_f                 = '{input.template_f}',
+        rmd_f                  = '{output.rmd_f}',
+        your_name              = '{params.your_name}',
+        affiliation            = '{params.affiliation}',
+        short_tag              = '{params.report_tag}',
+        ref_tag                = '{wildcards.ref_tag}',
+        predictions_f          = '{input.preds_f}',
+        importance_f           = '{input.imp_f}',
+        importance_by_label_f  = '{input.label_imp_f}',
+        model_card_f           = '{input.model_card_f}',
+        pseudobulk_f           = '{input.pb_f}',
+        label_counts_f         = '{input.label_counts_f}',
+        fulldata_predictions_f = '{input.fulldata_preds_f}',
+        depth_evaluation_f     = '{input.depth_evaluation_f}',
+        integration_f          = '{input.integration_f}',
+        batch_var              = '{params.batch_var}',
+        min_cells              = '{params.min_cells}',
+        test_group_var         = '{params.test_group_var}',
+        test_groups            = '{params.test_groups}',
+        validation_group_var   = '{params.validation_group_var}',
+        train_cells_per_label      = '{params.train_cells_per_label}',
+        validation_cells_per_label = '{params.validation_cells_per_label}',
+        min_cells_per_label        = '{params.min_cells_per_label}',
+        n_cores                = '{threads}'
+      )"
+    """
+
 # render_html_zoom
 rule render_html_zoom:
   input:
     unpack(lambda wildcards: get_zoom_conditional_fgsea_files(GENOME_REF, zoom_dir,
         FULL_TAG, DATE_STAMP, ZOOM_PARAMS[wildcards.zoom_name]['marker_genes']['mkr_do_gsea'])),
-    unpack(lambda wildcards: get_zoom_conditional_xgboost_files(
-        ZOOM_PARAMS[wildcards.zoom_name], zoom_dir, wildcards.zoom_name, code_dir)),
     rmd_template_f        = str(scprocess_dir / "resources/rmd_templates/zoom.Rmd.template"),
     r_utils_f             = f'{code_dir}/utils.R',
     r_hvgs_f              = f'{code_dir}/hvgs.R',
     r_int_f               = f'{code_dir}/integration.R',
     r_mkr_f               = f'{code_dir}/marker_genes.R',
-    r_label_celltypes_f   = str(scprocess_dir / "scripts/label_celltypes.R"),
     metadata_f            = config['project']['sample_metadata'],
     qc_f                  = f'{qc_dir}/qc_all_samples_{FULL_TAG}_{DATE_STAMP}.csv.gz',
     zoom_lbls_f           = f'{zoom_dir}/{{zoom_name}}/filtered_labels_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
-    zoom_report_lbls_f    = lambda wildcards: get_zoom_report_labels_f(
-      ZOOM_PARAMS, zoom_dir, FULL_TAG, DATE_STAMP, wildcards.zoom_name),
+    zoom_report_lbls_fs   = lambda wildcards: get_zoom_report_labels_fs(
+      ZOOM_PARAMS, LABELLER_PARAMS, zoom_dir, FULL_TAG, DATE_STAMP, wildcards.zoom_name),
     pb_empty_f            = f'{pb_dir}/pb_empties_{FULL_TAG}_{DATE_STAMP}.rds',
     zoom_cell_hvgs_f      = f'{zoom_dir}/{{zoom_name}}/hvg_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
     zoom_int_f            = f'{zoom_dir}/{{zoom_name}}/integrated_dt_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv.gz',
+    zoom_paga_nodes_f     = f'{zoom_dir}/{{zoom_name}}/paga_nodes_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv',
+    zoom_paga_edges_f     = f'{zoom_dir}/{{zoom_name}}/paga_edges_{FULL_TAG}_{{zoom_name}}_{DATE_STAMP}.csv',
     zoom_pb_plot_data_f   = f'{zoom_dir}/{{zoom_name}}/pb_plot_data_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
     zoom_pb_hvgs_f        = f'{zoom_dir}/{{zoom_name}}/pb_hvgs_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
     zoom_mkrs_f           = f'{zoom_dir}/{{zoom_name}}/pb_marker_genes_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_{DATE_STAMP}.csv.gz',
@@ -1502,11 +1730,18 @@ rule render_html_zoom:
     batch_var             = BATCH_VAR,
     zoom_original_lbls_f  = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['zoom']['_original_labels_f'],
     zoom_lbls_col         = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['zoom']['labels_col'],
-    zoom_label_hi_res_cl  = lambda wildcards: (
-      get_zoom_labeller_entry(
-        ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)['hi_res_cl']
-      if ZOOM_PARAMS[wildcards.zoom_name]['zoom']['labels_source'] in ['celltypist', 'scprocess']
-      else ''),
+    # one value per label_celltypes entry of the zoom, in the order of the aggregated labels files;
+    # entries without a label specification table have an empty value
+    zoom_label_labellers  = lambda wildcards: ' '.join(entry['labeller']
+      for entry in get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)),
+    zoom_label_models     = lambda wildcards: ' '.join(entry['model']
+      for entry in get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)),
+    zoom_label_hi_res_cls = lambda wildcards: ' '.join(entry['hi_res_cl']
+      for entry in get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)),
+    zoom_label_specs_fs   = lambda wildcards: ' '.join(entry.get('label_specs_f') or ''
+      for entry in get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)),
+    zoom_coarse_label_specs_fs = lambda wildcards: ' '.join(entry.get('coarse_label_specs_f') or ''
+      for entry in get_zoom_label_entries(ZOOM_PARAMS, LABELLER_PARAMS, wildcards.zoom_name)),
     zoom_sel_labels        = lambda wildcards: ','.join(ZOOM_PARAMS[wildcards.zoom_name]['zoom']['sel_labels']),
     zoom_qc_min_counts    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['qc'].get('qc_min_counts', ''),
     zoom_qc_max_counts    = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['qc'].get('qc_max_counts', ''),
@@ -1533,18 +1768,10 @@ rule render_html_zoom:
     zoom_mkr_gsea_cut     = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['marker_genes']['mkr_gsea_cut'],
     zoom_custom_mkr_names = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['marker_genes']['custom_mkr_names'],
     zoom_custom_mkr_paths = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['marker_genes']['custom_mkr_paths'],
-    do_xgboost            = lambda wildcards: 'train_xgboost' in ZOOM_PARAMS[wildcards.zoom_name],
-    xgb_args              = lambda wildcards, input: ", ".join([
-      f"xgb_predictions_f = '{input.get('xgb_preds_f', '')}'",
-      f"xgb_importance_f  = '{input.get('xgb_imp_f', '')}'",
-      f"xgb_model_card_f  = '{input.get('xgb_model_card_f', '')}'",
-      f"xgb_pseudobulk_f  = '{input.get('xgb_pb_f', '')}'",
-      f"xgb_min_cells     = '{ZOOM_PARAMS[wildcards.zoom_name].get('train_xgboost', {}).get('min_cells_expressed', 10)}'"
-    ])
   threads: 1
   retries: config['resources']['retries']
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input,
       'render_html_zoom', 'memory', attempt),
@@ -1558,7 +1785,8 @@ rule render_html_zoom:
     exec &>> {log}
 
     cp {scprocess_dir}/scripts/utils.R {input.r_utils_f}
-    cp {scprocess_dir}/scripts/SampleQC.R $(dirname {input.r_utils_f})/qc.R
+    cp {scprocess_dir}/scripts/qc_doublet_id.R $(dirname {input.r_utils_f})/qc_doublet_id.R
+    cp {scprocess_dir}/scripts/label_celltypes.R $(dirname {input.r_utils_f})/label_celltypes.R
 
     template_f=$(realpath {input.rmd_template_f})
     rule="zoom"
@@ -1580,12 +1808,15 @@ rule render_html_zoom:
       meta_vars_ls      = '{params.meta_vars}',
       gtf_dt_f          = '{params.af_gtf_dt_f}',
       qc_f              = '{input.qc_f}',
-      r_label_celltypes_f = '{input.r_label_celltypes_f}',
       zoom_lbls_f       = '{input.zoom_lbls_f}',
-      zoom_report_lbls_f = '{input.zoom_report_lbls_f}',
+      zoom_label_files  = '{input.zoom_report_lbls_fs}',
+      zoom_label_labellers = '{params.zoom_label_labellers}',
+      zoom_label_models = '{params.zoom_label_models}',
+      zoom_label_hi_res_cls = '{params.zoom_label_hi_res_cls}',
       zoom_original_lbls_f = '{params.zoom_original_lbls_f}',
       zoom_lbls_col     = '{params.zoom_lbls_col}',
-      zoom_label_hi_res_cl = '{params.zoom_label_hi_res_cl}',
+      zoom_label_specs_fs = '{params.zoom_label_specs_fs}',
+      zoom_coarse_label_specs_fs = '{params.zoom_coarse_label_specs_fs}',
       zoom_sel_labels   = '{params.zoom_sel_labels}',
       zoom_qc_min_counts = '{params.zoom_qc_min_counts}',
       zoom_qc_max_counts = '{params.zoom_qc_max_counts}',
@@ -1597,6 +1828,8 @@ rule render_html_zoom:
       zoom_qc_max_splice = '{params.zoom_qc_max_splice}',
       cell_hvgs_f       = '{input.zoom_cell_hvgs_f}',
       int_f             = '{input.zoom_int_f}',
+      paga_nodes_f      = '{input.zoom_paga_nodes_f}',
+      paga_edges_f      = '{input.zoom_paga_edges_f}',
       pb_plot_data_f    = '{input.zoom_pb_plot_data_f}',
       mkrs_f            = '{input.zoom_mkrs_f}',
       pb_hvgs_f         = '{input.zoom_pb_hvgs_f}',
@@ -1614,8 +1847,6 @@ rule render_html_zoom:
       mkr_gsea_cut      =  {params.zoom_mkr_gsea_cut},
       ref_txome         = '{params.genome_ref}',
       batch_var         = '{params.batch_var}',
-      do_gsea           = '{params.zoom_mkr_do_gsea}',
-      do_xgboost        = '{params.do_xgboost}',
-      {params.xgb_args}
+      do_gsea           = '{params.zoom_mkr_do_gsea}'
     )"
     """

@@ -69,10 +69,10 @@ scprocess run /path/to/config-my_project.yaml -E "--max-threads 8"
     In a dry run, a workflow manager maps out the entire execution plan and displays a summary of the tasks to be performed without actually running any scripts or consuming computational resources. It serves as a safety check to ensure that all input files are accessible and that the job sequence aligns with your expectations before you commit to the full execution of the pipeline.
 
 
-The initial run of {{sc}} will take some time as the Conda environments are built. You can pre-build these environments without running the workflow by using the `--create-envs` flag:
+The initial run of {{sc}} will take some time as the Conda environments are built. You can pre-build all of these environments once, without running any workflow, using {{scsetup}}:
 
 ```bash
-scprocess run /path/to/config-my_project.yaml --create-envs
+scprocess setup --create-envs
 ```
 
 By default {{scrun}} will run rule `all` which includes all [core steps](introduction.md#core-pipeline-steps). The [optional steps](introduction.md#extended-functionality) (with the exception of gene set enrichment analysis) can run only after rule `all` is completed and have to be specifically requested.
@@ -158,7 +158,7 @@ The table below details supported rules for both commands and indicates whether 
 <tr><td><code>integration</code></td><td>✗</td></tr>
 <tr><td><code>marker_genes</code></td><td>✗</td></tr>
 <tr><td><code>label_celltypes</code></td><td>✗</td></tr>
-<tr><td><code>zoom</code></td><td>✗</td></tr>
+<tr><td><code>zoom</code></td><td>✓</td></tr>
 <tr><td><code>shiny</code></td><td>✓</td></tr>
 <tr><td><code>train_xgboost</code></td><td>✓</td></tr>
 <tr><td rowspan="5"><code>scprocess join</code></td><td><code>all</code></td><td>✗</td></tr>
@@ -171,28 +171,22 @@ The table below details supported rules for both commands and indicates whether 
 
 </div>
 
-For example, to analyse the zoom named `my_zoom` in a join configuration:
+For example, to analyse only the zoom named `my_zoom` in a project or join configuration:
 
 ```bash
+scprocess run config.yaml -r zoom --zoom my_zoom
 scprocess join config-join.yaml -r zoom --zoom my_zoom
 ```
 
 To build a Shiny app for that completed zoom:
 
 ```bash
+scprocess run config.yaml -r shiny --zoom my_zoom
 scprocess join config-join.yaml -r shiny --zoom my_zoom
 ```
 
-A few things worth noting from this table:
-
-* `run -r zoom` always runs every zoom listed in the project configuration; `--zoom` is not read in this case, even though it's accepted elsewhere for `run`. To single out one zoom's output, use `--zoom` with `-r shiny` or `-r train_xgboost` instead.
-* `join -r zoom` is the opposite: `--zoom <name>` runs just that one zoom, and omitting it runs every zoom listed in the join configuration.
-* `join -r shiny --zoom <name>` builds the app for that one joined zoom; omitting `--zoom` builds it for the parent join rather than for every zoom.
-* XGBoost classifiers can only be trained on a join's combined output, never on one of its individual zooms — `train_xgboost` has no zoom support for `join`.
-
-
-![workflow_chart](assets/images/scprocess_workflow_diagram_white_bg.png#only-light)
-![workflow_chart](assets/images/scprocess_workflow_diagram_black_bg.png#only-dark)
+![extended_workflow_chart](assets/images/scprocess_extended_white_bg.png#only-light)
+![extended_workflow_chart](assets/images/scprocess_extended_black_bg.png#only-dark)
 
 ---
 <div class="img-caption"> Extended functionality of {{sc}}: At the individual project level {{sc}} offers a subclustering (zoom) feature that enables exploration of heterogeneity within a selected cell subset. {{sc}} also offers a <code>join</code> module for combining project-level results. Outputs of both project-level and cross-project analysis can be used to generate interactive Shiny applications as well as to train XGBoost classifiers for cell type annotation.
@@ -204,14 +198,8 @@ The default parameters in the configuration file are suitable for running {{sc}}
 
 ### Setting parameters for ambient contamination removal
 
-#### Ambient method
-
-By default {{sc}} will use `DecontX`[@Yang2020-zz] for ambient RNA removal, which doesn't require GPU. If a GPU is available, we recommend using `CellBender`[@Fleming2023-cx] for ambient RNA decontamination as it was found to perform better than other related algorithms in a recent benchmark [@Janssen2023-te].
-
-#### Knee parameters
-
 ![empties_cells](assets/images/knee_plot_with_cells_and_empties.png)
-Both algorithms for ambient RNA decontamination available in {{sc}} estimate background noise from empty droplets. Therefore, correctly identifying the subset of barcodes corresponding to empty droplets is critical. In the barcode-rank "knee plot", where barcodes are ranked in descending order based on their library size, two distinct plateaus are typically observed: the first plateau represents droplets containing cells with high RNA content, while the second corresponds to empty droplets containing ambient RNA.
+Both algorithms for ambient RNA decontamination available in {{sc}} estimate background noise from empty droplets by default. Therefore, correctly identifying the subset of barcodes corresponding to empty droplets is critical. In the barcode-rank "knee plot", where barcodes are ranked in descending order based on their library size, two distinct plateaus are typically observed: the first plateau represents droplets containing cells with high RNA content, while the second corresponds to empty droplets containing ambient RNA.
 
 {{sc}} identifies the cell-containing and empty droplet populations by detecting key transition points on the barcode-rank curve — namely, the inflection and knee points. These points allow {{sc}} to infer the optimal parameters for both `DecontX` and `CellBender`. Additionally, {{sc}} uses these estimates to identify genes enriched in empty droplets.
 

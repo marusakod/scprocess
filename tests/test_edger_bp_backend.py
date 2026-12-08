@@ -1,5 +1,6 @@
 import unittest
 import json
+import re
 from pathlib import Path
 
 
@@ -8,7 +9,7 @@ MARKER_GENES_R = ROOT / 'scripts' / 'marker_genes.R'
 ADAPTER_R = ROOT / 'scripts' / 'marker_genes_edger_bp.R'
 JOIN_RULES = ROOT / 'rules' / 'join.smk'
 EQUIVALENCE_TEST = ROOT / 'tests' / 'test_marker_genes_edger_bp.R'
-EDGER_BP_ENV = ROOT / 'envs' / 'rlibs_bpcells.yaml'
+EDGER_BP_ENV = ROOT / 'envs' / 'rlibs_bpcells' / 'rlibs_bpcells.yaml'
 JOIN_SCHEMA = ROOT / 'resources' / 'schemas' / 'join.schema.json'
 
 
@@ -19,18 +20,13 @@ class TestEdgerBpBackend(unittest.TestCase):
       'https://raw.githubusercontent.com/marusakod/edger.bp/conda-channel',
       source,
     )
-    self.assertIn('r-edger-bp=0.1.2=r45_0', source)
+    self.assertTrue(re.search(r'r-edger-bp\s*==?\s*0\.1\.2\s*=?\s*r45_0', source))
     self.assertNotIn('edger.bp-work', source)
     self.assertNotIn('r-edger-bp=0.0.0.9000', source)
 
   def test_join_rule_loads_adapter(self):
     source = JOIN_RULES.read_text()
-    self.assertIn(
-      'marker_edger_bp_script = str(scprocess_dir / '
-      '"scripts/marker_genes_edger_bp.R")',
-      source,
-    )
-    self.assertIn("source('{input.marker_script}')", source)
+    self.assertIn("source('{scprocess_dir}/scripts/marker_genes_edger_bp.R')", source)
     self.assertIn('rule join_make_pseudobulks:', source)
     self.assertIn('rule join_marker_genes_prep:', source)
     self.assertIn('rule join_calc_hvgs:', source)
@@ -51,17 +47,17 @@ class TestEdgerBpBackend(unittest.TestCase):
       'n_join_marker_genes_calc': 32, 'gb_join_marker_genes_calc': 64,
       'mins_join_marker_genes_calc': 720,
     }}
-    params = prep_resource_params(config, JOIN_SCHEMA, ROOT)
+    params = prep_resource_params(config, ROOT)
     rules = SimpleNamespace(join_marker_genes_prep=object(), join_marker_genes_calc=object())
     for rule, memory, minutes in [('join_marker_genes_prep', 24, 120),
                                   ('join_marker_genes_calc', 64, 720)]:
       self.assertEqual(get_resources(params, rules, [], rule, 'memory', 1), memory * 1024)
       self.assertEqual(get_resources(params, rules, [], rule, 'time', 1), minutes)
 
-  def test_split_rules_track_marker_adapter_as_an_input(self):
+  def test_split_rules_source_the_marker_adapter(self):
     source = JOIN_RULES.read_text()
     self.assertEqual(
-      source.count('= marker_edger_bp_script'),
+      source.count("-e \"source('{scprocess_dir}/scripts/marker_genes_edger_bp.R')"),
       4,
     )
 

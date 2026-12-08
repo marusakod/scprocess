@@ -43,7 +43,7 @@ rule render_html_mapping:
   log:
     f'{logs_dir}/render_htmls/render_html_mapping_{DATE_STAMP}.log'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -110,7 +110,7 @@ if config['multiplexing']['demux_type'] == "hto":
     log:
       f'{logs_dir}/render_htmls/render_html_multiplexing_{DATE_STAMP}.log'
     conda:
-      '../envs/rlibs.yaml'
+      '../envs/rlibs/rlibs.yaml'
     shell: """
       exec &>> {log}
 
@@ -170,7 +170,7 @@ rule render_html_ambient:
   threads: 4
   retries: config['resources']['retries']
   conda:
-    '../envs/ambientr.yaml'
+    '../envs/ambientr/ambientr.yaml'
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_ambient', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_ambient', 'time', attempt)
@@ -237,14 +237,13 @@ rule render_html_qc:
     dbl_dbr_sd_label    = 'scDblFinder default' if config['qc']['dbl_dbr_sd'] is None else config['qc']['dbl_dbr_sd'],
     dbl_clusters_label  = 'scDblFinder default' if config['qc']['dbl_clusters'] is None else str(config['qc']['dbl_clusters']).lower()
   output:
-    r_qc_f          = f"{code_dir}/qc.R",
-    r_doublet_f     = f'{code_dir}/doublet_id.R',
+    r_qc_doublet_id_f = f"{code_dir}/qc_doublet_id.R",
     rmd_f           = f"{rmd_dir}/{SHORT_TAG}_qc.Rmd",
     html_f          = f"{docs_dir}/{SHORT_TAG}_qc.html"
   threads: 1
   retries: config['resources']['retries'] 
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_qc', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_qc', 'time', attempt)
@@ -257,11 +256,10 @@ rule render_html_qc:
 
     # copy R code over
     echo "copying relevant R files over"
-    cp {scprocess_dir}/scripts/SampleQC.R {output.r_qc_f}
-    cp {scprocess_dir}/scripts/doublet_id.R {output.r_doublet_f}
+    cp {scprocess_dir}/scripts/qc_doublet_id.R {output.r_qc_doublet_id_f}
 
     # define rule and template
-    template_f={scprocess_dir}/resources/rmd_templates/SampleQC.Rmd.template
+    template_f={scprocess_dir}/resources/rmd_templates/qc_doublet_id.Rmd.template
     rule="qc"
 
     # rendering html
@@ -315,7 +313,7 @@ if CAN_CALC_AMBIENT_GENES:
     threads: 1
     retries: config['resources']['retries']
     conda:
-      '../envs/rlibs.yaml'
+      '../envs/rlibs/rlibs.yaml'
     resources:
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_hvgs', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_hvgs', 'time', attempt)
@@ -357,7 +355,6 @@ if CELL_CYCLE_ENABLED:
   rule render_html_cell_cycle:
     input:
       r_utils_f    = f"{code_dir}/utils.R",
-      source_cell_cycle_f = f"{scprocess_dir}/scripts/cell_cycle.R",
       template_f   = f"{scprocess_dir}/resources/rmd_templates/cell_cycle.Rmd.template",
       scores_f     = TRICYCLE_SCORES_F,
       marker_expression_f = TRICYCLE_MARKER_EXPRESSION_F,
@@ -375,11 +372,12 @@ if CELL_CYCLE_ENABLED:
       affiliation = config['project']['affiliation'],
       short_tag   = config['project']['short_tag'],
       date_stamp  = config['project']['date_stamp'],
-      proj_dir    = config['project']['proj_dir']
+      proj_dir    = config['project']['proj_dir'],
+      species     = config['cell_cycle']['_species']
     threads: 1
     retries: config['resources']['retries']
     conda:
-      '../envs/rlibs.yaml'
+      '../envs/rlibs/rlibs.yaml'
     resources:
       mem_mb = 4096,
       runtime = 30
@@ -389,7 +387,7 @@ if CELL_CYCLE_ENABLED:
       f'{logs_dir}/render_htmls/render_html_cell_cycle_{DATE_STAMP}.log'
     shell: """
       exec &>> {log}
-      cp {input.source_cell_cycle_f} {output.r_cell_cycle_f}
+      cp {scprocess_dir}/scripts/cell_cycle.R {output.r_cell_cycle_f}
       template_f={input.template_f}
       Rscript --vanilla -e "source('{scprocess_dir}/scripts/render_htmls.R'); \
         render_html(
@@ -401,7 +399,7 @@ if CELL_CYCLE_ENABLED:
           marker_expression_f='{input.marker_expression_f}',
           origin_f='{input.origin_f}', sensitivity_f='{input.sensitivity_f}',
           diagnostics_f='{input.diagnostics_f}', ellipse_f='{input.ellipse_f}',
-          coldata_f='{input.coldata_f}')"
+          coldata_f='{input.coldata_f}', species='{params.species}')"
       """
 
 
@@ -411,6 +409,8 @@ rule render_html_integration:
     r_utils_f     = f"{code_dir}/utils.R",
     qc_dt_f       = f'{qc_dir}/qc_all_samples_{FULL_TAG}_{DATE_STAMP}.csv.gz',
     integration_f = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
+    paga_nodes_f  = f'{int_dir}/paga_nodes_{FULL_TAG}_{DATE_STAMP}.csv',
+    paga_edges_f  = f'{int_dir}/paga_edges_{FULL_TAG}_{DATE_STAMP}.csv',
     doublet_real_f = f'{dbl_dir}/scDblFinder_real_all_runs_{FULL_TAG}_{DATE_STAMP}.csv.gz'
   output:
     r_int_f     = f"{code_dir}/integration.R",
@@ -430,7 +430,7 @@ rule render_html_integration:
   threads: 1
   retries: config['resources']['retries']
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_integration', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_integration', 'time', attempt)
@@ -464,6 +464,8 @@ rule render_html_integration:
       doublet_real_f   = '{input.doublet_real_f}',
       threads         =  {threads},
       integration_f   = '{input.integration_f}',
+      paga_nodes_f    = '{input.paga_nodes_f}',
+      paga_edges_f    = '{input.paga_edges_f}',
       int_res_ls_str  = '{params.int_res_ls_str}',
       int_dbl_cl_prop =  {params.int_dbl_cl_prop},
       int_embedding   = '{params.int_embedding}',
@@ -476,9 +478,6 @@ rule render_html_integration:
 rule render_html_marker_genes:
   input:
     rmd_template_f = str(scprocess_dir / 'resources/rmd_templates/marker_genes.Rmd.template'),
-    marker_script = str(scprocess_dir / 'scripts/marker_genes.R'),
-    fgsea_script  = str(scprocess_dir / 'scripts/fgsea.R'),
-    render_script = str(scprocess_dir / 'scripts/render_htmls.R'),
     r_utils_f     = f"{code_dir}/utils.R",
     r_int_f       = f'{code_dir}/integration.R',
     metadata_f    = config['project']['sample_metadata'],
@@ -521,7 +520,7 @@ rule render_html_marker_genes:
         f"fgsea_go_mf_f = '{input.get('fgsea_go_mf_f', '')}',"
       ]
     ).strip()
-  conda: '../envs/rlibs.yaml'
+  conda: '../envs/rlibs/rlibs.yaml'
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_marker_genes', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_marker_genes', 'time', attempt)
@@ -534,15 +533,15 @@ rule render_html_marker_genes:
 
     # copy R code over
     echo "copying relevant R files over"
-    cp {input.marker_script} {output.r_mkr_f}
-    cp {input.fgsea_script} {output.r_fgsea_f}
+    cp {scprocess_dir}/scripts/marker_genes.R {output.r_mkr_f}
+    cp {scprocess_dir}/scripts/fgsea.R {output.r_fgsea_f}
 
     # define rule and template
     template_f={input.rmd_template_f}
     rule="markers"
 
     # rendering html
-    Rscript --vanilla -e "source('{input.render_script}'); \
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/render_htmls.R'); \
     render_html(
       rule_name         = '$rule',
       temp_f            = '$template_f',
@@ -598,14 +597,16 @@ rule render_html_label_celltypes:
     labeller_ls     = [ entry['labeller']     for entry in LABELLER_PARAMS],
     model_ls        = [ entry['model']        for entry in LABELLER_PARAMS],
     hi_res_cl_ls    = [ entry['hi_res_cl']    for entry in LABELLER_PARAMS],
-    min_cl_prop_ls  = [ entry['min_cl_prop']  for entry in LABELLER_PARAMS]
+    min_cl_prop_ls  = [ entry['min_cl_prop']  for entry in LABELLER_PARAMS],
+    label_specs_f_ls        = ' '.join(entry.get('label_specs_f') or '' for entry in LABELLER_PARAMS),
+    coarse_label_specs_f_ls = ' '.join(entry.get('coarse_label_specs_f') or '' for entry in LABELLER_PARAMS)
   threads: 1
   retries: config['resources']['retries']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_label_celltypes', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'render_html_label_celltypes', 'time', attempt)
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   benchmark:
     f'{benchmark_dir}/render_htmls/render_html_label_celltypes_{DATE_STAMP}.benchmark.txt'
   log:
@@ -636,7 +637,9 @@ rule render_html_label_celltypes:
       labeller_ls     = '{params.labeller_ls}',
       model_ls        = '{params.model_ls}',
       hi_res_cl_ls    = '{params.hi_res_cl_ls}',
-      min_cl_prop_ls  = '{params.min_cl_prop_ls}'
+      min_cl_prop_ls  = '{params.min_cl_prop_ls}',
+      label_specs_f_ls        = '{params.label_specs_f_ls}',
+      coarse_label_specs_f_ls = '{params.coarse_label_specs_f_ls}'
     )"
     """
 
@@ -644,7 +647,6 @@ if TRAIN_XGB_PARAMS is not None:
   rule render_html_train_xgboost:
     input:
       model_card_f = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_model_card.json',
-      train_script_f = str(scprocess_dir / 'scripts/train_xgboost.R'),
       template_f = str(scprocess_dir / 'resources/rmd_templates/train_xgboost.Rmd.template'),
       label_specs_f = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_label_specs.csv',
       coarse_label_specs_f = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_coarse_label_specs.csv',
@@ -652,13 +654,15 @@ if TRAIN_XGB_PARAMS is not None:
       r_utils_f     = f"{code_dir}/utils.R",
       preds_f              = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_predictions.csv.gz',
       imp_f                = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_gene_importance.csv',
+      label_imp_f          = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_gene_importance_by_label.csv',
       pb_f                 = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_pseudobulk.h5ad',
       label_counts_f       = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_label_counts.csv',
-      fulldata_preds_f     = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_fulldata_predictions.csv.gz'
+      fulldata_preds_f     = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_fulldata_predictions.csv.gz',
+      depth_evaluation_f   = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_depth_evaluation.csv.gz'
     output:
       r_train_f     = f"{code_dir}/train_xgboost.R",
-      rmd_f         = f"{rmd_dir}/{SHORT_TAG}_train_xgboost.Rmd",
-      html_f        = f"{docs_dir}/{SHORT_TAG}_train_xgboost.html"
+      rmd_f         = f"{rmd_dir}/{SHORT_TAG}_train_{TRAIN_XGB_PARAMS['xgboost_tag']}.Rmd",
+      html_f        = f"{docs_dir}/{SHORT_TAG}_train_{TRAIN_XGB_PARAMS['xgboost_tag']}.html"
     params:
       your_name              = config['project'].get('your_name', ''),
       affiliation            = config['project'].get('affiliation', ''),
@@ -672,7 +676,14 @@ if TRAIN_XGB_PARAMS is not None:
       label_counts_f         = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_label_counts.csv',
       fulldata_predictions_f = f'{xgb_dir}/{TRAIN_XGB_PARAMS["xgboost_tag"]}_fulldata_predictions.csv.gz',
       integration_f          = f'{int_dir}/integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
-      min_cells              = TRAIN_XGB_PARAMS.get('min_cells_expressed', 10),
+      batch_var              = BATCH_VAR,
+      min_cells              = TRAIN_XGB_PARAMS['min_cells_expressed'],
+      test_group_var         = TRAIN_XGB_PARAMS.get('test_group_var') or '',
+      test_groups            = ','.join(TRAIN_XGB_PARAMS.get('test_groups', [])),
+      validation_group_var   = TRAIN_XGB_PARAMS['validation_group_var'],
+      train_cells_per_label      = TRAIN_XGB_PARAMS['train_cells_per_label'],
+      validation_cells_per_label = TRAIN_XGB_PARAMS['validation_cells_per_label'],
+      min_cells_per_label        = TRAIN_XGB_PARAMS['min_cells_per_label'],
     threads: 1
     retries: config['resources']['retries']
     resources:
@@ -681,7 +692,7 @@ if TRAIN_XGB_PARAMS is not None:
     log: f'{logs_dir}/train_xgboost/render_html_train_xgboost_{DATE_STAMP}.log'
     benchmark: f'{benchmark_dir}/train_xgboost/render_html_train_xgboost_{DATE_STAMP}.benchmark.txt'
     conda:
-      '../envs/rlibs.yaml'
+      '../envs/rlibs/rlibs.yaml'
     shell: """
       exec &>> {log}
       # copy R scripts to code directory
@@ -694,22 +705,31 @@ if TRAIN_XGB_PARAMS is not None:
       # render html
       Rscript --vanilla -e "source('{scprocess_dir}/scripts/render_htmls.R'); \\
         render_html(
-          rule_name       = '$rule',
-          proj_dir        = '{params.proj_dir}',
-          temp_f          = '$template_f',
-          rmd_f           = '{output.rmd_f}',
-          your_name       = '{params.your_name}',
-          affiliation     = '{params.affiliation}',
-          short_tag       = '{params.short_tag}',
-          ref_tag         = '{params.ref_tag}',
-          predictions_f   = '{params.predictions_f}',
-          importance_f    = '{params.importance_f}',
-          model_card_f    = '{input.model_card_f}',
-          pseudobulk_f    = '{params.pseudobulk_f}',
+          rule_name              = '$rule',
+          proj_dir               = '{params.proj_dir}',
+          temp_f                 = '$template_f',
+          rmd_f                  = '{output.rmd_f}',
+          your_name              = '{params.your_name}',
+          affiliation            = '{params.affiliation}',
+          short_tag              = '{params.short_tag}',
+          ref_tag                = '{params.ref_tag}',
+          predictions_f          = '{params.predictions_f}',
+          importance_f           = '{params.importance_f}',
+          importance_by_label_f  = '{input.label_imp_f}',
+          model_card_f           = '{input.model_card_f}',
+          pseudobulk_f           = '{params.pseudobulk_f}',
           label_counts_f         = '{params.label_counts_f}',
           fulldata_predictions_f = '{params.fulldata_predictions_f}',
+          depth_evaluation_f     = '{input.depth_evaluation_f}',
           integration_f          = '{params.integration_f}',
+          batch_var              = '{params.batch_var}',
           min_cells              = '{params.min_cells}',
+          test_group_var         = '{params.test_group_var}',
+          test_groups            = '{params.test_groups}',
+          validation_group_var   = '{params.validation_group_var}',
+          train_cells_per_label      = '{params.train_cells_per_label}',
+          validation_cells_per_label = '{params.validation_cells_per_label}',
+          min_cells_per_label        = '{params.min_cells_per_label}',
           n_cores                = '{threads}'
         )"
       """

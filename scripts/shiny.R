@@ -9,10 +9,16 @@ suppressPackageStartupMessages({
   library("strex")
 })
 
+# PAGA view of the Explore clusters tab: connections weaker than this are not drawn, as in the
+# integration reports (PAGA_MIN_CONNECTIVITY in scripts/integration.R)
+SHINY_PAGA_WEIGHT_CUT = 0.05
+
 
 #' Build Shiny app from scprocess outputs
 #'
 #' @param integration_f  Path to integrated_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz
+#' @param paga_nodes_f   Path to paga_nodes_{FULL_TAG}_{DATE_STAMP}.csv (PAGA for each resolution)
+#' @param paga_edges_f   Path to paga_edges_{FULL_TAG}_{DATE_STAMP}.csv
 #' @param h5ads_yaml_f   Path to h5ads_clean_paths_{FULL_TAG}_{DATE_STAMP}.yaml (maps batch -> h5ad path)
 #' @param sample_meta_f  Path to sample metadata CSV (config['project']['sample_metadata'])
 #' @param mkrs_f         Path to pb_marker_genes_{FULL_TAG}_{res}_{DATE_STAMP}.csv.gz
@@ -44,7 +50,7 @@ suppressPackageStartupMessages({
 #'                        or an object with optional keys 'palette', 'colours', and 'values'.
 #' @param n_cores        Number of data.table threads
 make_shiny_app_scprocess <- function(
-  integration_f, h5ads_yaml_f, sample_meta_f,
+  integration_f, paga_nodes_f, paga_edges_f, h5ads_yaml_f, sample_meta_f,
   mkrs_f, pb_hvgs_f, fgsea_bp_f = "", fgsea_cc_f = "", fgsea_mf_f = "",
   deploy_dir, scprocess_dir,
   app_tag, date_stamp, mkr_sel_res,
@@ -290,6 +296,12 @@ make_shiny_app_scprocess <- function(
   repel_pos_dt <- .compute_repel_positions(all_meta, centroids_dt)
   fwrite(repel_pos_dt, out_fs["out_repel_pos_f"])
 
+  # PAGA for the app's clustering, for the PAGA view of the Explore clusters tab
+  message("Processing PAGA")
+  paga_ls <- .make_shiny_paga(paga_nodes_f, paga_edges_f, cluster_col, analysis_clusters)
+  fwrite(paga_ls$mat, out_fs["out_paga_mat_f"])
+  fwrite(paga_ls$pos, out_fs["out_paga_pos_f"])
+
   # Copy annotation.csv if supplied
   if (!is.null(annot)) {
     fwrite(annot, annotation_dest)
@@ -306,22 +318,31 @@ make_shiny_app_scprocess <- function(
   rm(keep_mat, norm_counts)
   gc(full = TRUE)
 
-  # Sample pseudobulks
+  # Cluster pseudobulks: the only pass over the stored counts
+  message("Creating cluster pseudobulks")
+  pb_group          <- paste0(all_meta$sample_id, ".", all_meta$cluster)
+  cluster_pb_sum    <- BPCells::pseudobulk_matrix(counts_mat, pb_group, method = "sum")
+
+  # Sample pseudobulks: sum each sample's cluster pseudobulks rather than
+  # reading every count a second time
   message("Creating sample pseudobulks")
-  sample_pb_sum    <- BPCells::pseudobulk_matrix(counts_mat, all_meta$sample_id, method = "sum")
-  sample_pb_counts <- as(sample_pb_sum, "IterableMatrix") %>%
+  group_sample_dt   <- unique(data.table(pb_group = pb_group, sample_id = all_meta$sample_id))
+  assert_that(!anyDuplicated(group_sample_dt$pb_group),
+    msg = "A sample x cluster pseudobulk group maps to more than one sample")
+  sample_pb_sum     <- .sum_pseudobulks_by_sample(
+    cluster_pb_sum,
+    group_sample_dt$sample_id[match(colnames(cluster_pb_sum), group_sample_dt$pb_group)]
+  )
+  sample_pb_counts  <- as(sample_pb_sum, "IterableMatrix") %>%
     BPCells::multiply_cols(1e6 / colSums(sample_pb_sum))
-  sample_pb_meta   <- unique(all_meta[, keep_meta_cols, with = FALSE], by = "sample_id")
+  sample_pb_meta    <- unique(all_meta[, keep_meta_cols, with = FALSE], by = "sample_id")
   sample_pb_meta[, pb_sample_id := sample_id]
   sample_pb_meta[, n_cells := all_meta[, .N, by = sample_id][match(sample_pb_meta$sample_id, sample_id), N]]
+  sample_pb_meta    <- .order_meta_like_matrix(sample_pb_meta, colnames(sample_pb_counts))
 
   .write_bpcells(sample_pb_counts, out_fs["out_sample_pb_h5_f"])
   fwrite(sample_pb_meta, out_fs["out_sample_meta_f"])
 
-  # Cluster pseudobulks
-  message("Creating cluster pseudobulks")
-  pb_group          <- paste0(all_meta$sample_id, ".", all_meta$cluster)
-  cluster_pb_sum    <- BPCells::pseudobulk_matrix(counts_mat, pb_group, method = "sum")
   cluster_pb_counts <- as(cluster_pb_sum, "IterableMatrix") %>%
     BPCells::multiply_cols(1e6 / colSums(cluster_pb_sum))
 
@@ -341,6 +362,7 @@ make_shiny_app_scprocess <- function(
   cluster_pb_meta <- merge(cluster_pb_meta, pb_cell_counts, by = "pb_sample_id", all.x = TRUE)
   setnames(cluster_pb_meta, "N", "n_cells")
   colnames(cluster_pb_counts) <- gsub("\\.", "_", colnames(cluster_pb_counts))
+  cluster_pb_meta <- .order_meta_like_matrix(cluster_pb_meta, colnames(cluster_pb_counts))
 
   .write_bpcells(cluster_pb_counts, out_fs["out_cluster_pb_h5_f"])
   fwrite(cluster_pb_meta, out_fs["out_cluster_meta_f"])
@@ -489,7 +511,7 @@ make_shiny_app_scprocess <- function(
       sample_col   = "sample_id",
       logo_f       = NULL,
       gsets_f      = NULL,
-      include_paga = NULL
+      include_paga = list(paga_weight_cut = SHINY_PAGA_WEIGHT_CUT)
     ),
     app = list(
       app_title    = app_title,
@@ -619,6 +641,9 @@ configure_shiny_app_scprocess <- function(
   if (length(normalised_pals) > 0)
     meta_section$palettes <- normalised_pals
 
+  # PAGA view when the data build wrote the PAGA tables
+  has_paga <- all(file.exists(out_fs[c("out_paga_mat_f", "out_paga_pos_f")]))
+
   shinyconfig <- list(
     date_stamp = date_stamp,
     data_dir = "data",
@@ -626,7 +651,7 @@ configure_shiny_app_scprocess <- function(
       sample_col = "sample_id",
       logo_f = NULL,
       gsets_f = NULL,
-      include_paga = NULL
+      include_paga = if (has_paga) list(paga_weight_cut = SHINY_PAGA_WEIGHT_CUT) else NULL
     ),
     app = list(
       app_title = app_title,
@@ -699,6 +724,51 @@ configure_shiny_app_scprocess <- function(
 }
 
 
+# Sum cluster-level pseudobulk counts into sample-level pseudobulk counts.
+#
+# group_sum:        genes x groups matrix of summed counts, from
+#                   BPCells::pseudobulk_matrix() over sample x cluster groups
+# group_sample_ids: the sample each group (column of group_sum) belongs to
+#
+# Counts are sums, so adding a sample's cluster pseudobulks gives exactly the
+# pseudobulk BPCells would compute for that sample, without a second pass over
+# the stored counts. Columns are named and ordered as
+# BPCells::pseudobulk_matrix() orders them: sort(unique(sample ids)).
+# Example: groups s1.cl1, s1.cl2, s2.cl1 with samples s1, s1, s2 give two
+# columns, s1 (= s1.cl1 + s1.cl2) and s2 (= s2.cl1).
+.sum_pseudobulks_by_sample <- function(group_sum, group_sample_ids) {
+  assertthat::assert_that(
+    length(group_sample_ids) == ncol(group_sum),
+    !anyNA(group_sample_ids),
+    msg = "Each pseudobulk group needs exactly one non-missing sample ID"
+  )
+  sample_ids  <- sort(unique(group_sample_ids))
+  group_cols  <- split(seq_along(group_sample_ids), factor(group_sample_ids, levels = sample_ids))
+
+  # One sample at a time, so the large genes x groups matrix is never copied
+  sample_sum  <- matrix(0, nrow(group_sum), length(sample_ids),
+                        dimnames = list(rownames(group_sum), sample_ids))
+  for (j in seq_along(sample_ids))
+    sample_sum[, j] <- rowSums(group_sum[, group_cols[[j]], drop = FALSE])
+  sample_sum
+}
+
+# Put pseudobulk metadata rows in the same order as the pseudobulk matrix columns.
+#
+# The Shiny app attaches matrix values to metadata rows by position, so the two
+# must agree. BPCells orders pseudobulk columns by sorted ID, which is not the
+# order metadata is built in.
+# Example: matrix columns c("s1", "s10", "s2") and metadata rows s2, s1, s10 give
+# metadata rows s1, s10, s2.
+.order_meta_like_matrix <- function(meta, matrix_ids, id_col = "pb_sample_id") {
+  assertthat::assert_that(
+    !anyDuplicated(matrix_ids), !anyDuplicated(meta[[id_col]]),
+    setequal(matrix_ids, meta[[id_col]]),
+    msg = "Pseudobulk metadata and matrix columns need the same, unique IDs"
+  )
+  meta[match(matrix_ids, meta[[id_col]])]
+}
+
 .align_shiny_gene_rows <- function(matrices, labels = names(matrices)) {
   if (!length(matrices)) stop("No nonempty H5AD matrices for Shiny", call. = FALSE)
   if (is.null(labels)) labels <- as.character(seq_along(matrices))
@@ -746,10 +816,42 @@ configure_shiny_app_scprocess <- function(
     out_cluster_meta_f    = paste0(app_tag, "-shiny_cluster_meta-",    date_stamp, ".csv.gz"),
     out_cell_meta_f       = paste0(app_tag, "-shiny_cell_meta-",       date_stamp, ".csv.gz"),
     out_centroids_f       = paste0(app_tag, "-shiny_centroids-",       date_stamp, ".csv.gz"),
-    out_repel_pos_f       = paste0(app_tag, "-shiny_repel_pos-",       date_stamp, ".csv.gz")
+    out_repel_pos_f       = paste0(app_tag, "-shiny_repel_pos-",       date_stamp, ".csv.gz"),
+    out_paga_mat_f        = paste0(app_tag, "-shiny_paga_mat-",        date_stamp, ".csv.gz"),
+    out_paga_pos_f        = paste0(app_tag, "-shiny_paga_pos-",        date_stamp, ".csv.gz")
   )
   data_dir <- gsub("/$", "", data_dir)
   sapply(fs, function(f) file.path(data_dir, f))
+}
+
+
+# PAGA tables in the layout the app reads, for one clustering, e.g. 'RNA_snn_res.0.5':
+# positions (cluster, paga1, paga2) and a cluster x cluster matrix of connectivities with
+# n_cells, zero for unconnected pairs; rows and columns in sorted cluster order, as in the app.
+# PAGA is computed on the clean cells, so its clusters must be the app's clusters.
+.make_shiny_paga <- function(paga_nodes_f, paga_edges_f, cluster_col, analysis_clusters) {
+  nodes_dt <- fread(paga_nodes_f, colClasses = list(character = "cluster")) %>%
+    .[ cluster_res == cluster_col ]
+  edges_dt <- fread(paga_edges_f, colClasses = list(character = c("cluster_1", "cluster_2"))) %>%
+    .[ cluster_res == cluster_col ]
+  assert_that(nrow(nodes_dt) > 0,
+    msg = paste("PAGA nodes table has no rows for", cluster_col, ":", paga_nodes_f))
+
+  clusters <- sort(nodes_dt$cluster)
+  assert_that(identical(clusters, sort(analysis_clusters)),
+    msg = paste("PAGA clusters for", cluster_col, "differ from the clusters in the integration table"))
+  nodes_dt <- nodes_dt[ match(clusters, cluster) ]
+  pos_dt   <- nodes_dt[, .(cluster, paga1 = paga_x, paga2 = paga_y) ]
+
+  # each pair is stored once, so fill both halves of the matrix
+  conn_mat <- matrix(0, length(clusters), length(clusters), dimnames = list(clusters, clusters))
+  pairs    <- cbind(match(edges_dt$cluster_1, clusters), match(edges_dt$cluster_2, clusters))
+  assert_that(!anyNA(pairs), msg = "PAGA edges refer to clusters missing from the nodes table")
+  conn_mat[ pairs ]            <- edges_dt$connectivity
+  conn_mat[ pairs[, c(2, 1)] ] <- edges_dt$connectivity
+  mat_dt   <- cbind(nodes_dt[, .(cluster, n_cells) ], as.data.table(conn_mat))
+
+  list(mat = mat_dt, pos = pos_dt)
 }
 
 

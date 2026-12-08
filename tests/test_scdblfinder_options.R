@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 
-source('scripts/SampleQC.R')
+source('scripts/qc_doublet_id.R')
 
 captured_args = NULL
 captured_cells = NULL

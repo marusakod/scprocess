@@ -1,61 +1,46 @@
 
-# build index for HTO mapping
+# build the HTO / ADT index of one pool: the HTOs the pool uses, plus all ADTs
 rule build_hto_index:
   input:
     feature_ref_f = config["multiplexing"]["feature_ref"]
   output:
-    hto_f       = f'{af_dir}/hto.fa',
-    t2g_f       = f'{af_dir}/t2g_hto.tsv',
-    hto_idx_dir = directory(f'{af_dir}/hto_index')
+    features_f  = f'{af_dir}/hto_ref/{{run}}/features.csv',
+    hto_f       = f'{af_dir}/hto_ref/{{run}}/hto.fa',
+    t2g_f       = f'{af_dir}/hto_ref/{{run}}/t2g_hto.tsv',
+    hto_idx_dir = directory(f'{af_dir}/hto_ref/{{run}}/hto_index')
   params:
-    af_home_dir = config['mapping_af']['alevin_fry_home']
-  threads: 8
+    af_home_dir = config['mapping_af']['alevin_fry_home'],
+    hto_ids     = lambda wildcards: ','.join(HTO_POOL_REFS[wildcards.run]['hto_ids']),
+    adt_ids     = lambda wildcards: ','.join(HTO_POOL_REFS[wildcards.run]['adt_ids'])
+  threads: 2
   retries: config['resources']['retries']
   resources:
     mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'build_hto_index', 'memory', attempt),
     runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'build_hto_index', 'time', attempt)
   log:
-    f'{logs_dir}/hto/build_hto_index_{DATE_STAMP}.log'
+    f'{logs_dir}/hto/build_hto_index_{{run}}_{DATE_STAMP}.log'
   benchmark:
-    f'{benchmark_dir}/hto/build_hto_index_{DATE_STAMP}.benchmark.txt'
+    f'{benchmark_dir}/hto/build_hto_index_{{run}}_{DATE_STAMP}.benchmark.txt'
   conda:
-    '../envs/alevin_fry.yaml'
+    '../envs/alevin_fry/alevin_fry.yaml'
   shell: """
     exec &>> {log}
 
-    export ALEVIN_FRY_HOME="{params.af_home_dir}"
-    cd {af_dir}
-
-    # create FASTA from feature ref CSV
-    awk -F "," '
-      NR == 1 {{
-        for (i = 1; i <= NF; i++) {{
-          if ($i == "hto_id") hto_id_col = i
-          if ($i == "sequence") seq_col = i
-        }}
-      }}
-      NR > 1 {{
-        print ">" $hto_id_col "\\n" $seq_col
-      }}' {input.feature_ref_f} > {output.hto_f}
-
-    # build piscem index via simpleaf
-    simpleaf index \
-      --ref-seq {output.hto_f} \
-      --output  hto_index \
-      --threads {threads} \
-      --kmer-length 7 \
-      --minimizer-length 6 \
-      --overwrite
-
-    # make gene-to-transcript mapping file
-    grep "^>" {output.hto_f} | sed 's/>//' | awk '{{print $1"\\t"$1;}}' > {output.t2g_f}
+    python3 {scprocess_dir}/scripts/mapping.py build_hto_index \
+      --feature_ref_f "{input.feature_ref_f}" \
+      --hto_ids       "{params.hto_ids}" \
+      --adt_ids       "{params.adt_ids}" \
+      --out_dir       "{af_dir}/hto_ref/{wildcards.run}" \
+      --af_home_dir   "{params.af_home_dir}" \
+      --threads       {threads}
     """
 
 
 # run mapping for HTO files
 rule run_mapping_hto:
   input: 
-    hto_idx_dir   = f'{af_dir}/hto_index',
+    hto_idx_dir   = f'{af_dir}/hto_ref/{{run}}/hto_index',
+    t2g_f         = f'{af_dir}/hto_ref/{{run}}/t2g_hto.tsv',
     chem_stats_f  = f'{af_dir}/af_{{run}}/{af_rna_dir}chemistry_statistics.yaml'
   output:
     fry_dir       = directory(f'{af_dir}/af_{{run}}/hto/af_quant/'),
@@ -65,6 +50,8 @@ rule run_mapping_hto:
     cols_f        = f'{af_dir}/af_{{run}}/hto/af_quant/alevin/quants_mat_cols.txt',
     rows_f        = f'{af_dir}/af_{{run}}/hto/af_quant/alevin/quants_mat_rows.txt'
   params:
+    # ignored, kept only so that the params of existing outputs stay the same (a changed param reruns
+    # mapping); remove it with project.arv_instance. The Arvados host is the global ARV_HOST
     arv_instance  = config['project'].get('arv_instance', ""),
     demux_type    = config['multiplexing']['demux_type'],
     af_home_dir   = config['mapping_af']['alevin_fry_home'],
@@ -72,10 +59,9 @@ rule run_mapping_hto:
     where         = lambda wildcards: LIB_PARAMS[wildcards.run]["multiplexing"]["where"],
     R1_fs         = lambda wildcards: LIB_PARAMS[wildcards.run]["multiplexing"]["R1_fs"],
     R2_fs         = lambda wildcards: LIB_PARAMS[wildcards.run]["multiplexing"]["R2_fs"],
-    af_chemistry  = lambda wildcards: LIB_PARAMS[wildcards.run]["multiplexing"]["af_chemistry"],
-    expected_ori  = "fw"
+    af_chemistry  = lambda wildcards: LIB_PARAMS[wildcards.run]["multiplexing"]["af_chemistry"]
   conda:
-    '../envs/alevin_fry.yaml'
+    '../envs/alevin_fry/alevin_fry.yaml'
   threads: config['resources']['n_run_mapping']
   retries: config['resources']['retries']
   resources:
@@ -88,14 +74,14 @@ rule run_mapping_hto:
   shell:"""
     exec &>> {log}
 
-    # check if arv_instance is set and if so, run in arvados environment
+    # if the setup config has an arvados section, pass its host (used only for FASTQs on Arvados)
     ARV_ARG=""
-    if [[ "{params.arv_instance}" != "" ]]; then
-      ARV_ARG="--arv_instance {params.arv_instance}"
+    if [[ "{ARV_HOST}" != "" ]]; then
+      ARV_ARG="--arv_host {ARV_HOST}"
     fi
-    # get chemistry parameters from input yaml file
+    # get chemistry and whitelist from the RNA yaml file; feature reads are always forward,
+    # so the RNA orientation is not used
     AF_CHEMISTRY=$(grep "selected_af_chemistry:" {input.chem_stats_f} | sed 's/selected_af_chemistry: //')
-    EXP_ORI=$(grep "selected_ori:" {input.chem_stats_f} | sed 's/selected_ori: //')
     WHITELIST_F=$(grep "selected_hto_whitelist:" {input.chem_stats_f} | sed 's/selected_hto_whitelist: //')
 
     # run mapping
@@ -112,14 +98,15 @@ rule run_mapping_hto:
       --wl_lu_f         "{params.wl_lu_f}" \
       $ARV_ARG \
       --af_chemistry    $AF_CHEMISTRY \
-      --exp_ori         $EXP_ORI \
       --whitelist_f     $WHITELIST_F
     """
 
 
+# HTO counts: the HTO rows of the pool's index (with ADTs, the index is joint)
 rule save_alevin_hto_to_h5:
   input: 
-    fry_dir     = f'{af_dir}/af_{{run}}/hto/af_quant/'
+    fry_dir     = f'{af_dir}/af_{{run}}/hto/af_quant/',
+    features_f  = f'{af_dir}/hto_ref/{{run}}/features.csv'
   output: 
     h5_f        = f'{af_dir}/af_{{run}}/hto/af_hto_counts_mat.h5',
     knee_data_f = f'{af_dir}/af_{{run}}/hto/knee_plot_data_{{run}}_{DATE_STAMP}.csv.gz'
@@ -133,7 +120,7 @@ rule save_alevin_hto_to_h5:
   log: 
     f'{logs_dir}/hto/save_alevin_hto_to_h5_{{run}}_{DATE_STAMP}.log'
   conda: 
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 
@@ -144,7 +131,38 @@ rule save_alevin_hto_to_h5:
         hto_mat     = 1, 
         run_var     = '{RUN_VAR}',
         h5_f        = '{output.h5_f}',
-        knee_data_f = '{output.knee_data_f}'
+        knee_data_f = '{output.knee_data_f}',
+        keep_features = get_pool_feature_ids('{input.features_f}', 'hto')
+      )"
+    """
+
+
+# ADT counts: the ADT rows of the pool's joint index (only requested if the reference has ADTs)
+rule save_alevin_adt_to_h5:
+  input: 
+    fry_dir     = f'{af_dir}/af_{{run}}/hto/af_quant/',
+    features_f  = f'{af_dir}/hto_ref/{{run}}/features.csv'
+  output: 
+    h5_f        = f'{af_dir}/af_{{run}}/hto/af_adt_counts_mat.h5'
+  threads: 1
+  retries: config['resources']['retries']
+  resources:
+    mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'save_alevin_adt_to_h5', 'memory', attempt),
+    runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'save_alevin_adt_to_h5', 'time', attempt)
+  benchmark: 
+    f'{benchmark_dir}/hto/save_alevin_adt_to_h5_{{run}}_{DATE_STAMP}.benchmark.txt'
+  log: 
+    f'{logs_dir}/hto/save_alevin_adt_to_h5_{{run}}_{DATE_STAMP}.log'
+  conda: 
+    '../envs/rlibs/rlibs.yaml'
+  shell: """
+    exec &>> {log}
+
+    Rscript --vanilla -e "source('{scprocess_dir}/scripts/mapping.R');
+      save_alevin_adt_h5(
+        fry_dir    = '{input.fry_dir}',
+        h5_f       = '{output.h5_f}',
+        features_f = '{input.features_f}'
       )"
     """
 
@@ -172,7 +190,7 @@ rule make_hto_sce_objects:
   log:
     f'{logs_dir}/hto/make_hto_sce_objects_{{run}}_{DATE_STAMP}.log'
   conda:
-   '../envs/rlibs.yaml'
+   '../envs/rlibs/rlibs.yaml'
   shell: """
   exec &>> {log}
   

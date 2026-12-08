@@ -1,6 +1,404 @@
 # Changelog
 
+## Unreleased — planned 0.7.0
+
+### Features
+
+- The classifier training report has an introduction, describes what each plot
+  shows and how to read it, names the config parameters that change each
+  result, and ends with the R session information, as the other reports do. The
+  numbers of the depth evaluation in its text come from the training constants.
+  Results are unchanged.
+
+- Integration saves PAGA for every resolution in `int_res_ls`, for projects,
+  zooms and joins, next to the integration table: `paga_nodes_*.csv` (one row
+  per cluster: size and PAGA layout position) and `paga_edges_*.csv` (one row
+  per connected pair of clusters: connectivity, and whether the pair is in the
+  PAGA spanning tree). The integration, zoom and join reports show the PAGA
+  graph for each resolution. `int_use_paga` still only decides whether PAGA
+  initialises the UMAP, and UMAPs are unchanged. Integration reruns once for
+  existing outputs, with everything downstream.
+
+- Shiny apps show the PAGA graph at `mkr_sel_res` with the "PAGA view" switch
+  in the Explore clusters tab, omitting connectivities below 0.05 as in the
+  reports. `build_shiny_data` and `build_zoom_shiny_data` read the PAGA tables;
+  an app whose data predate them is configured without the switch.
+
+- Joined zoom reports show the labels of every `label_celltypes` entry of the
+  parent join, with the join's settings, with a tab for each labeller and
+  model. The join's cell-level predictions are re-aggregated over the zoom's
+  clusters; no classifier is run, so the join must be labelled first.
+
+### Fixes
+
+- The classifier report of a join or zoom failed to render, because its rule did
+  not pass the split and sampling settings that the report text now describes
+  (`test_group_var`, `test_groups`, `validation_group_var`,
+  `train_cells_per_label`, `validation_cells_per_label` and
+  `min_cells_per_label`). Both rules pass them, as the project rule does. A test
+  checks that every rule rendering this report passes every argument it needs.
+  Results are unchanged.
+
+- The depth evaluation of classifier training read the class list from a
+  `class` column, but training writes it as `label` since the label
+  specification change, so the evaluation failed on newly trained models. It
+  reads `label`, like prediction.
+
+- The zoom and join reports source `label_celltypes.R` from the `code/` folder
+  that their render rule copies it to, instead of from the scprocess
+  installation, so the report records the code it used.
+
+- The Shiny header places the sidebar toggle before the app title and lets
+  the title use the navbar width, wrapping on smaller displays instead of
+  truncating it in the fixed-width logo area.
+
+- Explore genes sizes the paired UMAP canvas from the browser width instead
+  of reserving a fixed 680-pixel height, reducing unused vertical space.
+
+- The Shiny Explore genes tab aligns the gene-expression and cluster UMAPs on
+  one canvas with equal panel widths, reserving separate space for legends.
+  Narrow views stack the maps while keeping both panels square.
+
+- Optional command-line values (PAGA resolution, precomputed PCA, tricycle
+  scores and cell-cycle files) are always passed as `--flag=value`, where an
+  empty value means not set. Existing outputs rerun once, with everything
+  downstream: integration for joins and zooms, and for projects with
+  `int_use_paga: false`; integration and clean H5ADs for projects with
+  cell-cycle scoring.
+
+- Label aggregation in projects, zooms and joins reads each `label_celltypes`
+  entry's `label_specs_f` directly; grouped labels are added only when that
+  table has a `coarse_label` column. The internal `label_map_f` setting is
+  removed. Join aggregation no longer fails for classifiers without a
+  specification table. Aggregation reruns once for existing outputs, and
+  after any edit to a label specification table, including colour-only edits.
+
+### Breaking changes and migration
+
+- Conda environments and their pins are made with pixi. Each environment has
+  its own folder, `envs/<name>/`, holding `<name>.yaml`, `pixi.toml`,
+  `pixi.lock` and a linux-64 pin file, and rules use `envs/<name>/<name>.yaml`
+  (the driver environments are in `envs/scprocess/`). Snakemake builds from
+  the pins, so every rule environment is rebuilt on the next run or
+  `scprocess setup --create-envs`. The `rlibs` environment still installs
+  scDblFinder 1.27.13 (commit `56a93ff`) with its post-deploy script.
+
+- Classifier training reads only `cell_id` and `label` from `annots_f`; any
+  other column is an error. Variables used to split or balance cells
+  (`validation_group_var`, `test_group_var`, `validation_balancing_groups`,
+  `sampling_balancing_groups`) come from the sample metadata (the joint sample
+  metadata for joins), plus `sample_id` and `project_id`, and so are always
+  sample-level. The default `validation_group_var` is the batch variable of the integration
+  (`sample_id` or `pool_id`), as before.
+
+  Internally the training metadata and predictions keep the H5AD key in the
+  batch variable's own column, not in a separate `batch` column, so a sample
+  metadata column called `batch` is an ordinary variable. The `train` and
+  `depth` commands take `--batch_var`, and the pseudobulk file and report use
+  the same column.
+  Remove extra columns from `annots_f` and move any cell-level grouping
+  variable into the sample metadata. The `prepare` rules take the sample
+  metadata as a new input.
+
+- `scprocess setup` no longer checks SHA-256 checksums of the support archive,
+  the built-in classifier archive or their files; it downloads the Zenodo links
+  and checks that the archive holds exactly the listed files. The manifests
+  `resources/scprocess_data.json` and `resources/xgboost/*.json` list file
+  names instead of name-to-hash maps and have no `archive_sha256`. Installed
+  classifier manifests of custom models also list names only, and an installed
+  model is no longer re-verified when it is loaded. The weights checksum
+  (`model_sha256`) remains the identity used to decide whether joins may reuse
+  predictions.
+
+- Scripts are no longer listed under `input:` in the rules; shell commands
+  call them as `{scprocess_dir}/scripts/NAME`. Editing a script, or updating
+  scprocess, therefore does not rerun existing outputs by itself;
+  Snakemake reruns on changed input files and changed `params` only. When a
+  code change affects results, it is recorded in this changelog and existing
+  outputs are rerun with `--forcerun`. Templates, reference tables and other
+  data files remain inputs.
+
+- The Arvados host is set in the setup config instead of being built as
+  `api.INSTANCE.roche.com`: add `arv_host` (for example `api.arkau.roche.com`)
+  to the `arvados` section of `scprocess_setup.yaml`, next to `arv_instance`.
+  Both are now required when the section is present, and the section is
+  required for `arv_uuids`. `project.arv_instance` is ignored: the project
+  schema still accepts it, so existing configs validate, but it is no longer
+  required or checked, `scprocess newproj -c` no longer writes it, and it will
+  be removed later. The mapping rules still read it as a param, so that the
+  mapping of existing projects is not rerun; the host is passed to them
+  whenever the setup config has an `arvados` section. HTO pool UUIDs
+  (`multiplexing.arv_uuids`) now follow the same cluster check as project
+  UUIDs, instead of having to start with `arkau-`. A missing setup file no
+  longer fails with an unbound variable.
+- Zoom and joined-zoom configs no longer accept `label_celltypes`: remove the
+  key. Every zoom report shows all `label_celltypes` entries of its project (or
+  join), with their settings; a project or join without entries gives zooms
+  without labels. Each entry's `hi_res_cl` (default `RNA_snn_res.2`) must be
+  one of the zoom's `int_res_ls` resolutions, so add it there, or change
+  `hi_res_cl` in the project or join config. A zoom can no longer set
+  `hi_res_cl`, `min_cl_prop` or label specification tables for itself, and a
+  zoom of a join needs the join labelled first.
+- In joins and joined zooms, `integration.int_batch_var` can only be
+  `[sample_id]` (the default) or `[sample_id, project_id]`; the schema rejects
+  other values, including a plain string such as `sample_id`. `int_theta` is a
+  single value or a list with one value per batch variable, in the same order
+  (`[sample_id, project_id]` takes `[theta_sample, theta_project]`).
+- `shiny.app_tag` is removed from project and join configs, and the schemas
+  reject it. It only named the app's folder and files, so it is now fixed: the
+  project's `short_tag`, the join's `join.name`, and `JOIN_join_zoom_ZOOM` for a
+  joined zoom. Project zoom apps are unchanged (`public/shiny_zoom_ZOOM`).
+  Delete the key from existing configs. An app built under a custom tag is
+  rebuilt under the new name the next time `-r shiny` runs; the old
+  `public/shiny_*` folder and its data files are left in place. Joins that
+  share one `proj_dir` need distinct `join.name` values.
+- `--create-envs` moves from `scprocess run` to `scprocess setup --create-envs`.
+  It creates every rule environment once, without a project config or
+  reference data; with `-n` it now only lists them.
+- `scprocess run --zoom NAME` selects one zoom for `-r zoom`, `-r shiny` and
+  `-r train_xgboost`, as `scprocess join` does. With any other rule it is an
+  error, and unknown zoom names fail before Snakemake starts. `--zoom all`
+  equals omitting it; `-r train_xgboost --zoom all` is removed, so train one
+  zoom classifier at a time.
+- Classifiers train only on request (`-r train_xgboost`, plus `--zoom NAME`
+  for a zoom), never as part of `all`, `-r zoom` or the default join target.
+  Each classifier has its own report, `SHORT_TAG_train_XGBOOST_TAG.html`
+  (zooms: `SHORT_TAG_zoom_NAME_train_XGBOOST_TAG.html`), and zoom and join
+  reports no longer contain classifier sections. Existing
+  `*_train_xgboost.html` reports are left in place.
+- `label_celltypes.py` subcommands `celltypist_one_batch` and
+  `xgboost_one_batch` are replaced by `celltypist_batches` and
+  `xgboost_batches`.
+- `XGBOOST_TAG_pseudobulk.h5ad` has a new layout. The classifier report cannot
+  read files from earlier trainings; `-r train_xgboost` regenerates them.
+- Profile templates leave classifier-training GPU requests commented out,
+  because `train_xgboost.use_gpu` defaults to `false`; uncomment them for GPU
+  training. Copied profiles under `$SCPROCESS_DATA_DIR/profiles/` are not
+  changed: check that their GPU entries match your `int_use_gpu` and `use_gpu`
+  settings.
+- The zoom classifier fitting rule is renamed `zoom_train_xgboost_train`, to
+  match `train_xgboost_train` and `join_train_xgboost_train`. Rename the
+  resource keys `gb_zoom_train_xgboost`/`mins_zoom_train_xgboost` to
+  `gb_zoom_train_xgboost_train`/`mins_zoom_train_xgboost_train`, and any
+  `zoom_train_xgboost:` entry in copied profiles.
+- Unused environment files `celltypist.yaml`, `chem_detection.yaml`,
+  `train_xgboost.yaml` and `xgboost_r.yaml` are removed.
+- Resource defaults no longer live in the schemas. Resource models are in
+  `resources/snakemake/resource_models_2026-07-07.yaml` (replacing the CSV)
+  and floors, or the fixed request of a rule without a model, in
+  `resources/snakemake/resource_floors.yaml`. A `gb_` or `mins_` value in the
+  config `resources:` section is always used as written; before, a value equal
+  to the schema default was discarded, so the model or floor was used instead
+  (for example `mins_run_integration: 30` gave 10 minutes). Configs that set
+  `gb_save_alevin_flex_to_h5` or `mins_save_alevin_flex_to_h5` now fail
+  validation: no rule uses them, since Flex mapping runs `save_alevin_to_h5`.
+- `run_qc_one_run` is split into `run_doublet_id_one_run` (loads the counts,
+  runs scDblFinder) and `filter_qc_one_run` (applies the QC thresholds). Rename
+  the resource keys `gb_run_qc_one_run` and `mins_run_qc_one_run` to
+  `gb_run_doublet_id_one_run` and `mins_run_doublet_id_one_run`; the new
+  `gb_filter_qc_one_run` and `mins_filter_qc_one_run` default to 2 GB and 5
+  minutes. A new kept file per run, `qc/coldata_dt_with_doublets_RUN_*.csv.gz`,
+  holds every cell with its QC measures and doublet calls. Existing QC results
+  rerun once; `tmp_qc_dt_*` and `tmp_coldata_dt_*` and the merged files are
+  unchanged.
+- HTO mapping builds one index per pool, `mapping/hto_ref/POOL/`, instead of
+  the project-wide `hto.fa`, `t2g_hto.tsv` and `hto_index`. `build_hto_index`
+  runs once per pool; the HTO mapping, counts and demultiplexing rerun.
+- `integration.int_pca_method` option `scanpy` is renamed `in_memory`: it
+  loads the full matrix into memory and computes PCA via scanpy (CPU) or
+  RAPIDS singlecell (GPU, if `int_use_gpu` is set), unlike the `bpcells`
+  option, which was already named for its own implementation rather than
+  what it does. Update any config using `int_pca_method: scanpy`.
+
+### Changes affecting results
+
+- The built-in `human_cns` classifier is `human_cns-v1.1`, replacing `human_cns-v1`
+  without keeping it installable. It has the same 32 labels, uses 3,239 genes
+  (v1: 2,386) and is trained with depth augmentation, so cells with few UMIs
+  are classified more accurately; labels of the same cells can differ. Run
+  `scprocess setup` to install it. Setup downloads the support data,
+  reference indices, rRNA gene tables, tutorial inputs and this model from
+  Zenodo record 10.5281/zenodo.24788834.
+
+- HTO mapping always uses forward orientation. It took the orientation of the
+  RNA reads, which is reverse for 5' kits, and then lost most feature reads
+  (a 5' TotalSeqC test pool gave 87% doublets and 5.6% singlets); 3' kits are
+  unchanged. The index uses k=11 (was 7) on the full R2 read and holds only the
+  HTOs the pool uses (plus any ADTs), so unused hashtags no longer enter
+  `HTODemux`. In the 5' test pool, whole-library mapping then gave 77%
+  singlets and 19% doublets. `gb_run_mapping_hto` falls from 12 to 8 GB.
+  Of eight test pools, six peaked at 2.4-4.2 GB and two at 20-24 GB; those two
+  fail at 8 GB (and at 12 and 18 GB if you set `retries: 3`; they would pass
+  on the fourth attempt at 27 GB). The default is `retries: 0`, so set
+  `gb_run_mapping_hto` to about 25 GB for such pools.
+
+- XGBoost training caps rise to `max_genes: 5000` (from 3000),
+  `pass1_nrounds: 1000` (from 300) and `pass2_nrounds: 2000` (from 500).
+  Fits that stopped early are unchanged; fits that reached a cap can select
+  more genes and train longer, taking up to several times as long. Set the
+  old values to reproduce earlier models.
+- `cluster_majority_vote_min_purity` default drops to `0.5` (from `0.9`). When
+  `cluster_majority_vote_resolution` is set, clusters now need only a
+  plurality rather than a strong majority of agreeing training labels before
+  cells are relabelled to the cluster's most frequent call; set `0.9` to
+  reproduce the old behaviour.
+- Zoom classifier training now runs full-data prediction and evaluation, as
+  projects and joins already did, writing
+  `XGBOOST_TAG_fulldata_predictions.csv.gz` and per-split evaluation tables.
+  Zoom coarse evaluation now uses full-data predictions rather than validation
+  cells only. Fitted models are unchanged.
+- Resource requests for chemistries other than 3v3 and 3v4 (3v2, 5v1, 5v2,
+  5v3, multiome) now use the 3v3 model (chemistry group `other`); Flex uses a
+  provisional `flex` group with twice the 3v3 intercept and slope, so its
+  fitted memory and time requests double. Before, `get_barcode_qc_metrics`,
+  `make_one_pb_cells`, `make_one_pb_empty` and `run_doublet_id_one_run` used the 8 GB
+  or 10 minute schema default for these chemistries; requests fall for small
+  inputs and rise for large ones. 3v3 and 3v4 requests from the fitted models
+  are unchanged.
+- Rules whose resource-CSV row held only a floor (2 GB, 10 minutes) now request
+  their schema default, which that row used to override: for example
+  `mins_run_integration` 10 → 30, `mins_run_mapping_hto` 10 → 180 and
+  `gb_run_decontx` 2 → 8. 33 rule parameters change, most upwards, a few
+  downwards (`mins_convert_h5ad_to_sce` 10 → 5).
+- Report only: classifier top-gene plots scale each pseudobulk by its total
+  counts across all genes, rather than edgeR TMM over the stored genes.
+- Report only: labelling reports use the model's label order and colours,
+  which were ignored whenever more than one classifier was installed (see
+  Fixes).
+- Shiny data builds write the sample pseudobulk metadata in the same order as
+  the pseudobulk matrix columns. Earlier builds wrote the matrix columns in
+  sorted ID order but the metadata in cell order, and the app attaches values to
+  metadata by position, so the sample-level dots of **Explore genes** showed each
+  sample's expression under another sample. Cluster-level dots were unaffected.
+  Rebuild the app data, or reorder the `shiny_sample_meta` file by the column
+  order of `shiny_sample_pb_count`, to correct existing apps. Counts and
+  pseudobulk values are unchanged.
+
+### Features
+
+- Zoom reports show the labels of every `label_celltypes` entry of the project,
+  with the project's settings, including for zooms selected by `clusters` or
+  `custom` labels. A zoom selected by `celltypist` or `scprocess` labels lists
+  the entry that defined it first. The predictions are re-aggregated over the
+  zoom's own high-resolution clusters, and no classifier is rerun. The report
+  shows the labels in their own Cell type labelling section, after the
+  clustering diagnostics, with a tab for each labeller and model when there
+  are several.
+- The aggregated labels file of a zoom is now written for each labeller and
+  model, as `aggregated_labels_FULL_TAG_ZOOM_LABELLER_MODEL_DATE.csv.gz`, and
+  always from the project's predictions for the cells in the zoom. Zooms
+  selected by `celltypist` or `scprocess` labels rerun this step, since the
+  file name changed.
+- Changing a QC threshold (`qc_min_mito`, `qc_max_splice`, ...) now reruns only
+  the thresholds file, the per-run filtering and the merge: on 4 tonsil pools
+  (about 200,000 cells) 2 minutes and 20-second jobs, instead of the full QC
+  with scDblFinder (10 minutes, 17-24 GB per run). Doublet identification
+  reruns only when its own settings (`dbl_*`, `exclude_mito`) or inputs change.
+  Because the cell table is saved as CSV (15 significant digits), a cell
+  lying exactly on a threshold can fall on the other side compared with the
+  earlier in-memory filtering: 3 of 197,720 cells at `qc_max_splice: 0.97`
+  and `qc_min_splice: 0.75` in the test.
+- Optional `multiplexing: hto_id_regex` marks which rows of the HTO feature
+  reference are HTOs by their `hto_id`; the other rows are ADTs. HTOs and ADTs
+  are mapped together on one index per pool (the pool's HTOs plus all ADTs) and
+  split after quantification: HTO rows keep going to demultiplexing, ADT counts
+  are saved to `af_adt_counts_mat.h5` (new rule `save_alevin_adt_to_h5`, keys
+  `gb_`/`mins_save_alevin_adt_to_h5`) and are not yet used downstream. Without
+  the regex every row is an HTO, as before. The index build reports features
+  that share an 11-mer.
+- Resource models and floors are validated when loaded, and a test checks that
+  every `get_resources()` call has a model or floor. The
+  `train_xgboost_prepare` rules (project, zoom, join) now use `get_resources()`,
+  so their memory rises on retries like other rules. New config keys
+  `gb_zoom_train_xgboost_prepare` and `mins_zoom_train_xgboost_prepare`
+  (previously zooms used the project keys `gb_train_xgboost_prepare` and
+  `mins_train_xgboost_prepare`).
+- Optional depth augmentation for XGBoost training (`downsample_copies`,
+  `downsample_min_umis`, `downsample_max_umis`; projects, joins and project
+  zooms). Each training and validation cell gets thinned copies at random
+  depths between the two bounds, to improve accuracy on shallow cells. Off by
+  default (`downsample_copies: 0`), which gives the same models as before.
+- Every classifier report shows accuracy at lower sequencing depth: up to 200
+  unused cells per label with more than 2,000 UMIs are thinned to 250–2,000
+  UMIs and classified again (`XGBOOST_TAG_depth_evaluation.csv.gz`), with
+  overall and per-label accuracy and a 500-UMI confusion matrix.
+- Per-label gene importance (`XGBOOST_TAG_gene_importance_by_label.csv`) and a
+  "Top genes by label" report section; top-gene strips show the running
+  cumulative gain.
+- Labelling and classifier evaluation predict whole batches in chunks of up
+  to 150,000 cells, loading the model once per job (Siletti atlas: 22 jobs
+  instead of 598). Rule names and resource keys are unchanged; the
+  `mins_run_celltypist` and `mins_run_scprocess_labeller` defaults rise from 8
+  to 30 minutes, and these rules no longer use the resource-model CSV.
+  Predictions are unchanged.
+- XGBoost prediction is about ten times faster, with identical predictions.
+- The classifier report pseudobulk keeps only the plotted genes (2.7 MB
+  instead of 451 MB for the Siletti model).
+- Labelling reports and zoom label diagnostics show **Labels** and **Grouped
+  labels** tabs, and cluster UMAPs are numbered.
+- The project index lists classifier training reports.
+- The Shiny **Explore genes** dotplot has a **Minimum cells per dot** setting under
+  the advanced plotting options (default 10, as before). It replaces the fixed
+  10-cell cut-off that applied to cluster dots, and now also applies to sample
+  dots, so a sample with fewer cells than the setting is hidden.
+
+### Fixes
+
+- `shiny.metadata_palettes.VARIABLE.values` is now accepted for numeric metadata
+  columns, such as a week count or a plate number. The configuration check
+  compared the values, which are text, with the numbers in the sample metadata
+  (8.0, 3000431), so any `values` list for such a column was rejected as
+  missing levels. Numeric levels are now compared as the app shows them (8.0 is
+  `8`, 10.5 is `10.5`), which also gives colours in the intended order.
+- The cluster UMAP in the label_celltypes report no longer has a legend: its clusters are numbered on the plot, and a legend of dozens of entries
+  squeezed the UMAP. The label UMAP keeps its legend. `plot_umap_labels()` takes a new `show_legend` argument (default `TRUE`).
+- The doublet environment installs scDblFinder 1.27.13 (upstream commit
+  `56a93ff`) in place of 1.27.12. It removes a slowdown from scrapper's delayed
+  matrix output in log normalisation; doublet scores are not expected to change.
+  Environments built with 1.27.12 are rebuilt on the next `scprocess setup
+  --create-envs` or run.
+- `resources.gb_build_zoom_shiny_data`/`mins_build_zoom_shiny_data` are now
+  valid config keys for both `scprocess run` and `scprocess join`. The
+  data/configure rule split left only the pre-split names
+  (`gb_build_zoom_shiny_app`/`mins_build_zoom_shiny_app`) in the schema, so
+  the current rule name couldn't be set directly; both names are accepted.
+- Shiny gene and cluster UMAP panels stay square. Cluster legends adapt their
+  font size and column count to the label count, wrapped names and display size,
+  and are recalculated when the plot is resized.
+- Shiny cluster legends take only the width their columns need. A one-column
+  legend no longer reserves the width of two, which left blank space to its
+  right.
+- Labelling reports ignored the model's label specifications whenever more
+  than one classifier was installed (since 0.4.0), and the grouped totals
+  table repeated the fine labels.
+- Classifier reports failed for labels containing `/`, such as
+  `Ependymal / ciliated`.
+- The project index failed when a zoom classifier report existed.
+- Project zooms without `hvg.hvg_exclude_from_file` failed at
+  `zoom_get_highly_variable_genes` (since v0.2.2).
+- Adding or rerunning one zoom made every other zoom's HVG matrix out of
+  date, rerunning their HVGs, integration and markers. Results are unchanged.
+- Driver logs recorded the version of the git repository in the current
+  directory instead of scprocess's. They now record the scprocess checkout's
+  `git describe` output and full commit SHA; older logs written from
+  git-tracked project directories may show the project's version.
+- Profile templates now list every GPU-capable rule; previously the SHPC
+  template made no GPU request for zoom classifier training, and
+  `slurm_default` covered only some rules.
+- Categorical report colours repeat `nice_cols` instead of switching to a
+  default hue palette.
+- The Shiny data build makes sample pseudobulks by adding each sample's
+  sample-by-cluster pseudobulks, instead of reading every count a second time.
+  The saved sample pseudobulks are unchanged (same values, column names and order).
+  The saving is the second pass over the H5AD files, which was about a third of
+  the build time for a 3.3-million-cell atlas.
+
 ## 0.6.0 — Unreleased development candidate
+
+- Rename `train_xgboost.validation_variable_combinations` to
+  `validation_balancing_groups` and `sampling_variable_combinations` to
+  `sampling_balancing_groups`, across project, zoom and join configs. Naming
+  only; behaviour is unchanged. No old-input alias is provided.
 
 - Update the shared Python rule environment from Python 3.10 to 3.12,
   including its ABI pin. Setup checksum verification uses hashlib.file_digest;
@@ -19,6 +417,19 @@
 - Require canonical `label` input columns and the optional `label_specs_f` /
   `coarse_label_specs_f` tables; remove the old training `label_map_f` interface.
   Coarse evaluation remains separate from model fitting.
+- Resolve `label_celltypes.label_specs_f`/`coarse_label_specs_f` the same way as
+  `marker_genes.mkr_custom_genesets`: default to the classifier's file under
+  `$SCPROCESS_DATA_DIR` when omitted, with an explicit value always taking
+  priority. Both `celltypist` and `scprocess` (XGBoost) classifiers now
+  validate the final file against the model's real class list, even when
+  the user overrides it. Join configs can now set these two keys, previously
+  rejected by the schema.
+- Rename the `class` column to `label` in every `{model}_allowed_cls.csv` file
+  (written for both XGBoost and CellTypist classifiers). Matches the `label`
+  column used everywhere else (`label_specs_f`, training annotations).
+  Existing installed `{model}_allowed_cls.csv` files still have the old
+  `class` header; re-run `scprocess setup` (CellTypist) or retrain (XGBoost)
+  to regenerate them. No old-input alias is provided.
 - Remove deprecated `user.profile`, `shiny.var_names` and former tricycle/
   join-zoom resource names. Use the current schema names.
 - Require saved doublet diagnostics and adaptive/manual integration threshold

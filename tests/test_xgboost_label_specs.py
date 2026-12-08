@@ -91,7 +91,7 @@ def test_relative_paths_remain_project_relative(tmp_path):
 
 def test_export_and_coarse_metrics_use_direct_mapping(tmp_path):
     fine=tmp_path/'fine.csv';fine.write_text('label,coarse_label\nb,Neuron\na,Neuron\n')
-    classes=tmp_path/'classes.csv';classes.write_text('class\na\nb\n')
+    classes=tmp_path/'classes.csv';classes.write_text('label\na\nb\n')
     counts=tmp_path/'counts.csv';counts.write_text('label,len\na,2\nb,2\n')
     predictions=tmp_path/'predictions.csv.gz'
     pd.DataFrame(dict(label=['a','b'],predicted_label=['b','a'],split=['test','test'],
@@ -104,7 +104,7 @@ def test_export_and_coarse_metrics_use_direct_mapping(tmp_path):
 
 
 def test_no_coarse_mapping_writes_empty_metrics(tmp_path):
-    classes=tmp_path/'classes.csv';classes.write_text('class\na\n')
+    classes=tmp_path/'classes.csv';classes.write_text('label\na\n')
     counts=tmp_path/'counts.csv';counts.write_text('label,len\na,1\n')
     write_label_specifications(classes, counts, 'unused', tmp_path, xgboost_tag='demo', label_specs_f=None, coarse_label_specs_f=None)
     assert pd.read_csv(tmp_path/'demo_coarse_evaluation.csv').empty
@@ -114,7 +114,7 @@ def test_no_coarse_mapping_writes_empty_metrics(tmp_path):
 def model_source(tmp_path):
     source=tmp_path/'source';source.mkdir()
     (source/'tag_xgboost_model.json').write_text('weights')
-    (source/'tag_allowed_cls.csv').write_text('class\na\nb\n')
+    (source/'tag_allowed_cls.csv').write_text('label\na\nb\n')
     (source/'tag_selected_genes.txt').write_text('g1\n')
     fine,coarse=tables(tmp_path)
     (source/'tag_label_specs.csv').write_bytes(fine.read_bytes())
@@ -122,7 +122,7 @@ def model_source(tmp_path):
     return source
 
 
-def test_installation_preserves_specifications_and_checksums(tmp_path):
+def test_installation_preserves_specifications(tmp_path):
     setup=setup_module_api();source=model_source(tmp_path);data=tmp_path/'data'
     setup.add_xgboost_classifier(str(data),'local','tag',str(source),False)
     dest=data/'xgboost/local'
@@ -131,9 +131,7 @@ def test_installation_preserves_specifications_and_checksums(tmp_path):
     setup.save_available_xgboost_csv(str(data/'xgboost/xgboost_models.csv'),str(data),['local'])
     row=pd.read_csv(data/'xgboost/xgboost_models.csv').iloc[0]
     assert row.label_specs_f==str(dest/'local_label_specs.csv')
-    get_xgboost_model_info(dest/'local_xgboost_model.json','local')
-    (dest/'local_label_specs.csv').write_text('changed')
-    with pytest.raises(ValueError,match='checksum'):get_xgboost_model_info(dest/'local_xgboost_model.json','local')
+    assert get_xgboost_model_info(dest/'local_xgboost_model.json','local')['model_id']=='local'
 
 
 def test_setup_direct_source_and_current_config_tag(tmp_path):
@@ -167,11 +165,13 @@ def test_cli_optional_features_can_be_omitted(tmp_path):
   manifest = tmp_path / 'h5ads.yaml'
   data.select('cell_id', 'label').write_csv(annotations)
   data.select('cell_id', 'sample_id').write_csv(integration)
+  sample_metadata = tmp_path / 'sample_metadata.csv'
+  data.select('sample_id').unique().write_csv(sample_metadata)
   manifest.write_text(yaml.safe_dump({batch: 'unused.h5ad' for batch in data['sample_id'].unique()}))
   training_metadata_f = tmp_path / 'training_metadata.csv.gz'
-  settings = dict(annots_f = annotations, integration_f = integration, h5ads_yaml = manifest,
+  settings = dict(annots_f = annotations, integration_f = integration, sample_metadata_f = sample_metadata, h5ads_yaml = manifest,
     batch_var = 'sample_id', training_metadata_f = training_metadata_f, coverage_f = tmp_path / 'coverage.csv',
-    counts_f = tmp_path / 'counts.csv', validation_group_var = 'batch', is_join = 0,
+    counts_f = tmp_path / 'counts.csv', validation_group_var = 'sample_id', is_join = 0,
     train_cells_per_label = 20, validation_cells_per_label = 10, min_cells_per_label = 2,
     seed = 7, cluster_majority_vote_min_purity = .9, validation_fraction = .25)
   command = [sys.executable, str(ROOT / 'scripts/train_xgboost.py'), 'prepare']
@@ -183,7 +183,7 @@ def test_cli_optional_features_can_be_omitted(tmp_path):
   assert plan['label'].equals(plan['original_label'])
 
   # Coupled test settings must still be supplied together.
-  invalid = subprocess.run(command + ['--test_group_var', 'batch'], capture_output = True, text = True, timeout = 30)
+  invalid = subprocess.run(command + ['--test_group_var', 'sample_id'], capture_output = True, text = True, timeout = 30)
   assert invalid.returncode != 0
   assert 'test_group_var and nonempty test_groups' in invalid.stderr
 
@@ -194,7 +194,7 @@ def test_cli_optional_features_can_be_omitted(tmp_path):
   assert invalid.returncode != 0 and '--seed' in invalid.stderr
 
   classes = tmp_path / 'classes.csv'
-  classes.write_text('class\na\nb\n')
+  classes.write_text('label\na\nb\n')
   subprocess.run([sys.executable, str(ROOT / 'scripts/train_xgboost.py'), 'specs',
     '--cls_f', str(classes), '--counts_f', str(settings['counts_f']),
     '--predictions_f', str(tmp_path / 'unused.csv.gz'), '--output_dir', str(tmp_path),
@@ -238,14 +238,3 @@ def test_evaluation_requires_selection_metadata():
     with pytest.raises(ValueError, match = 'selected column'):
         _evaluation_counts(predictions_df)
 
-
-def test_zoom_report_tracks_existing_full_data_calls(tmp_path):
-  from zoom import get_zoom_conditional_xgboost_files
-  config = {'train_xgboost': {'xgboost_tag': 'fixture'}}
-  inputs = get_zoom_conditional_xgboost_files(config, str(tmp_path), 'subset', 'code')
-  assert 'xgb_full_predictions_f' not in inputs
-  full_predictions_f = tmp_path / 'subset/train_xgboost/fixture_fulldata_predictions.csv.gz'
-  full_predictions_f.parent.mkdir(parents=True)
-  full_predictions_f.touch()
-  inputs = get_zoom_conditional_xgboost_files(config, str(tmp_path), 'subset', 'code')
-  assert inputs['xgb_full_predictions_f'] == str(full_predictions_f)

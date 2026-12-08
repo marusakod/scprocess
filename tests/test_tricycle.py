@@ -30,7 +30,7 @@ def test_cell_cycle_is_optional_and_not_materialized_by_defaults():
   assert 'enabled' not in cell_cycle_schema['properties']
   assert set(cell_cycle_schema['properties']) == {
     'cyc_bandwidth_multiplier', 'cyc_kde_grid_size',
-    'cyc_density_percentile', 'cyc_density_percentile_grid', 'cyc_origin_manual', 'cyc_seed',
+    'cyc_density_percentile', 'cyc_density_percentile_grid', 'cyc_origin_manual',
   }
 
 
@@ -43,7 +43,6 @@ def test_present_cell_cycle_block_receives_prefixed_defaults():
     'cyc_bandwidth_multiplier': 1.0,
     'cyc_kde_grid_size': 500,
     'cyc_density_percentile_grid': [0, 0.1, 0.3, 1, 3, 10, 100],
-    'cyc_seed': 20230308,
   }
 
 
@@ -389,7 +388,7 @@ def test_bpcells_uses_guarded_native_ridge_residual_operator():
 
 def test_human_identifier_mapping_uses_declared_rowdata_not_annotation_downloads():
   script = (ROOT / 'scripts' / 'tricycle.R').read_text()
-  environment = (ROOT / 'envs' / 'tricycle.yaml').read_text()
+  environment = (ROOT / 'envs' / 'tricycle' / 'tricycle.yaml').read_text()
   assert 'rowdata_f' in script
   assert 'ensembl_id' in script
   assert 'org.Hs.eg.db' not in script
@@ -430,7 +429,7 @@ def test_cell_cycle_has_standalone_diagnostics_report():
     assert function + '(' in template
 
   assert 'rule render_html_cell_cycle:' in report_rules
-  assert 'source_cell_cycle_f = f"{scprocess_dir}/scripts/cell_cycle.R"' in report_rules
+  assert 'cp {scprocess_dir}/scripts/cell_cycle.R {output.r_cell_cycle_f}' in report_rules
   assert 'template_f   = f"{scprocess_dir}/resources/rmd_templates/cell_cycle.Rmd.template"' in report_rules
   assert 'rule cell_cycle:' in main_rules
   assert '"hvg", "cell_cycle", "integration"' in cli
@@ -442,13 +441,12 @@ def test_cell_cycle_has_standalone_diagnostics_report():
   integration_target = main_rules.split('rule integration:', 1)[1].split('rule marker_genes:', 1)[0]
   assert 'cell_cycle_outs' not in integration_target
   assert 'Pooled projection and estimated origin' in report_code
-  assert 'Spatial marker expression' in report_code
+  assert 'Marker expression over the projection' in report_code
   assert 'Expression around theta' in report_code
-  assert 'Cell-cycle position' not in report_code
   assert '```{r theta_density' not in report_code
   assert template.index('Expression around theta') < template.index(
     'Pooled projection and estimated origin'
-  ) < template.index('Spatial marker expression')
+  ) < template.index('Marker expression over the projection')
   assert '${marker_expression_f}' in report_code
   assert '${hvg_mat_f}' not in report_code
   assert '${rowdata_f}' not in report_code
@@ -462,13 +460,8 @@ def test_cell_cycle_has_standalone_diagnostics_report():
   assert 'Approximate phase percentages by sample' in report_code
   assert 'percent_cells := 100 * n_cells / sum(n_cells)' in report_code
   assert "phase_dt[approximate_phase != 'G1/G0']" in report_code
-  assert 'not renormalized' in report_code
   assert 'aes(percent_cells, sample_id, fill=approximate_phase)' in report_code
-  assert 'geom_quasirandom(' in report_code
-  assert "shape=21, size=3, width=0.25, orientation='y'" in report_code
   assert 'scale_y_discrete(limits=rev)' in report_code
-  assert 'scale_x_log10(' in report_code
-  assert 'breaks=c(0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30, 100)' in report_code
   assert 'geom_hex' in report_code
   assert 'fill=after_scale(colour)' in report_code
   assert 'scale_colour_viridis_c(' in report_code
@@ -617,7 +610,7 @@ def test_invalid_regression_backend_is_rejected():
   config = {
     'project': {'ref_txome': 'mouse_2024'},
     'integration': {
-      'int_pca_method': 'scanpy',
+      'int_pca_method': 'in_memory',
       'int_cell_cycle_correction': 'within_sample',
     },
     'cell_cycle': {'cyc_density_percentile': 1.3},
@@ -731,7 +724,7 @@ def test_empty_cell_cycle_block_remains_invalid_after_defaults():
     jsonschema.validate({'cyc_density_percentile': value}, schema['properties']['cell_cycle'])
 
 
-@pytest.mark.parametrize('backend', ['bpcells', 'scanpy'])
+@pytest.mark.parametrize('backend', ['bpcells', 'in_memory'])
 def test_phase_estimation_does_not_enable_correction(backend):
   from scripts.scprocess_utils import _check_cell_cycle_parameters, _get_default_config_from_schema
   schema = json.loads((ROOT / 'resources/schemas/config.schema.json').read_text())

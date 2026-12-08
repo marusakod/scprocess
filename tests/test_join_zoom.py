@@ -11,7 +11,7 @@ import yaml
 
 from scripts.join_zoom import select_cells, write_csv
 from scripts.scprocess_utils import (get_join_zoom_specs, check_join_zoom_config,
-  get_join_zoom_parameters, get_join_zoom_source_selection_parameters)
+  get_join_zoom_parameters, get_join_zoom_source_selection_parameters, get_shiny_app_tag)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,7 +37,7 @@ def parent_fixture(tmp_path):
               'projects': {}, 'zoom': ['zoom.yaml'],
               'integration': {'int_n_dims': 2, 'int_use_gpu': False, 'int_umap_n_iter': 2222},
               'hvg': {'hvg_n_hvgs': 10}, 'marker_genes': {'mkr_do_gsea': False},
-              'shiny': {'app_tag': 'parent-app', 'annotation_csv': 'old-clusters.csv'}}
+              'shiny': {'annotation_csv': 'old-clusters.csv'}}
     manifest = {}
     for pid, sample in [('p_a', 's1'), ('p_b', 's2')]:
         source = tmp_path / pid
@@ -99,7 +99,7 @@ def test_parameters_inherit_settings_and_isolate_outputs(parent_fixture):
     assert parent == original
     assert config['integration']['int_umap_n_iter'] == 2222
     assert config['integration']['int_use_gpu'] is False
-    assert config['shiny']['app_tag'] == 'atlas_join_zoom_neurons'
+    assert get_shiny_app_tag(config) == 'atlas_join_zoom_neurons'
     assert 'annotation_csv' not in config['shiny']
     assert ctx['out_dir'].endswith('/output/atlas_join_zoom/neurons')
     assert ctx['logs_dir'].endswith('/.log/join_zoom/neurons')
@@ -115,7 +115,7 @@ def test_parameters_inherit_settings_and_isolate_outputs(parent_fixture):
     ('shiny', 'app_title', 'Updated title', False),
     ('integration', 'int_umap_n_iter', 3333, False),
     ('integration', 'int_n_dims', 3, True),
-    ('integration', 'int_batch_var', 'project_id', True),
+    ('integration', 'int_batch_var', ['sample_id', 'project_id'], True),
     ('qc', 'qc_min_cells', 3, True),
     ('zoom', 'sel_labels', ['cl2'], True),
 ])
@@ -243,11 +243,11 @@ def test_mismatched_paga_resolution_is_rejected(parent_fixture):
         resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
 
 
-def test_app_tag_collision_is_rejected(parent_fixture):
+def test_app_tag_is_not_a_joined_zoom_setting(parent_fixture):
     parent, spec, _, config_f, *_ = parent_fixture
-    spec['shiny'] = {'app_tag': 'parent-app'}
+    spec['shiny'] = {'app_tag': 'my-app'}
     config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
-    with pytest.raises(ValueError, match='shares shiny.app_tag'):
+    with pytest.raises(ValueError, match='app_tag'):
         get_join_zoom_specs(parent, ROOT)
 
 
@@ -285,7 +285,7 @@ def test_selection_errors(parent_fixture, failure):
         select_cells(cells, coldata, meta, labels, qc, spec['zoom'], spec['qc'], 2)
 
 
-@pytest.mark.parametrize('gpu,backend', [(False, 'bpcells'), (True, 'bpcells'), (False, 'scanpy')])
+@pytest.mark.parametrize('gpu,backend', [(False, 'bpcells'), (True, 'bpcells'), (False, 'in_memory')])
 def test_real_join_zoom_dag(parent_fixture, tmp_path, gpu, backend):
     parent, spec, scdata, config_f, *_ = parent_fixture
     parent['integration'].update(int_use_gpu=gpu, int_pca_method=backend)
@@ -353,14 +353,15 @@ def test_zoom_only_params_do_not_invalidate_standard_joins(parent_fixture, tmp_p
                              if line.startswith('JOIN_PARAMS=')))
     matrix = params['join_build_matrix']
     integration = params['join_integration']
-    assert integration['paga_cl_res'] == paga_resolution
+    # disabled PAGA gives an empty command-line value
+    assert integration['paga_cl_res'] == ('' if paga_resolution is None else paga_resolution)
     if zoom:
         assert matrix.pop('require_all_cells') == '--require-all-cells'
         assert integration.pop('retain_metadata') == '--retain-metadata'
     assert matrix == {'project_ids': 'p_a p_b'}
     assert set(integration) == {'embedding', 'n_dims', 'umap_n_iter', 'cl_method',
         'theta_concat', 'batch_var_concat', 'res_ls_concat', 'use_paga', 'paga_cl_res',
-        'int_use_gpu', 'pca_method'}
+        'int_use_gpu', 'precomputed_pca_f'}
 
 
 @pytest.mark.parametrize('zoom', [False, True])
@@ -441,7 +442,8 @@ def test_join_zoom_shiny_paths(parent_fixture, tmp_path):
     out.mkdir(parents=True)
     tag = ctx['tag']
     for stem, suffix in [('h5ads_clean_paths', '.yaml'), ('joint_sample_meta', '.csv'),
-                         ('integrated_dt', '.csv.gz'), ('pb_marker_genes', '.csv.gz'), ('pb_hvgs', '.csv.gz')]:
+                         ('integrated_dt', '.csv.gz'), ('paga_nodes', '.csv'), ('paga_edges', '.csv'),
+                         ('pb_marker_genes', '.csv.gz'), ('pb_hvgs', '.csv.gz')]:
         res = '_0.2' if stem.startswith('pb_') else ''
         (out / f'{stem}_{tag}{res}_2026-09-15{suffix}').touch()
     env = {k: v for k, v in os.environ.items() if not k.startswith('SNAKEMAKE_')}
@@ -454,7 +456,7 @@ def test_join_zoom_shiny_paths(parent_fixture, tmp_path):
     output = proc.stdout + proc.stderr
     assert proc.returncode == 0, output
     assert 'public/shiny_atlas_join_zoom_neurons/' in output
-    assert 'public/shiny_parent-app/' not in output
+    assert 'public/shiny_atlas/' not in output
 
 
 @pytest.mark.parametrize('mode', ['within_sample', 'global'])
@@ -474,10 +476,121 @@ def test_joined_zoom_resolves_cycle_correction(parent_fixture, mode, inherit):
     assert not Path(context['out_dir']).exists()
 
 
-def test_joined_zoom_rejects_cycle_correction_with_scanpy(parent_fixture):
+def test_joined_zoom_rejects_cycle_correction_with_in_memory(parent_fixture):
     parent, spec, scdata, config_f, *_ = parent_fixture
     spec['integration'] = {'int_cell_cycle_correction': 'global',
-                           'int_pca_method': 'scanpy'}
+                           'int_pca_method': 'in_memory'}
     config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
     with pytest.raises(ValueError, match='requires int_pca_method: bpcells'):
         resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+
+
+@pytest.fixture
+def labelled_parent(parent_fixture):
+    parent, spec, scdata, config_f, cells, *_ = parent_fixture
+    registry = scdata / 'celltypist'
+    registry.mkdir()
+    pl.DataFrame({'model': ['test_model', 'other_model']}).write_csv(registry / 'celltypist_models.csv')
+    parent['label_celltypes'] = [
+        {'labeller': 'celltypist', 'model': model, 'min_cl_prop': 0.7}
+        for model in ['test_model', 'other_model']]
+    config_f.write_text(yaml.safe_dump(parent))
+    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+    return parent_fixture
+
+
+def test_join_zoom_shows_every_label_entry_of_the_join(labelled_parent):
+    parent, spec, scdata, config_f, *_ = labelled_parent
+    original = copy.deepcopy(parent)
+    cfg, ctx = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+    assert parent == original
+
+    # every model of the join, with the join's settings
+    assert [(e['model'], e['hi_res_cl'], e['min_cl_prop']) for e in cfg['label_celltypes']] == [
+        ('test_model', 'RNA_snn_res.2', 0.7), ('other_model', 'RNA_snn_res.2', 0.7)]
+
+    # the join's predictions of each model are re-aggregated over the zoom, not recomputed
+    for model in ['test_model', 'other_model']:
+        source = ctx['label_sources'][('celltypist', model)]
+        assert source.endswith(f'/output/atlas_join/labels_celltypist_model_{model}_atlas_join_2026-09-15.csv.gz')
+
+
+def test_join_zoom_label_settings_do_not_change_the_selected_cells(labelled_parent):
+    parent, spec, scdata, config_f, *_ = labelled_parent
+    cfg, ctx = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+    before = get_join_zoom_source_selection_parameters(cfg, ctx)
+
+    # changing only a label setting of the join must not invalidate the zoom's source cells
+    parent['label_celltypes'][0]['min_cl_prop'] = 0.8
+    cfg, ctx = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+    assert get_join_zoom_source_selection_parameters(cfg, ctx) == before
+
+
+def test_join_zoom_label_hi_res_cl_must_be_a_clustering_of_the_zoom(labelled_parent):
+    parent, spec, scdata, config_f, *_ = labelled_parent
+    spec['marker_genes'] = {'mkr_sel_res': 0.5}
+
+    # the join's default hi_res_cl (RNA_snn_res.2) is not among the zoom's resolutions
+    spec['integration'] = {'int_res_ls': [0.5]}
+    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+    with pytest.raises(ValueError, match="add its resolution to the zoom's int_res_ls"):
+        resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+
+    # with that resolution every model of the join is shown
+    spec['integration'] = {'int_res_ls': [0.5, 2]}
+    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+    cfg, _ = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+    assert [e['model'] for e in cfg['label_celltypes']] == ['test_model', 'other_model']
+
+
+def test_join_zoom_selected_by_labels_lists_that_model_first(labelled_parent):
+    parent, spec, scdata, config_f, cells, *_ = labelled_parent
+    labels_f = config_f.parent / 'output/atlas_join/labels_celltypist_model_other_model_atlas_join_2026-09-15.csv.gz'
+    write_csv(cells.select('cell_id'), labels_f)
+    spec['zoom'].update(labels_source='celltypist', model='other_model')
+    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+    cfg, _ = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+    assert [e['model'] for e in cfg['label_celltypes']] == ['other_model', 'test_model']
+
+
+def test_join_zoom_of_a_join_without_labels_shows_none(parent_fixture):
+    parent, _, scdata, *_ = parent_fixture
+    cfg, ctx = resolve_join_zoom_parameters(parent, 'neurons', ROOT, scdata)
+    assert cfg['label_celltypes'] == []
+    assert ctx['label_sources'] == {}
+
+
+@pytest.mark.parametrize('label_celltypes', ['all', [{'labeller': 'celltypist', 'model': 'test_model'}]])
+def test_join_zoom_rejects_its_own_label_celltypes(labelled_parent, label_celltypes):
+    parent, spec, _, config_f, *_ = labelled_parent
+    spec['label_celltypes'] = label_celltypes
+    config_f.with_name('zoom.yaml').write_text(yaml.safe_dump(spec))
+    with pytest.raises(ValueError, match='label_celltypes'):
+        get_join_zoom_specs(parent, ROOT)
+
+
+def test_join_zoom_label_dag_uses_parent_predictions(labelled_parent, tmp_path):
+    parent, _, scdata, config_f, cells, *_ = labelled_parent
+    source_fs = [config_f.parent / f'output/atlas_join/labels_celltypist_model_{model}_atlas_join_2026-09-15.csv.gz'
+                 for model in ['test_model', 'other_model']]
+    for source_f in source_fs:
+        write_csv(cells.select('cell_id'), source_f)
+    env = {k: v for k, v in os.environ.items() if not k.startswith('SNAKEMAKE_')}
+    env.update(SCPROCESS_DATA_DIR=str(scdata), XDG_CACHE_HOME=str(tmp_path / 'cache'))
+    proc = subprocess.run([
+        sys.executable, '-m', 'snakemake', '--snakefile', str(ROOT / 'rules/join_zoom.smk'),
+        '--configfile', str(config_f), '--config', f'scprocess_dir={ROOT}', 'join_zoom_name=neurons',
+        '--directory', str(config_f.parent), '--dry-run', '--printshellcmds', '--cores', '2',
+        '--executor', 'local', '--profile', 'none', '--workflow-profile', 'none', '--nolock', 'all',
+    ], capture_output=True, text=True, timeout=45, env=env)
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert 'rule join_merge_labels:' in output
+    for source_f in source_fs:
+        assert str(source_f) in output
+    assert 'rule join_render_html:' in output
+    for rule in ['join_assign_prediction_chunks', 'join_extract_labels', 'join_run_celltypist']:
+        assert f'{rule}:' not in output
+    # the join's settings, not zoom-specific ones
+    assert '--hi_res_cl       RNA_snn_res.2' in output
+    assert '--min_cl_prop     0.7' in output

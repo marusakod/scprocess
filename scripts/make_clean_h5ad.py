@@ -172,8 +172,9 @@ if __name__ == "__main__":
   parser.add_argument("run_var", type = str)
   parser.add_argument("batch_var", type=str)
   parser.add_argument("clean_h5ad_f", type = str)
-  parser.add_argument("--cell_cycle_origin_f", type=str)
-  parser.add_argument("--cell_cycle_regression_f", type=str)
+  # optional files: an empty value means not provided, e.g. --cell_cycle_origin_f= -> None
+  parser.add_argument("--cell_cycle_origin_f", type=lambda value: value or None)
+  parser.add_argument("--cell_cycle_regression_f", type=lambda value: value or None)
 
   # set up some locations
   args    = parser.parse_args()

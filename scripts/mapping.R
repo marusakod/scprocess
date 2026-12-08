@@ -19,10 +19,18 @@ suppressPackageStartupMessages({
   return(row$oh1)
 }
 
-make_alevin_h5 <- function(fry_dir, h5_f, hto_mat = 0, probe_id = NULL) {
+make_alevin_h5 <- function(fry_dir, h5_f, hto_mat = 0, probe_id = NULL, keep_features = NULL) {
   if (hto_mat) {
     sce = loadFry(fry_dir)
     mat = counts(sce)
+
+    # HTO and ADT counts come from one joint index; keep only the requested features (rows)
+    if (!is.null(keep_features)) {
+      missing_features = setdiff(keep_features, rownames(mat))
+      if (length(missing_features) > 0)
+        stop("features not in the quantification: ", paste(missing_features, collapse = ", "))
+      mat = mat[keep_features, , drop = FALSE]
+    }
   } else {
     sce = loadFry(fry_dir, outputFormat = list(S = c("S"), U = c("U"), A = c("A")))
     mat = assayNames(sce) %>% lapply(function(n) {
@@ -111,15 +119,29 @@ save_alevin_h5_ambient_params <- function(run, fry_dir, h5_f, cb_yaml_f, knee_da
   close(con_obj)
 }
 
+# feature ids of one type ('hto' or 'adt') from the features.csv written with the pool's index
+get_pool_feature_ids <- function(features_f, sel_type) {
+  features_dt = fread(features_f)
+  features_dt[ feature_type == sel_type, hto_id ]
+}
+
+# save the ADT counts of a pool, quantified with the HTOs in one joint index
+save_alevin_adt_h5 <- function(fry_dir, h5_f, features_f) {
+  adt_ids = get_pool_feature_ids(features_f, 'adt')
+  make_alevin_h5(fry_dir, h5_f, hto_mat = 1, keep_features = adt_ids)
+  return(NULL)
+}
+
 save_alevin_h5_knee_params_df <- function(run, fry_dir, h5_f, knee_data_f,
   hto_mat = 0, run_var, knee1 = '', shin1 = '', knee2 = '', shin2 ='',
   exp_cells ='', total_included ='', low_count_thr ='', probe_id = NULL,
-  precomputed_mat = NULL) {
+  precomputed_mat = NULL, keep_features = NULL) {
 
   if (!is.null(precomputed_mat)) {
     mat = precomputed_mat
   } else {
-    mat = make_alevin_h5(fry_dir, h5_f, hto_mat = hto_mat, probe_id = probe_id)
+    mat = make_alevin_h5(fry_dir, h5_f, hto_mat = hto_mat, probe_id = probe_id,
+      keep_features = keep_features)
   }
 
   # convert custom knees, shins and cellbender params to integers
@@ -861,8 +883,9 @@ plot_knee_coordinates_pairwise <- function(knee_params, sample_var = 'sample_id'
   landmark = match.arg(landmark)
   variables = paste0(landmark, rep(1:2, each = 2), rep(c('_log10_umis', '_log10_rank'), 2))
   title = if (landmark == 'knee') 'Knee' else 'Shin'
-  labels = paste(title, c('1: UMIs', '1: rank', '2: UMIs', '2: rank'))
+  labels = paste(title, c('1: library size', '1: barcode rank', '2: library size', '2: barcode rank'))
   required = c(sample_var, variables)
+
   if (!all(required %in% names(knee_params))) stop('Missing ', landmark, ' coordinate columns')
   dt = as.data.table(knee_params)[, ..required]
   if (!nrow(dt) || anyDuplicated(dt[[sample_var]])) stop('Expected one coordinate row per run')
@@ -878,10 +901,9 @@ plot_knee_coordinates_pairwise <- function(knee_params, sample_var = 'sample_id'
   pairs[, parameter_source := factor(fifelse(run %in% custom_runs, 'Custom', 'Automatic'),
     levels = c('Automatic', 'Custom'))]
   setorder(pairs, parameter_source)
+
   ellipses = pairs[, .landmark_mcd_ellipse(x, y), by = .(x_metric, y_metric)]
-  n_ellipses = nrow(unique(ellipses[, .(x_metric, y_metric)]))
-  caption = 'Log-scaled axes with original units. Light grey contours: 95% robust MCD covariance ellipses.'
-  if (n_ellipses < 6L) caption = paste0(caption, '\nEllipses omitted where too few runs or singular covariance prevent estimation.')
+
   ggplot(pairs, aes(x, y)) +
     (if (nrow(ellipses)) geom_path(data = ellipses, aes(x, y), inherit.aes = FALSE,
       colour = '#BBBBBB', alpha = 0.6, linewidth = 0.4) else NULL) +
@@ -893,11 +915,11 @@ plot_knee_coordinates_pairwise <- function(knee_params, sample_var = 'sample_id'
     scale_x_continuous(breaks = .landmark_log_breaks, labels = .landmark_log_labels) +
     scale_y_continuous(breaks = .landmark_log_breaks, labels = .landmark_log_labels) +
     ggh4x::facetted_pos_scales(
-      x = list(grepl('2: UMIs$', x_metric) ~ scale_x_continuous(
+      x = list(grepl('2: library size$', x_metric) ~ scale_x_continuous(
         breaks = function(limits) .landmark_log_breaks(limits, dense = TRUE), labels = .landmark_log_labels)),
-      y = list(grepl('2: UMIs$', y_metric) ~ scale_y_continuous(
+      y = list(grepl('2: library size$', y_metric) ~ scale_y_continuous(
         breaks = function(limits) .landmark_log_breaks(limits, dense = TRUE), labels = .landmark_log_labels))) +
     theme_bw(base_size = 10) + theme(panel.grid = element_blank(), aspect.ratio = 1,
       strip.background = element_rect(fill = 'white'), legend.position = 'bottom') +
-    labs(x = NULL, y = NULL, caption = caption)
+    labs(x = NULL, y = NULL)
 }

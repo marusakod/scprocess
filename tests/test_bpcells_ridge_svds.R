@@ -1,4 +1,4 @@
-# Run from the repository root in envs/bpcells_pca.yaml:
+# Run from the repository root in envs/bpcells_pca/bpcells_pca.yaml:
 # Rscript --vanilla tests/test_bpcells_ridge_svds.R
 source("scripts/bpcells_pca.R")
 

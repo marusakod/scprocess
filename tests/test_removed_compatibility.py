@@ -57,8 +57,8 @@ def test_resource_aliases_are_rejected(name, retired, current):
 def test_annotations_require_label_column(tmp_path, column):
   annots = tmp_path / 'annotations.csv'
   pl.DataFrame({'cell_id': ['c1'], column: ['Neuron']}).write_csv(annots)
-  with pytest.raises(ValueError, match="must have a 'label' column"):
-    train_xgboost._load_training_metadata(annots, 'unused.csv', 'sample_id', False, None, set())
+  with pytest.raises(ValueError, match='exactly the columns cell_id and label'):
+    train_xgboost._load_training_metadata(annots, 'unused.csv', 'unused.csv', 'sample_id', False, None, set())
 
 
 def test_only_manifest_models_are_preinstalled():

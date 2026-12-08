@@ -25,8 +25,6 @@ include: 'join.smk'
 
 # Shared join setup supplies directories, tags and resource settings above.
 ZOOM_BATCHES            = list(JOIN_ZOOM_PARAMS['batches'])
-JOIN_ZOOM_SCRIPT_F      = str(scprocess_dir / 'scripts/join_zoom.py')
-HVGS_SCRIPT_F           = str(scprocess_dir / 'scripts/hvgs.py')
 zoom_stats_pattern     = f"{join_int_dir}/tmp_raw_gene_count_statistics_{{batch}}_{JOIN_TAG}_{DATE_STAMP}.csv.gz"
 zoom_clip_pattern      = f"{join_int_dir}/tmp_clipped_gene_count_statistics_{{batch}}_{JOIN_TAG}_{DATE_STAMP}.csv.gz"
 zoom_trend_f           = f"{join_int_dir}/estimated_variances_{JOIN_TAG}_{DATE_STAMP}.csv.gz"
@@ -41,8 +39,7 @@ rule join_zoom_prepare:
     qc_f               = JOIN_ZOOM_PARAMS['paths']['qc'],
     labels_f           = JOIN_ZOOM_PARAMS['paths']['labels'],
     h5ads_yaml_f       = JOIN_ZOOM_PARAMS['paths']['manifest'],
-    h5ad_fs            = [batch['path'] for batch in JOIN_ZOOM_PARAMS['batches'].values()],
-    join_zoom_script_f = JOIN_ZOOM_SCRIPT_F
+    h5ad_fs            = [batch['path'] for batch in JOIN_ZOOM_PARAMS['batches'].values()]
   output:
     cells_f        = JOIN_ZOOM_PARAMS['selected_f'],
     summary_f      = JOIN_ZOOM_PARAMS['summary_f'],
@@ -70,7 +67,7 @@ rule join_zoom_prepare:
   benchmark:
     f"{benchmark_dir}/join_zoom_prepare_{DATE_STAMP}.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
 
   # Carry large H5AD lookups through the job object rather than shell arguments.
   script: '../scripts/join_zoom.py'
@@ -79,8 +76,7 @@ rule join_zoom_prepare:
 rule join_zoom_calculate_raw_gene_count_statistics:
   input:
     cells_f            = lambda wildcards: JOIN_ZOOM_PARAMS['batches'][wildcards.batch]['cells_f'],
-    h5ad_f             = lambda wildcards: JOIN_ZOOM_PARAMS['batches'][wildcards.batch]['path'],
-    join_zoom_script_f = JOIN_ZOOM_SCRIPT_F
+    h5ad_f             = lambda wildcards: JOIN_ZOOM_PARAMS['batches'][wildcards.batch]['path']
   output:
     statistics_f = zoom_stats_pattern
   params:
@@ -97,10 +93,10 @@ rule join_zoom_calculate_raw_gene_count_statistics:
   benchmark:
     f"{benchmark_dir}/join_zoom_calculate_raw_gene_count_statistics_{{batch}}_{DATE_STAMP}.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
-    python3 {input.join_zoom_script_f:q} stats \
+    python3 {scprocess_dir}/scripts/join_zoom.py stats \
       --h5ad       {input.h5ad_f:q} \
       --cells      {input.cells_f:q} \
       --chunk-size {params.chunk_size} \
@@ -110,9 +106,7 @@ rule join_zoom_calculate_raw_gene_count_statistics:
 
 rule join_zoom_fit_expected_gene_variances:
   input:
-    statistics_fs      = expand(zoom_stats_pattern, batch = ZOOM_BATCHES),
-    join_zoom_script_f = JOIN_ZOOM_SCRIPT_F,
-    hvgs_script_f      = HVGS_SCRIPT_F
+    statistics_fs      = expand(zoom_stats_pattern, batch = ZOOM_BATCHES)
   output:
     trend_f        = zoom_trend_f,
     batch_trend_fs = expand(zoom_batch_trend_pattern, batch = ZOOM_BATCHES)
@@ -128,10 +122,10 @@ rule join_zoom_fit_expected_gene_variances:
   benchmark:
     f"{benchmark_dir}/join_zoom_fit_expected_gene_variances_{DATE_STAMP}.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
-    python3 {input.join_zoom_script_f:q} trend \
+    python3 {scprocess_dir}/scripts/join_zoom.py trend \
       --inputs        {input.statistics_fs:q} \
       --output        {output.trend_f:q} \
       --batch-outputs {output.batch_trend_fs:q}
@@ -142,8 +136,7 @@ rule join_zoom_calculate_clipped_gene_count_statistics:
   input:
     cells_f            = lambda wildcards: JOIN_ZOOM_PARAMS['batches'][wildcards.batch]['cells_f'],
     h5ad_f             = lambda wildcards: JOIN_ZOOM_PARAMS['batches'][wildcards.batch]['path'],
-    trend_f            = zoom_batch_trend_pattern,
-    join_zoom_script_f = JOIN_ZOOM_SCRIPT_F
+    trend_f            = zoom_batch_trend_pattern
   output:
     statistics_f = zoom_clip_pattern
   params:
@@ -160,10 +153,10 @@ rule join_zoom_calculate_clipped_gene_count_statistics:
   benchmark:
     f"{benchmark_dir}/join_zoom_calculate_clipped_gene_count_statistics_{{batch}}_{DATE_STAMP}.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
-    python3 {input.join_zoom_script_f:q} clip \
+    python3 {scprocess_dir}/scripts/join_zoom.py clip \
       --h5ad       {input.h5ad_f:q} \
       --cells      {input.cells_f:q} \
       --chunk-size {params.chunk_size} \
@@ -176,8 +169,6 @@ rule join_zoom_rank_and_select_highly_variable_genes:
   input:
     statistics_fs      = expand(zoom_clip_pattern, batch = ZOOM_BATCHES),
     trend_f            = zoom_trend_f,
-    join_zoom_script_f = JOIN_ZOOM_SCRIPT_F,
-    hvgs_script_f      = HVGS_SCRIPT_F,
     exclude_fs        = (
       [JOIN_ZOOM_PARAMS['hvg']['hvg_exclude_from_file']]
       if JOIN_ZOOM_PARAMS['hvg'].get('hvg_exclude_from_file') else [])
@@ -198,10 +189,10 @@ rule join_zoom_rank_and_select_highly_variable_genes:
   benchmark:
     f"{benchmark_dir}/join_zoom_rank_and_select_highly_variable_genes_{DATE_STAMP}.txt"
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
-    python3 {input.join_zoom_script_f:q} rank \
+    python3 {scprocess_dir}/scripts/join_zoom.py rank \
       --inputs {input.statistics_fs:q} \
       --trend  {input.trend_f:q} \
       --n-hvgs {params.n_hvgs} \

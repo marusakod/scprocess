@@ -11,7 +11,7 @@ def test_project_and_zoom_default_to_bpcells_pca():
     schema = json.loads((ROOT / 'resources' / 'schemas' / schema_name).read_text())
     pca_method = schema['properties']['integration']['properties']['int_pca_method']
     assert pca_method['default'] == 'bpcells'
-    assert pca_method['enum'] == ['bpcells', 'scanpy']
+    assert pca_method['enum'] == ['bpcells', 'in_memory']
 
 
 def test_bpcells_pca_uses_lazy_scaled_matrix():
@@ -34,8 +34,8 @@ def test_all_pca_rules_forward_allocated_threads():
 
 
 def test_pca_environment_pins_native_residual_api_without_irlba():
-  environment = (ROOT / 'envs/bpcells_pca.yaml').read_text()
-  assert 'r-bpcells=0.3.1' in environment
+  environment = (ROOT / 'envs/bpcells_pca/bpcells_pca.yaml').read_text()
+  assert re.search(r'r-bpcells\s*==?\s*0\.3\.1', environment)
   assert 'r-irlba' not in environment
 
 

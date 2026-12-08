@@ -1,0 +1,20 @@
+[workspace]
+name = "train_xgboost_gpu"
+channels = ["conda-forge"]
+# Resolving/installing on a machine without a GPU driver: tell pixi what
+# CUDA runtime the deployed environment will actually have (py-xgboost-gpu
+# =2.0.3 needs the cuda120 build). On the real GPU node this matches the
+# detected driver automatically.
+platforms = [{ name = "linux-cuda12", subdir = "linux-64", cuda = "12.0" }]
+
+[dependencies]
+python = "3.12.*"
+py-xgboost-gpu = "==2.0.3"
+anndata = ">=0.10,<0.12"
+pandas = ">=2,<3"
+numpy = ">=1.26,<2"
+scipy = "==1.14.1"
+polars = ">=1.0"
+pyarrow = "20.*"
+h5py = ">=3.9"
+pyyaml = ">=6.0"

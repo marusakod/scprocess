@@ -66,6 +66,13 @@ genesUI <- function(id) {
               label   = "Order by mean expression",
               value   = FALSE
             ),
+            numericInput(
+              inputId = ns("pb_min_cells"),
+              label   = "Minimum cells per dot",
+              value   = 10,
+              min     = 0,
+              step    = 1
+            ),
             p(strong("Subset data on...")),
             uiOutput(ns("gene_subset_picker"))
           )
@@ -74,8 +81,7 @@ genesUI <- function(id) {
     ),
     column(width = 10,
       fluidRow(
-        column(width = 5, uiOutput(ns("get_gene_umap_box"))),
-        column(width = 7, uiOutput(ns("get_cluster_overview_box"))),
+        column(width = 12, uiOutput(ns("get_gene_umap_box"))),
         column(width = 12, align = "center", uiOutput(ns("get_gene_dotplot_box")))
       )
     )
@@ -185,12 +191,16 @@ genesServer <- function(id, shared) {
       if (input$pb_dots_choice == 'clusters') {
         meta          = copy(shared$cluster_meta)
         meta$gene_exp = get_row_from_h5(shared$cluster_pb_h5_f, gene_idx())
-        meta          = meta[n_cells >= 10, ]
       } else {
         meta          = copy(shared$sample_meta)
         meta$gene_exp = get_row_from_h5(shared$sample_pb_h5_f, gene_idx())
       }
-      meta
+
+      # drop dots made from too few cells (a dot is a cluster-sample or a sample
+      # pseudobulk); a blank or negative entry keeps every dot
+      min_cells = input$pb_min_cells
+      if (is.null(min_cells) || is.na(min_cells)) min_cells = 0
+      meta[n_cells >= min_cells, ]
     })
 
     # FDR annotations for dotplot (only when x-axis is cluster)
@@ -208,18 +218,24 @@ genesServer <- function(id, shared) {
       make_subset_picker_ui("pb_subset_", shared$subset_vars, shared$cluster_meta, ns)
     })
 
-    # UMAP box (only shown when a gene is selected)
+    # Let the plot height follow its width instead of reserving a fixed tall box.
     output$get_gene_umap_box <- renderUI({
-      if (length(gene_idx()) != 0) {
-        box(width = 0, title = NULL, height = "692px", headerBorder = FALSE,
-            plotOutput(ns("gene_umap"), height = "680px"))
-      }
+      plot_width = session$clientData[[paste0('output_', ns('gene_umap'), '_width')]]
+      plot_height = gene_cluster_umap_height(plot_width)
+      box(width = 0, title = NULL, headerBorder = FALSE,
+          plotOutput(ns("gene_umap"), height = paste0(plot_height, 'px')))
     })
 
     output$gene_umap <- renderPlot({
-      if (length(gene_idx()) == 0) return(blank_plot())
-      plot_gene_umap(gene_umap_dt(), gene = Entry_variable(), pal_name = input$UMAP_pal)
-    })
+      label_mode = if (isTRUE(input$gene_repel_labels)) 'repel' else 'centroid'
+      if (length(gene_idx()) == 0) {
+        return(plot_cluster_umap(shared$cluster_umap_dt,
+          shared$vars_pals[['cluster']], shared$centroids, shared$repel_pos, label_mode))
+      }
+      plot_gene_cluster_umaps(gene_umap_dt(), Entry_variable(), input$UMAP_pal,
+        shared$cluster_umap_dt, shared$vars_pals[['cluster']], shared$centroids,
+        shared$repel_pos, label_mode)
+    }, execOnResize = TRUE)
 
     # dotplot box (only shown when a gene is selected)
     output$get_gene_dotplot_box <- renderUI({
@@ -268,21 +284,5 @@ genesServer <- function(id, shared) {
       )
     })
 
-    # cluster overview UMAP (shared pre-computed plot)
-    output$get_cluster_overview_box <- renderUI({
-      box(width = 0, title = NULL, height = "692px", headerBorder = FALSE,
-          plotOutput(ns("cluster_overview_umap"), height = "680px"))
-    })
-
-    output$cluster_overview_umap <- renderPlot({
-      label_mode = if (isTRUE(input$gene_repel_labels)) "repel" else "centroid"
-      plot_cluster_umap(
-        shared$cluster_umap_dt,
-        col_pal    = shared$vars_pals[['cluster']],
-        centroids  = shared$centroids,
-        repel_pos  = shared$repel_pos,
-        label_mode = label_mode
-      )
-    })
   })
 }

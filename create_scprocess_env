@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# create the scprocess conda environment 
+set -euo pipefail
+
+valid_schedulers=(local slurm lsf pbs sge htcondor)
+scheduler="${1:-local}"
+
+valid=0
+for s in "${valid_schedulers[@]}"; do
+  if [[ "$scheduler" == "$s" ]]; then
+    valid=1
+    break
+  fi
+done
+if [[ "$valid" -ne 1 ]]; then
+  joined="$(IFS='|'; echo "${valid_schedulers[*]}")"
+  echo "Error: unknown scheduler '$scheduler'. Valid options: ${valid_schedulers[*]}" >&2
+  echo "Usage: $(basename "$0") [$joined]" >&2
+  exit 1
+fi
+
+repo_dir="$(dirname "$(realpath "$0")")"
+env_dir="$repo_dir/envs/scprocess"
+yaml_f="$env_dir/scprocess_${scheduler}.yaml"
+pin_f="$env_dir/scprocess_${scheduler}.linux-64.pin.txt"
+
+if [[ ! -f "$yaml_f" ]]; then
+  echo "Error: $yaml_f not found. Is the scprocess checkout complete?" >&2
+  exit 1
+fi
+
+conda_cmd="conda"
+if ! command -v conda >/dev/null 2>&1 && command -v mamba >/dev/null 2>&1; then
+  conda_cmd="mamba"
+fi
+
+if [[ -f "$pin_f" ]]; then
+  echo "Installing scprocess ($scheduler) from the pinned, pre-solved spec -- no solving needed."
+  "$conda_cmd" create --yes --name scprocess --file "$pin_f"
+else
+  echo "No pin file for this platform ($pin_f); solving scprocess ($scheduler) from $yaml_f."
+  "$conda_cmd" env create --name scprocess --file "$yaml_f"
+fi
+
+echo
+echo "Done. Activate it with: conda activate scprocess"

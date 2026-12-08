@@ -2,8 +2,6 @@
 from contextlib import redirect_stdout, redirect_stderr
 import yaml
 
-HVGS_SCRIPT_F = f'{scprocess_dir}/scripts/hvgs.py'
-
 localrules: make_hvg_df
 
 rule make_hvg_df:
@@ -50,7 +48,7 @@ rule make_tmp_csr_matrix:
   log:
     f'{logs_dir}/hvgs/make_tmp_csr_matrix_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
@@ -90,7 +88,7 @@ if config['hvg']['hvg_method'] == 'sample':
     log:
       f'{logs_dir}/hvgs/get_stats_for_std_variance_for_sample_{{batch}}_{DATE_STAMP}.log'
     conda:
-      '../envs/hvgs.yaml'
+      '../envs/hvgs/hvgs.yaml'
     shell: """
       exec &>> {log}
 
@@ -146,7 +144,7 @@ else:
     log:
       f'{logs_dir}/hvgs/get_mean_var_for_group_{{group}}_chunk_{{chunk}}_{DATE_STAMP}.log'
     conda:
-      '../envs/hvgs.yaml'
+      '../envs/hvgs/hvgs.yaml'
     shell: """
       exec &>> {log}
 
@@ -200,7 +198,7 @@ else:
     threads: 1
     retries: config['resources']['retries']
     conda:
-      '../envs/hvgs.yaml'
+      '../envs/hvgs/hvgs.yaml'
     resources:
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'get_estimated_variances', 'memory', attempt),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'get_estimated_variances', 'time', attempt)
@@ -243,7 +241,7 @@ else:
     log:
       f'{logs_dir}/hvgs/get_stats_for_std_variance_for_group_{{group}}_chunk_{{chunk}}_{DATE_STAMP}.log'
     conda:
-      '../envs/hvgs.yaml'
+      '../envs/hvgs/hvgs.yaml'
     shell: """
       exec &>> {log}
 
@@ -286,6 +284,8 @@ else:
 rule get_highly_variable_genes:
   input:
     exc_gs_f        = config['hvg']['hvg_exclude_from_file'] if 'hvg_exclude_from_file' in config['hvg'] else [],
+    keep_ambient_gs_f = config['hvg']['hvg_keep_ambient_from_file'] if 'hvg_keep_ambient_from_file' in config['hvg'] else [],
+    gene_info_f     = config['mapping_af']['gene_info_f'],
     std_var_stats_f = f'{hvg_dir}/standardized_variance_stats_{FULL_TAG}_{DATE_STAMP}.csv.gz',
     empty_gs_fs     = f'{empty_dir}/edger_empty_genes_all_{FULL_TAG}_{DATE_STAMP}.csv.gz' if CAN_CALC_AMBIENT_GENES else []
   output:
@@ -305,16 +305,21 @@ rule get_highly_variable_genes:
   log:
     f'{logs_dir}/hvgs/get_highly_variable_genes_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
     EXC_GS_F_FLAG=""
+    KEEP_AMBIENT_GS_F_FLAG=""
     NOAMBIENT_FLAG=""
     AMBIENTGS_FLAG=""
 
     if [ "{input.exc_gs_f}" != "" ]; then
       EXC_GS_F_FLAG="--exc_gs_f {input.exc_gs_f}"
+    fi
+
+    if [ "{input.keep_ambient_gs_f}" != "" ]; then
+      KEEP_AMBIENT_GS_F_FLAG="--keep_ambient_gs_f {input.keep_ambient_gs_f}"
     fi
 
     if [ "{params.no_ambient}" = "True" ]; then
@@ -332,15 +337,16 @@ rule get_highly_variable_genes:
       {params.hvg_method} \
       {params.batch_var} \
       {params.n_hvgs} \
+      --gene_info_f {input.gene_info_f} \
       $NOAMBIENT_FLAG \
       $EXC_GS_F_FLAG \
+      $KEEP_AMBIENT_GS_F_FLAG \
       $AMBIENTGS_FLAG
     """
 
 
 rule create_hvg_matrix:
   input:
-    hvgs_script_f = HVGS_SCRIPT_F,
     clean_h5_f    = expand(f'{hvg_dir}/chunked_counts_{{batch}}_{FULL_TAG}_{DATE_STAMP}.h5', batch = BATCHES),
     qc_stats_f    = f'{qc_dir}/qc_{BATCH_VAR}_statistics_{FULL_TAG}_{DATE_STAMP}.csv',
     hvg_paths_f   = f'{hvg_dir}/hvg_paths_{FULL_TAG}_{DATE_STAMP}.csv',
@@ -360,11 +366,11 @@ rule create_hvg_matrix:
   log:
     f'{logs_dir}/hvgs/create_hvg_matrix_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
-    python3 {input.hvgs_script_f} create_hvg_matrix \
+    python3 {scprocess_dir}/scripts/hvgs.py create_hvg_matrix \
       {input.qc_stats_f} \
       {input.hvg_paths_f} \
       {input.hvg_f} \
@@ -377,7 +383,6 @@ rule create_hvg_matrix:
 
 rule create_doublets_hvg_matrix:
   input:
-    hvgs_script_f = HVGS_SCRIPT_F,
     hvg_paths_f   = f'{hvg_dir}/hvg_paths_{FULL_TAG}_{DATE_STAMP}.csv',
     hvg_f         = f'{hvg_dir}/hvg_dt_{FULL_TAG}_{DATE_STAMP}.csv.gz',
     qc_f          = f'{qc_dir}/coldata_dt_all_cells_{FULL_TAG}_{DATE_STAMP}.csv.gz',
@@ -398,11 +403,11 @@ rule create_doublets_hvg_matrix:
   log:
     f'{logs_dir}/hvgs/create_doublets_hvg_matrix_{DATE_STAMP}.log'
   conda:
-    '../envs/hvgs.yaml'
+    '../envs/hvgs/hvgs.yaml'
   shell: """
     exec &>> {log}
 
-    python3 {input.hvgs_script_f} create_doublets_matrix \
+    python3 {scprocess_dir}/scripts/hvgs.py create_doublets_matrix \
       {input.hvg_paths_f} \
       {input.hvg_f} \
       {input.qc_f} \

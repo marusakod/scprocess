@@ -32,10 +32,11 @@
     },
     "arvados": {
       "type": "object",
-      "required": ["arv_instance"],
+      "required": ["arv_instance", "arv_host"],
       "additionalProperties": false,
       "properties": {
-        "arv_instance":    { "type": "string", "default": "" }
+        "arv_instance":    { "type": "string", "minLength": 1 },
+        "arv_host":        { "type": "string", "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$" }
       }
     },
     "probe_sets": {

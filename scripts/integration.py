@@ -68,7 +68,7 @@ def run_integration(hvg_mat_f, dbl_hvg_mat_f, sample_qc_f, coldata_f, demux_type
   exclude_mito, embedding, n_dims, cl_method, dbl_res, dbl_cl_prop, theta, res_ls_concat,
   integration_f, batch_var, use_gpu = False, use_paga = False, paga_cl_res = None,
   tricycle_f = None, umap_n_iter = 2000,
-  dbl_threshold_method='adaptive'):
+  dbl_threshold_method='adaptive', paga_nodes_f = None, paga_edges_f = None):
   print('setting up parameters')
   exclude_mito  = str(exclude_mito).strip().lower() == 'true'
   res_ls        = res_ls_concat.split()
@@ -123,6 +123,9 @@ def run_integration(hvg_mat_f, dbl_hvg_mat_f, sample_qc_f, coldata_f, demux_type
   with gzip.open(integration_f, 'wb') as f:
     int_df.write_csv(f)
 
+  print('save PAGA for each resolution')
+  _write_paga_tables(adata, res_ls, int_df, paga_nodes_f, paga_edges_f)
+
   print('done!')
 
   return int_df
@@ -169,7 +172,8 @@ def run_preliminary_integration(
 def run_final_integration(
   precomputed_pca_f, doublet_f, coldata_f, embedding, n_dims, cl_method,
   theta, res_ls_concat, integration_f, batch_var, use_gpu=False,
-  use_paga=False, paga_cl_res=None, tricycle_f=None, umap_n_iter=2000
+  use_paga=False, paga_cl_res=None, tricycle_f=None, umap_n_iter=2000,
+  paga_nodes_f=None, paga_edges_f=None
 ):
   """Run final integration from PCA trained only on the persisted clean cells."""
   pca_df = pl.read_csv(precomputed_pca_f)
@@ -188,6 +192,7 @@ def run_final_integration(
   int_df = _add_tricycle_scores(int_df, tricycle_f)
   with gzip.open(integration_f, 'wb') as f:
     int_df.write_csv(f)
+  _write_paga_tables(adata, res_ls, int_df, paga_nodes_f, paga_edges_f)
   return int_df
 
 
@@ -208,7 +213,8 @@ def _add_tricycle_scores(integration_df, tricycle_f):
 def run_zoom_integration(hvg_mat_f, sample_qc_f, coldata_f, demux_type,
   exclude_mito, embedding, n_dims, cl_method, theta, res_ls_concat,
   integration_f, batch_var, use_gpu = False, use_paga = False, paga_cl_res = None,
-  precomputed_pca_f = None, umap_n_iter = 2000, retain_metadata = False):
+  precomputed_pca_f = None, umap_n_iter = 2000, retain_metadata = False,
+  paga_nodes_f = None, paga_edges_f = None):
   print('setting up parameters')
   exclude_mito  = str(exclude_mito).strip().lower() == 'true'
   res_ls        = res_ls_concat.split()
@@ -269,6 +275,9 @@ def run_zoom_integration(hvg_mat_f, sample_qc_f, coldata_f, demux_type,
   print('save results')
   with gzip.open(integration_f, 'wb') as f:
     int_df.write_csv(f)
+
+  print('save PAGA for each resolution')
+  _write_paga_tables(adata, res_ls, int_df, paga_nodes_f, paga_edges_f)
 
   print('done!')
 
@@ -482,6 +491,113 @@ def _do_one_integration(adata, batch_var, cl_method, n_dims, res_ls, embedding,
   return int_df
 
 
+def _write_paga_tables(adata, res_ls, int_df, paga_nodes_f, paga_edges_f):
+  """Save PAGA for every clustering in res_ls; nothing is saved when neither path is given."""
+  if (paga_nodes_f is None) != (paga_edges_f is None):
+    raise ValueError("paga_nodes_f and paga_edges_f must be given together")
+  if paga_nodes_f is None:
+    return
+
+  paga_nodes_df, paga_edges_df = _calc_paga_tables(adata, res_ls, int_df)
+  paga_nodes_df.write_csv(paga_nodes_f)
+  paga_edges_df.write_csv(paga_edges_f)
+
+
+# column types, so that a clustering with a single cluster (no edges) still combines with the others
+PAGA_NODES_SCHEMA = {'cluster_res': pl.String, 'cluster': pl.String, 'n_cells': pl.Int64,
+  'paga_x': pl.Float64, 'paga_y': pl.Float64}
+PAGA_EDGES_SCHEMA = {'cluster_res': pl.String, 'cluster_1': pl.String, 'cluster_2': pl.String,
+  'connectivity': pl.Float64, 'in_tree': pl.Boolean}
+
+
+def _calc_paga_tables(adata, res_ls, int_df):
+  """Return PAGA for each clustering in res_ls as a nodes table (one row per cluster) and an
+  edges table (one row per pair of connected clusters), e.g. res_ls ['0.5', '1'] -> rows for
+  RNA_snn_res.0.5 and RNA_snn_res.1.
+
+  Clusters are named as in the integration table int_df (cl01, cl02, ... by decreasing size).
+  This runs after the UMAP, which keeps its own PAGA initialisation. Each pair of clusters is
+  listed once, cluster_1 before cluster_2; pairs with zero connectivity are left out. paga_x and
+  paga_y are the PAGA layout positions, or (0, 0) for every node when there is only one cluster
+  or when PAGA finds zero connectivity between any pair of clusters.
+  """
+  import scanpy
+
+  nodes_dfs = []
+  edges_dfs = []
+  for res in res_ls:
+    cluster_res = f"RNA_snn_res.{res}"
+    adata.obs[cluster_res] = adata.obs[cluster_res].astype('category')
+    cluster_names = _get_cluster_names(adata, int_df, cluster_res)
+    clusters    = [cluster_names[cl] for cl in adata.obs[cluster_res].cat.categories.astype(str)]
+    n_cells     = adata.obs[cluster_res].astype(str).map(cluster_names).value_counts()
+
+    # a single cluster has no connections to estimate: one node at the origin
+    if len(clusters) < 2:
+      nodes_dfs.append(pl.DataFrame({'cluster_res': [cluster_res], 'cluster': clusters,
+        'n_cells': [int(n_cells[clusters[0]])], 'paga_x': [0.0], 'paga_y': [0.0]},
+        schema = PAGA_NODES_SCHEMA))
+      continue
+
+    scanpy.tl.paga(adata, groups = cluster_res)
+    paga        = adata.uns['paga']
+
+    PAGA_PLOT_DEFAULT_THRESHOLD = 0.01
+    connectivities = sp.csr_matrix(paga['connectivities'])
+    has_edges   = (connectivities.data >= PAGA_PLOT_DEFAULT_THRESHOLD).any()
+    if has_edges:
+      scanpy.pl.paga(adata, plot = False)
+      positions = np.asarray(paga['pos'])
+    else:
+      positions = np.zeros((len(clusters), 2))
+
+    # one row per cluster: its size and layout position
+    nodes_dfs.append(pl.DataFrame({
+      'cluster_res': [cluster_res] * len(clusters),
+      'cluster':     clusters,
+      'n_cells':     [int(n_cells[cl]) for cl in clusters],
+      'paga_x':      positions[:, 0],
+      'paga_y':      positions[:, 1]}, schema = PAGA_NODES_SCHEMA))
+
+    if not has_edges:
+      continue
+
+    # one row per connected pair, cluster_1 the earlier name; the spanning tree may be stored
+    # in one direction only
+    connected   = sp.triu(sp.csr_matrix(paga['connectivities']), k = 1).tocoo()
+    tree        = sp.csr_matrix(paga['connectivities_tree'])
+    tree        = (tree + tree.T) > 0
+    pairs       = [sorted([clusters[i], clusters[j]]) for i, j in zip(connected.row, connected.col)]
+    edges_dfs.append(pl.DataFrame({
+      'cluster_res':  [cluster_res] * connected.nnz,
+      'cluster_1':    [pair[0] for pair in pairs],
+      'cluster_2':    [pair[1] for pair in pairs],
+      'connectivity': connected.data,
+      'in_tree':      [bool(tree[i, j]) for i, j in zip(connected.row, connected.col)]},
+      schema = PAGA_EDGES_SCHEMA))
+
+  paga_nodes_df = pl.concat(nodes_dfs).sort(['cluster_res', 'cluster'])
+  paga_edges_df = pl.concat(edges_dfs) if edges_dfs else pl.DataFrame(schema = PAGA_EDGES_SCHEMA)
+  paga_edges_df = paga_edges_df.sort(['cluster_res', 'cluster_1', 'cluster_2'])
+  return paga_nodes_df, paga_edges_df
+
+
+def _get_cluster_names(adata, int_df, cluster_res):
+  """Map Leiden's cluster labels to the names in the integration table, e.g. {'16': 'cl01'}.
+
+  The names come from the written table, matched cell by cell, so ties in cluster size cannot
+  be ordered differently here.
+  """
+  raw_df = pl.DataFrame({
+    'cell_id': adata.obs['cell_id'].astype(str).to_list(),
+    'raw':     adata.obs[cluster_res].astype(str).to_list()})
+  names_df = (raw_df.join(int_df.select('cell_id', pl.col(cluster_res).alias('name')), on = 'cell_id')
+    .unique(['raw', 'name']))
+  if names_df['raw'].n_unique() != names_df.height or names_df['name'].n_unique() != names_df.height:
+    raise ValueError(f"{cluster_res}: Leiden labels and integration cluster names do not match one to one")
+  return dict(zip(names_df['raw'].to_list(), names_df['name'].to_list()))
+
+
 def _get_clusts_from_adata(adata, embedding, batch_var):
   # get results
   clusts_df = adata.obs.copy()
@@ -590,10 +706,13 @@ def _split_mad_mixture(counts, result):
   n_low  = len(low_logits)
   n_high = len(high_logits)
   if n_low < 2 or n_high < 2:
-    raise ValueError(
-      'Split-MAD mixture requires at least two clusters strictly below '
-      'and strictly above 50% doublets. Inspect the data or explicitly '
-      'select manual; no automatic fallback is applied.')
+    # Not enough clusters on one side to fit a mixture component. Fall back
+    # to a manual 50% cutoff (result['threshold'] is already the ceiling).
+    print('Doublet cluster threshold: not enough clusters below/above 50% '
+          f'(n_low={n_low}, n_high={n_high}) to fit the adaptive Split-MAD '
+          "mixture; falling back to a manual 50% cutoff.")
+    result['method'] = 'manual'
+    return result
 
   # Use each component's median as its centre. Multiplying MAD by 1.4826
   # puts its spread on the standard-deviation scale of a normal distribution.
@@ -731,6 +850,11 @@ def _adata_filter_out_doublets(all_hvg_mat, cells_df, dbl_data):
   return adata
 
 
+def _optional_value(value):
+  """Read an optional command-line value; empty means not provided, e.g. --tricycle_f= -> None."""
+  return value or None
+
+
 def _positive_int(value):
   value = int(value)
   if value < 1:
@@ -763,14 +887,16 @@ if __name__ == "__main__":
   parser_run_integration.add_argument('--res_ls_concat',  type = str)
   parser_run_integration.add_argument('--integration_f',  type = str)
   parser_run_integration.add_argument('--batch_var',      type = str)
-  parser_run_integration.add_argument('--tricycle_f',     type = str)
+  parser_run_integration.add_argument('--tricycle_f',     type = _optional_value)
+  parser_run_integration.add_argument('--paga_nodes_f',   type = str, required = True)
+  parser_run_integration.add_argument('--paga_edges_f',   type = str, required = True)
   parser_run_integration.add_argument("-g", "--use-gpu",  action='store_true',
     help='Use GPU-accelerated libraries if available.'  
   )
   parser_run_integration.add_argument("-p", "--use-paga",  action='store_true',
     help='Use PAGA as initialization for UMAP.'
   )
-  parser_run_integration.add_argument("--paga-cl-res",  type = str,
+  parser_run_integration.add_argument("--paga-cl-res",  type = _optional_value,
     help='The resolution of the PAGA cluster to use for initialization of UMAP.'
   )
 
@@ -808,10 +934,12 @@ if __name__ == "__main__":
   parser_final.add_argument('--res_ls_concat', type=str, required=True)
   parser_final.add_argument('--integration_f', type=str, required=True)
   parser_final.add_argument('--batch_var', type=str, required=True)
-  parser_final.add_argument('--tricycle_f', type=str)
+  parser_final.add_argument('--tricycle_f', type=_optional_value)
+  parser_final.add_argument('--paga_nodes_f', type=str, required=True)
+  parser_final.add_argument('--paga_edges_f', type=str, required=True)
   parser_final.add_argument('-g', '--use-gpu', action='store_true')
   parser_final.add_argument('-p', '--use-paga', action='store_true')
-  parser_final.add_argument('--paga-cl-res', type=str)
+  parser_final.add_argument('--paga-cl-res', type=_optional_value)
 
   # parser for run_zoom_integration
   parser_run_zoom_integration = subparsers.add_parser('run_zoom_integration')
@@ -841,10 +969,12 @@ if __name__ == "__main__":
   parser_run_zoom_integration.add_argument("-p", "--use-paga",  action='store_true',
     help='Use PAGA as initialization for UMAP.'
   )
-  parser_run_zoom_integration.add_argument("--paga-cl-res",  type = str,
+  parser_run_zoom_integration.add_argument("--paga-cl-res",  type = _optional_value,
     help='The resolution of the PAGA cluster to use for initialization of UMAP.'
   )
-  parser_run_zoom_integration.add_argument('--precomputed_pca_f', type = str, default = None,
+  parser_run_zoom_integration.add_argument('--paga_nodes_f',   type = str, required = True)
+  parser_run_zoom_integration.add_argument('--paga_edges_f',   type = str, required = True)
+  parser_run_zoom_integration.add_argument('--precomputed_pca_f', type = _optional_value, default = None,
     help='Path to pre-computed PCA embeddings CSV.gz (from BPCells). Skips normalization and PCA.')
   parser_run_zoom_integration.add_argument('--retain-metadata', action='store_true',
     help='Retain additional coldata fields, including parent labels, in joined zoom output.')
@@ -869,7 +999,7 @@ if __name__ == "__main__":
     from packaging.version import Version
     if Version(sc.__version__) < Version('0.16.1'):
       raise RuntimeError('GPU integration requires rapids-singlecell >= 0.16.1; '
-        'rebuild the workflow integration environment from envs/integration.yaml')
+        'rebuild the workflow integration environment from envs/integration/integration.yaml')
     import scanpy.external as sce
     import rmm
     from rmm.allocators.cupy import rmm_cupy_allocator
@@ -894,6 +1024,7 @@ if __name__ == "__main__":
       args.dbl_res, args.dbl_cl_prop, args.theta, args.res_ls_concat, args.integration_f,
       args.batch_var, use_gpu, args.use_paga, args.paga_cl_res, args.tricycle_f,
       umap_n_iter = args.umap_n_iter, dbl_threshold_method=args.dbl_threshold_method,
+      paga_nodes_f = args.paga_nodes_f, paga_edges_f = args.paga_edges_f,
     )
   elif args.function_name == 'run_preliminary_integration':
     run_preliminary_integration(
@@ -909,7 +1040,8 @@ if __name__ == "__main__":
       args.precomputed_pca_f, args.doublet_f, args.coldata_f,
       args.embedding, args.n_dims, args.cl_method, args.theta,
       args.res_ls_concat, args.integration_f, args.batch_var, use_gpu,
-      args.use_paga, args.paga_cl_res, args.tricycle_f, umap_n_iter=args.umap_n_iter
+      args.use_paga, args.paga_cl_res, args.tricycle_f, umap_n_iter=args.umap_n_iter,
+      paga_nodes_f=args.paga_nodes_f, paga_edges_f=args.paga_edges_f
     )
   elif args.function_name == 'run_zoom_integration':
     # support list batch_var / theta for join workflow via _concat args
@@ -929,7 +1061,8 @@ if __name__ == "__main__":
       zoom_batch_var, use_gpu, args.use_paga, args.paga_cl_res,
       precomputed_pca_f = args.precomputed_pca_f,
       umap_n_iter = args.umap_n_iter,
-      retain_metadata = args.retain_metadata
+      retain_metadata = args.retain_metadata,
+      paga_nodes_f = args.paga_nodes_f, paga_edges_f = args.paga_edges_f
     )
   else:
     parser.print_help()

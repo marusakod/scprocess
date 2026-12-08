@@ -23,67 +23,35 @@ If you plan to use `CellBender` for ambient RNA correction, you will also need A
     ```bash
      git clone https://github.com/marusakod/scprocess.git
     ```
-  
-2.  Create a Conda environment:
-    
-    Navigate into the {{sc}} directory and create a Conda environment. Choose the appropriate command based on your operating environment (local machine or one of the supported job schedulers).
 
-    === "local"
-        ```bash
-        conda env create -f envs/scprocess_local.yaml
-        ```
+2.  Add {{sc}} to your PATH.
 
-    === "SLURM"
-        ```bash
-        conda env create -f envs/scprocess_slurm.yaml
-        ```
-
-    === "LSF"
-        ```bash
-        conda env create -f envs/scprocess_lsf.yaml
-        ```
-
-    === "PBS"
-        ```bash
-        conda env create -f envs/scprocess_pbs.yaml
-        ```
-
-    === "SGE"
-        ```bash
-        conda env create -f envs/scprocess_sge.yaml
-        ```
-
-    === "HTCondor"
-        ```bash
-        conda env create -f envs/scprocess_htcondor.yaml
-        ```
-
-    If you are using a job scheduler, remember to also review the [Cluster setup](#cluster-setup) section below.
-
-
-    !!! note "Tested environments"
-        Only the `local` and `SLURM` Conda environments have been tested.
-
-3.  Add {{sc}} to your PATH. 
-    
     Open your `~/.bashrc` file and add the following line:
 
     ```bash
     export PATH=/PATH/TO/YOUR/FOLDER/scprocess:${PATH}
     ```
-    
-    Verify the installation by:
 
-    * Reloading your `~/.bashrc` file: 
-      ```bash
-      source ~/.bashrc
-      ```
-    
-    * Activating the {{sc}} Conda environment and checking for help messages:
-      ```bash
-      conda activate scprocess
-      scprocess
-      ```
+    Then reload it:
+    ```bash
+    source ~/.bashrc
+    ```
+
+3.  Create the {{sc}} Conda environment:
+
+    Run `create_scprocess_env`, optionally naming your job scheduler (defaults to `local` if omitted):
+
+    ```bash
+    create_scprocess_env [local|slurm|lsf|pbs|sge|htcondor]
+    ```
+
+    If you are using a job scheduler, remember to also review the [Cluster setup](#cluster-setup) section below.
+
+    Verify the installation by activating the {{sc}} Conda environment and checking for help messages:
+    ```bash
+    conda activate scprocess
+    scprocess
+    ```
 
 
 ## {{sc}} data directory setup
@@ -147,26 +115,6 @@ If you plan to use `CellBender` for ambient RNA correction, you will also need A
 
     Once the inital setup is complete, you do not need to provide the Cell Ranger link again i.e if you modify the _scprocess_setup.yaml_ file to add additional reference genomes, simply run {{scsetup}}.
 
-## Downloaded support files and classifiers
-
-From 0.6.0, marker tables, gene sets and the built-in `human_cns` classifier
-come from the [pinned Zenodo record](https://zenodo.org/records/23803028).
-Setup verifies the support/model archives and their individual files before
-replacing installed contents. The installed support manifest is saved as
-`$SCPROCESS_DATA_DIR/scprocess_support_manifest.json`; the classifier manifest
-is saved beside its weights.
-
-Support files and Cell Ranger resources are downloaded in separate steps.
-Updating support data or the classifier does not require another Cell Ranger
-download. A first installation still needs the vendor link for extracting
-barcode whitelists. Vendor genome/probe-set downloads and CellTypist models
-retain their upstream sources.
-
-Rerunning setup updates the configured models while keeping other registered
-custom classifiers and unrelated files in `$SCPROCESS_DATA_DIR`. Files declared
-by an older built-in model manifest but absent from its replacement are removed
-after the new archive has passed verification, so older evaluation summaries
-are not presented beside new weights.
 
 ## Cluster setup
 

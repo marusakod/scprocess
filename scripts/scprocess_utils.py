@@ -399,9 +399,13 @@ def _check_project_parameters(config, scdata_dir, scprocess_dir):
 
 
 def _check_arvados_parameters(config, scdata_dir):
-  # read setup cfg to get arvados_setup (do not write it into project config)
+  """Add the Arvados cluster and host of the setup config to the config as config['arvados'],
+  after checking that every Arvados UUID of the project comes from that cluster. The first part
+  of a UUID is its cluster, e.g. 'abcde-4zz18-0123456789abcde' -> 'abcde'.
+  """
+  # read the arvados section of the setup config; none if there is no setup file or section
   scdata_setup_f  = scdata_dir / 'scprocess_setup.yaml'
-  arvados_setup   = None
+  arv_dict        = {}
   if scdata_setup_f.is_file():
     try:
       with open(scdata_setup_f, 'r') as sf:
@@ -410,22 +414,24 @@ def _check_arvados_parameters(config, scdata_dir):
     except Exception:
       arv_dict  = {}
 
-  # check whether consistent
-  if 'arv_uuids' in config['project'] and len(arv_dict) == 0:
+  # UUIDs of the project's FASTQs and of its HTO pools
+  arv_uuids = config['project'].get('arv_uuids', []) + config['multiplexing'].get('arv_uuids', [])
+  if len(arv_uuids) > 0 and len(arv_dict) == 0:
     raise ValueError("arv_uuids specified in project config but no arvados section found in scprocess_setup.yaml")
 
   # add arvados parameters to config if present in setup
   if len(arv_dict) > 0:
-    # check that the arv_uuids match the start of the arv_instance
-    arv_instance = arv_dict.get('arv_instance', None)
-    if 'arv_uuids' in config['project'] and arv_instance is not None:
-      for uuid in config['project']['arv_uuids']:
-        if not uuid.startswith(arv_instance):
-          raise ValueError(f"arv_uuids specified in project config do not match the prefix of arv_instance specified in scprocess_setup.yaml") 
+    # check that the arv_uuids come from the cluster given in the setup
+    arv_instance = arv_dict['arv_instance']
+    for uuid in arv_uuids:
+      if uuid.split('-')[0] != arv_instance:
+        raise ValueError(f"arv_uuids {uuid} in project config does not start with the arv_instance "
+          f"'{arv_instance}' of scprocess_setup.yaml")
 
     # if ok then store
     config['arvados'] = {
-      'arv_instance': arv_instance
+      'arv_instance': arv_instance,
+      'arv_host': arv_dict['arv_host']
     }
 
   return config
@@ -592,6 +598,38 @@ def _check_lib_ids(lib_ids, lib_var):
 
 
 # check parameters for multiplexing
+def split_hto_adt_ids(feature_ids, hto_id_regex):
+  # feature ids matching the regex are HTOs, the others are ADTs; without a regex, all are HTOs
+  # e.g. ['Hashtag1', 'Hashtag2', 'CD3'] with '^Hashtag' -> (['Hashtag1', 'Hashtag2'], ['CD3'])
+  if not hto_id_regex:
+    return list(feature_ids), []
+
+  pattern   = re.compile(hto_id_regex)
+  hto_ids   = [ x for x in feature_ids if pattern.search(x) ]
+  adt_ids   = [ x for x in feature_ids if not pattern.search(x) ]
+  return hto_ids, adt_ids
+
+
+def get_hto_pool_references(config, pools):
+  # for each pool, the HTOs it uses (hto_id in the sample metadata) and every ADT of the feature
+  # reference, e.g. {'pool1': {'hto_ids': ['Hashtag1', 'Hashtag2'], 'adt_ids': ['CD3']}}
+  if config['multiplexing']['demux_type'] != 'hto':
+    return {}
+
+  feat_ref_df = pl.read_csv(config['multiplexing']['feature_ref'])
+  samples_df  = pl.read_csv(config['project']['sample_metadata'])
+  feature_ids = feat_ref_df['hto_id'].to_list()
+  _, adt_ids  = split_hto_adt_ids(feature_ids, config['multiplexing'].get('hto_id_regex', ''))
+
+  pool_refs   = {}
+  for pool in pools:
+    pool_hto_ids  = set(samples_df.filter(pl.col('pool_id') == pool)['hto_id'].to_list())
+    pool_refs[pool] = {
+      'hto_ids': [ x for x in feature_ids if x in pool_hto_ids ],
+      'adt_ids': adt_ids }
+  return pool_refs
+
+
 def _check_multiplexing_parameters(config):
   # load up samples
   samples_df  = pl.read_csv(config['project']['sample_metadata'])
@@ -624,9 +662,28 @@ def _check_multiplexing_parameters(config):
       raise ValueError("hto_id values in feature reference file not unique")
     hto_ids = feat_ref_df["hto_id"].to_list()
 
+    # hto_id values are passed to commands and file names: no whitespace, commas, quotes or shell characters
+    bad_ids = [ x for x in hto_ids if re.search(r"""[\s,'"`$\\;&|<>(){}*?!#]""", x) ]
+    if len(bad_ids) > 0:
+      raise ValueError(f"hto_id values in the feature reference file with whitespace, commas, quotes or shell characters: {bad_ids}")
+
     # check if all hto_id values in sample metadata match the ones in feature reference
     if not all(hto in hto_ids for hto in list(set(samples_df["hto_id"]))):
       raise ValueError("One or more hto_id values in sample_metadata don't match hto_id values in the feature reference file")
+
+    # check the optional regex marking which feature reference rows are HTOs (the others are ADTs)
+    hto_id_regex  = config["multiplexing"].get("hto_id_regex", "")
+    if hto_id_regex:
+      try:
+        re.compile(hto_id_regex)
+      except re.error as err:
+        raise ValueError(f"hto_id_regex is not a valid regular expression: {err}")
+      matching_ids, _ = split_hto_adt_ids(hto_ids, hto_id_regex)
+      if len(matching_ids) == 0:
+        raise ValueError("hto_id_regex does not match any hto_id in the feature reference file")
+      not_matching = sorted(set(samples_df["hto_id"]) - set(matching_ids))
+      if len(not_matching) > 0:
+        raise ValueError(f"hto_id values in sample_metadata that do not match hto_id_regex: {not_matching}")
 
   elif config['multiplexing']['demux_type'] == 'custom':
     # check specified file is ok
@@ -877,6 +934,17 @@ def _load_sample_metadata(config):
   return None
 
 
+def _metadata_level_as_text(value):
+  """Return a metadata value as the app shows it, e.g. 8.0 -> '8', 10.5 -> '10.5', 3000431 -> '3000431'.
+
+  The app reads metadata levels as text, so palette values are strings, while a numeric column
+  such as a week count or a plate number is loaded here as numbers.
+  """
+  if isinstance(value, float) and value.is_integer():
+    return str(int(value))
+  return str(value)
+
+
 def _check_metadata_palette_values(shiny_cfg, config, metadata_vars, valid_palette_names):
   meta_df = _load_sample_metadata(config)
 
@@ -890,8 +958,9 @@ def _check_metadata_palette_values(shiny_cfg, config, metadata_vars, valid_palet
       if spec.get('palette'):
         _check_palette_name(spec['palette'], f'shiny.metadata_palettes.{var}.palette', valid_palette_names)
       if spec.get('values') and meta_df is not None and var in meta_df.columns:
-        actual_values = set(meta_df[var].drop_nulls().unique().to_list())
-        specified_values = set(spec['values'])
+        actual_values = {_metadata_level_as_text(value)
+          for value in meta_df[var].drop_nulls().unique().to_list()}
+        specified_values = {str(value) for value in spec['values']}
         missing = actual_values - specified_values
         if missing:
           raise ValueError(
@@ -986,15 +1055,33 @@ def _check_shiny_parameters(config):
 
 
 def get_shiny_app_tag(config):
-  """Return the configured main-app tag or its context-specific default."""
-  shiny_cfg = config.get('shiny', {})
+  """Return the tag naming the main app's directory and files: the project's short_tag, or
+  the join's name (a joined zoom's name is set to JOIN_join_zoom_ZOOM by check_join_zoom_config)."""
   if 'join' in config:
-    default_tag = config['join']['name']
-  elif 'project' in config:
-    default_tag = config['project']['short_tag']
-  else:
-    raise KeyError("Config must contain either a 'project' or 'join' section")
-  return shiny_cfg.get('app_tag', default_tag)
+    return config['join']['name']
+  if 'project' in config:
+    return config['project']['short_tag']
+  raise KeyError("Config must contain either a 'project' or 'join' section")
+
+
+def _validate_hvg_gene_list_file(key, config, gtf_df):
+  gene_f    = _check_path_exists_in_project(config['hvg'][key], config, what = "file")
+  config['hvg'][key] = str(gene_f)
+
+  gene_df   = pl.read_csv(gene_f)
+  if not ((gene_df.columns == ['gene_id']) | (gene_df.columns == ['symbol'])):
+    raise KeyError(f"file specified in '{key}' must have exactly one column, called either 'gene_id' or 'symbol'")
+
+  gene_col  = gene_df.columns[0]
+  gene_vals = gene_df[ gene_col ]
+  if gene_vals.n_unique() < len(gene_vals):
+    raise ValueError(f"duplicated values found in file specified in '{key}'")
+
+  absent_vals = set(gene_vals) - set(gtf_df[ gene_col ])
+  if len(absent_vals) > 0:
+    raise ValueError(f"the following genes were specified in '{key}' but were not found in the reference transcriptome: {', '.join(absent_vals)}")
+
+  return gene_df
 
 
 # check parameters for hvgs
@@ -1014,30 +1101,28 @@ def _check_hvg_parameters(config):
         f"hvg_exclude_ambient_genes: false in your config."
       )
 
-  # check if any genes were specified to be excluded
-  if 'hvg_exclude_from_file' in config['hvg']:
-    # check file exists
-    exc_f       = pathlib.Path(config['hvg']['hvg_exclude_from_file'])
-    if not exc_f.is_file():
-      raise FileNotFoundError("file specified in 'hvg_exclude_from_file' does not exist")
+  # check if any genes were specified to be excluded, or kept despite being ambient
+  if 'hvg_exclude_from_file' in config['hvg'] or 'hvg_keep_ambient_from_file' in config['hvg']:
+    gtf_df  = pl.read_csv(config['mapping_af']['gene_info_f'], separator = "\t")
+    exc_df  = None
+    keep_df = None
 
-    # check file has correct columns
-    exc_df      = pl.read_csv(exc_f)
-    if not ((exc_df.columns == ['gene_id']) | (exc_df.columns == ['symbol'])):
-      raise KeyError("file specified in 'hvg_exclude_from_file' must have exactly one column, called either 'gene_id' or 'symbol'")
+    if 'hvg_exclude_from_file' in config['hvg']:
+      exc_df = _validate_hvg_gene_list_file('hvg_exclude_from_file', config, gtf_df)
 
-    # check for duplicates
-    gene_col    = exc_df.columns[0]
-    exc_vals    = exc_df[ gene_col ]
-    if exc_vals.n_unique() < len(exc_vals):
-      raise ValueError("duplicated values found in file specified in 'hvg_exclude_from_file'")
+    if 'hvg_keep_ambient_from_file' in config['hvg']:
+      keep_df = _validate_hvg_gene_list_file('hvg_keep_ambient_from_file', config, gtf_df)
 
-    # check values are in relevant ref genome
-    gtf_df      = pl.read_csv(config['mapping_af']['gene_info_f'], separator = "\t")
-    all_vals    = gtf_df[ gene_col ]
-    absent_vals = set(exc_vals) - set(all_vals)
-    if len(absent_vals) > 0:
-      raise ValueError(f"the following genes were specified in 'hvg_exclude_from_file' but were not found in the reference transcriptome: {', '.join(absent_vals)}")
+    # the two lists must be disjoint; convert to gene_id since each file may use either column
+    if exc_df is not None and keep_df is not None:
+      sym_to_id   = dict(zip(gtf_df['symbol'], gtf_df['gene_id']))
+      to_gene_ids = lambda df: (set(df[df.columns[0]]) if df.columns[0] == 'gene_id'
+        else {sym_to_id[v] for v in df[df.columns[0]]})
+      overlap     = to_gene_ids(exc_df) & to_gene_ids(keep_df)
+      if len(overlap) > 0:
+        raise ValueError(
+          f"the following genes appear in both 'hvg_exclude_from_file' and 'hvg_keep_ambient_from_file': "
+          f"{', '.join(sorted(overlap))}; these two lists must not overlap")
 
   # define dummy group names for all
   if config['hvg']['hvg_method'] == 'all':
@@ -1078,10 +1163,11 @@ def _check_hvg_parameters(config):
 
 
 def get_paga_resolution(integration):
-  """Read the validated resolution only when PAGA is enabled; supply no default."""
+  """Read the validated resolution when PAGA is enabled, otherwise '' (an empty command-line
+  value); supply no default."""
   if integration['int_use_paga']:
     return integration['int_paga_cl_res']
-  return None
+  return ''
 
 
 # check parameters for integration
@@ -1224,6 +1310,27 @@ def get_zoom_parameters(config, zoom_schema_f, scdata_dir):
     ZOOM_PARAMS   = {z['zoom']['name']: z for z in zoom_ls}
 
   return ZOOM_PARAMS
+
+
+def get_zooms_to_run(defined_zooms, zoom_name):
+  """Return the zoom names selected by --zoom, for projects and joins.
+
+  defined_zooms holds the zoom names, or a dict keyed by them such as the zoom
+  parameters. zoom_name None or 'all' selects every defined zoom, in config order;
+  otherwise only the named zoom, e.g. (['neurons', 'glia'], 'glia') -> ['glia'].
+  """
+  zoom_names = list(defined_zooms)
+  if not zoom_names:
+    raise ValueError("No zooms defined. Add zoom specification files to the 'zoom:' section of the config.")
+
+  # Snakemake --config may parse a numeric-looking name as a number.
+  if zoom_name is None or str(zoom_name) == 'all':
+    return zoom_names
+  zoom_name = str(zoom_name)
+  if zoom_name not in zoom_names:
+    raise ValueError(f"Zoom '{zoom_name}' not found in config. Available zooms: {', '.join(zoom_names)}")
+
+  return [zoom_name]
 
 
 def _warn_zoom_qc_thresholds(zoom_qc, main_qc, zoom_name):
@@ -1460,7 +1567,6 @@ def _get_fastqs(config, RUNS, is_hto = False):
   # get place to look for fastq files
   if is_hto:
     tmp_ls        = config['multiplexing']
-    tmp_ls['arv_instance'] = config['project'].get('arv_instance', [])
   else:
     tmp_ls        = config['project']
 
@@ -1500,8 +1606,7 @@ def _get_fastqs(config, RUNS, is_hto = False):
       ) from e
   else:
     arv_uuids     = tmp_ls['arv_uuids']
-    arv_instance  = tmp_ls['arv_instance']
-    fastq_dict    = _list_fastq_files_arvados(arv_uuids, arv_instance)
+    fastq_dict    = _list_fastq_files_arvados(arv_uuids, config['arvados']['arv_host'])
 
   scanned_fastqs  = _match_fastqs_to_runs(fastq_dict, RUNS, is_hto)
 
@@ -1599,7 +1704,7 @@ def _list_fastq_files_dir(fastq_dir):
 
 
 # get all fastq files in all arvados uuids
-def _list_fastq_files_arvados(arv_uuids, arv_instance):
+def _list_fastq_files_arvados(arv_uuids, arv_host):
   # get for each UUID
   wheres      = []
   fastqs      = []
@@ -1612,7 +1717,7 @@ def _list_fastq_files_arvados(arv_uuids, arv_instance):
 
   # set up arvados access
   arv_token   = os.environ["ARVADOS_API_TOKEN"]
-  arv_client  = arvados.api('v1', host = f'api.{arv_instance}.roche.com',
+  arv_client  = arvados.api('v1', host = arv_host,
     token = arv_token, insecure = True, num_retries = 2 )
 
   # check it worked
@@ -1623,7 +1728,7 @@ def _list_fastq_files_arvados(arv_uuids, arv_instance):
     print(f"  Arvados token is invalid or expired. Error: {e}")
 
   # get all fastq files in given arvados uuid
-  def _list_fastq_files_arvados_one_uuid(arv_uuid, arv_instance):
+  def _list_fastq_files_arvados_one_uuid(arv_uuid):
     # define variables
     arv_files   = []
     wheres      = {}
@@ -1667,7 +1772,7 @@ def _list_fastq_files_arvados(arv_uuids, arv_instance):
   # Iterate through each UUID in the list
   for arv_uuid in arv_uuids:
     # Get the dictionary result for one UUID
-    result = _list_fastq_files_arvados_one_uuid(arv_uuid, arv_instance)
+    result = _list_fastq_files_arvados_one_uuid(arv_uuid)
 
     # Extend the combined lists with the data from the current result
     # Note: We use .extend() for efficient list concatenation
@@ -2113,21 +2218,7 @@ def get_labeller_parameters(config, schema_f, scdata_dir):
 
       get_xgboost_model_paths(entry, scdata_dir)
 
-    # resolve label_map_f
-    if 'label_map' in entry:
-      lm_path = _check_path_exists_in_project(entry['label_map'], config, what = "file")
-      entry['label_map_f'] = str(lm_path)
-    elif entry['labeller'] == 'celltypist':
-      default_lm = scdata_dir / 'celltypist' / f"{entry['model']}_label_map.csv"
-      entry['label_map_f'] = str(default_lm) if default_lm.is_file() else ''
-
-    if 'label_map_f' not in entry:
-      entry['label_map_f'] = ''
-
-    if entry['label_map_f'] != '':
-      lm_df = pl.read_csv(entry['label_map_f'], n_rows=5)
-      from train_xgboost import read_label_specs
-      read_label_specs(label_specs_f=entry['label_map_f'])
+    get_label_specs_paths(entry, config, scdata_dir)
 
     # add defaults
     for v in label_defaults:
@@ -2177,12 +2268,14 @@ def get_join_labeller_parameters(config, schema_f, scdata_dir):
     elif entry['labeller'] == 'scprocess':
       get_xgboost_model_paths(entry = entry, scdata_dir = scdata_dir)
 
+    get_label_specs_paths(entry, config, scdata_dir)
+
   return labeller_entries
 
 
 def get_xgboost_model_paths(entry, scdata_dir):
   # Shared with setup/inference; keep model-specific imports local.
-  from train_xgboost import read_label_specs, label_mapping, get_xgboost_model_info
+  from train_xgboost import get_xgboost_model_info
 
   # The registry has one row per installed model; exactly one must match the request.
   model_name  = entry['model']
@@ -2200,29 +2293,64 @@ def get_xgboost_model_paths(entry, scdata_dir):
     if not pathlib.Path(file_path).is_file():
       raise FileNotFoundError(f"XGBoost file missing: {file_path}; rerun scprocess setup")
 
-  # Optional specification paths may be absent or empty in the registry.
-  entry['label_specs_f']        = model_record.get('label_specs_f') or ''
-  entry['coarse_label_specs_f'] = model_record.get('coarse_label_specs_f') or ''
-  entry['label_map_f']          = model_record.get('label_map_f') or ''
-  if entry['label_specs_f']:
-    classes_df  = pl.read_csv(entry['cls_f'])
-    class_names = classes_df['class'].to_list()
-    fine_specs, _ = read_label_specs(
-      label_specs_f        = entry['label_specs_f'],
-      coarse_label_specs_f = entry['coarse_label_specs_f'],
-      labels               = class_names)
-
-    # A style-only specification table must not enable coarse-label mapping.
-    label_map = label_mapping(fine_specs)
-    if label_map:
-      entry['label_map_f'] = entry['label_specs_f']
-    else:
-      entry['label_map_f'] = ''
-
-  # Verify the installed files' checksums and attach the model identity.
+  # Attach the model identity.
   identity = get_xgboost_model_info(entry['model_f'], model_name)
   entry.update(identity)
   return entry
+
+
+def get_label_specs_paths(entry, config, scdata_dir):
+
+  scdata_dir = pathlib.Path(scdata_dir)
+  model      = entry['model']
+
+  if entry['labeller'] == 'celltypist':
+    default_dir            = scdata_dir / 'celltypist'
+    default_specs_f        = default_dir / f"{model}_label_specs.csv"
+    default_coarse_specs_f = default_dir / f"{model}_coarse_label_specs.csv"
+    allowed_cls_f          = default_dir / 'allowed_cls' / f"{model}_allowed_cls.csv"
+    class_names_f          = allowed_cls_f if allowed_cls_f.is_file() else None
+  else:  # scprocess
+    default_dir            = scdata_dir / 'xgboost' / model
+    default_specs_f        = default_dir / f"{model}_label_specs.csv"
+    default_coarse_specs_f = default_dir / f"{model}_coarse_label_specs.csv"
+    class_names_f          = entry.get('cls_f')
+
+  user_specs_f  = entry.get('label_specs_f') or None
+  user_coarse_f = entry.get('coarse_label_specs_f') or None
+
+  if user_specs_f is not None:
+    entry['label_specs_f'] = str(_check_path_exists_in_project(user_specs_f, config, what = "file"))
+  else:
+    entry['label_specs_f'] = str(default_specs_f) if default_specs_f.is_file() else ''
+
+  if user_coarse_f is not None:
+    entry['coarse_label_specs_f'] = str(_check_path_exists_in_project(user_coarse_f, config, what = "file"))
+  else:
+    entry['coarse_label_specs_f'] = str(default_coarse_specs_f) if default_coarse_specs_f.is_file() else ''
+
+  _check_label_specs(entry['label_specs_f'], entry['coarse_label_specs_f'], class_names_f)
+
+  return entry
+
+
+def _check_label_specs(label_specs_f, coarse_label_specs_f, class_names_f = None):
+  """Read the label specification tables so that errors are found before the workflow runs.
+
+  The tables are checked against the model's labels when class_names_f is given. Whether
+  grouped labels are added is decided when predictions are aggregated: only a label table
+  with a coarse_label column adds them.
+  """
+  from train_xgboost import read_label_specs
+
+  if not (label_specs_f or coarse_label_specs_f):
+    return
+
+  class_names = pl.read_csv(class_names_f)['label'].to_list() if class_names_f else None
+  read_label_specs(
+    label_specs_f        = label_specs_f or None,
+    coarse_label_specs_f = coarse_label_specs_f or None,
+    labels               = class_names)
 
 
 # --- join parameter helpers ---
@@ -2273,12 +2401,6 @@ def get_join_zoom_specs(config, scprocess_dir):
       raise ValueError(f'Duplicate joined zoom name: {name}')
     spec['_config_f'] = str(path.resolve())
     specs[name] = spec
-  tags = {config.get('shiny', {}).get('app_tag', config['join']['name']): 'parent join'}
-  for name, spec in specs.items():
-    tag = spec.get('shiny', {}).get('app_tag', config['join']['name'] + '_join_zoom_' + name)
-    if tag in tags:
-      raise ValueError(f'Joined zoom {name} shares shiny.app_tag={tag!r} with {tags[tag]}')
-    tags[tag] = name
   return specs
 
 
@@ -2294,118 +2416,232 @@ def get_join_zoom_source_selection_parameters(config, zoom_params):
   }
 
 
-def check_join_zoom_config(parent, spec, scprocess_dir, scdata_dir):
-  """Validate inherited join settings and the selected zoom overrides."""
-  spec = copy.deepcopy(spec)
-  name = spec['zoom']['name']
-  tag = parent['join']['name'] + '_join_zoom_' + name
-  cfg = copy.deepcopy(parent)
+def check_join_zoom_config(parent_config, zoom_spec, scprocess_dir, scdata_dir):
+  """Return the join config of one joined zoom: the parent join's settings, overridden by the
+  zoom's own sections and validated as a join config.
+
+  The returned join name is the zoom's tag, e.g. zoom 'neurons' of join 'atlas' ->
+  'atlas_join_zoom_neurons'. The rules name the zoom's outputs, report and Shiny app from
+  join.name, so this keeps the zoom apart from the parent join.
+  """
+  zoom_spec     = copy.deepcopy(zoom_spec)
+  zoom_name     = zoom_spec['zoom']['name']
+  zoom_tag      = parent_config['join']['name'] + '_join_zoom_' + zoom_name
+  join_schema_f = pathlib.Path(scprocess_dir) / 'resources/schemas/join.schema.json'
+
+  # start from the parent join, without its zooms, classifier training and labels: the zoom's
+  # labels are set below
+  zoom_config = copy.deepcopy(parent_config)
   for key in ('zoom', 'train_xgboost', 'label_celltypes'):
-    cfg.pop(key, None)
+    zoom_config.pop(key, None)
+
+  # the zoom's sections override the parent's setting by setting, e.g. parent integration
+  # {'int_n_dims': 50, 'int_use_gpu': True} and zoom integration {'int_n_dims': 30}
+  # -> {'int_n_dims': 30, 'int_use_gpu': True}
   for section in ('hvg', 'integration', 'marker_genes', 'resources', 'shiny'):
-    cfg.setdefault(section, {}).update(spec.get(section, {}))
-  hvg = {'hvg_method': 'sample', 'hvg_chunk_size': 2000, **cfg['hvg']}
-  cfg['hvg'] = {'hvg_n_hvgs': hvg.get('hvg_n_hvgs', 2000)}
-  if cfg['integration'].get('int_use_paga') is False:
-    cfg['integration'].pop('int_paga_cl_res', None)
-  # Do not inherit parent app identifiers or cluster annotations for new clusters.
-  for key in ('app_tag', 'app_title', 'annotation_csv'):
-    cfg['shiny'].pop(key, None)
-  cfg['shiny'].update(spec.get('shiny', {}))
-  cfg['shiny'].setdefault('app_tag', tag)
-  cfg['shiny'].setdefault('app_title', f"{parent['join']['name']}: {name}")
-  if cfg['shiny']['app_tag'] == parent.get('shiny', {}).get('app_tag', parent['join']['name']):
-    raise ValueError('Joined zoom shiny.app_tag must differ from the parent app tag')
-  schema_f = pathlib.Path(scprocess_dir) / 'resources/schemas/join.schema.json'
-  cfg = check_join_config(cfg, schema_f, scdata_dir)
-  if cfg['integration']['int_n_dims'] < 1:
+    zoom_config.setdefault(section, {}).update(zoom_spec.get(section, {}))
+
+  # join validation only knows hvg_n_hvgs, so the other HVG settings are kept aside until it is done
+  zoom_hvg           = {'hvg_method': 'sample', 'hvg_chunk_size': 2000, **zoom_config['hvg']}
+  zoom_config['hvg'] = {'hvg_n_hvgs': zoom_hvg.get('hvg_n_hvgs', 2000)}
+
+  # int_paga_cl_res is only allowed when PAGA is on
+  if zoom_config['integration'].get('int_use_paga') is False:
+    zoom_config['integration'].pop('int_paga_cl_res', None)
+
+  # the zoom has new clusters, so the parent's app title and cluster annotations do not carry
+  # over; the zoom's own are applied again after dropping them
+  for key in ('app_title', 'annotation_csv'):
+    zoom_config['shiny'].pop(key, None)
+  zoom_config['shiny'].update(zoom_spec.get('shiny', {}))
+  zoom_config['shiny'].setdefault('app_title', f"{parent_config['join']['name']}: {zoom_name}")
+
+  # validate as a join config, which also fills in the join defaults
+  zoom_config = check_join_config(zoom_config, join_schema_f, scdata_dir)
+
+  # cell-type labels shown in the zoom report
+  zoom_config['label_celltypes'] = _get_join_zoom_label_entries(
+    parent_config, zoom_spec, zoom_config, join_schema_f, scdata_dir)
+
+  # settings that have to agree with each other
+  _check_join_zoom_parameters(zoom_config)
+
+  # QC thresholds of the zoom, applied to the QC metrics of the parent join
+  zoom_qc = {'qc_min_cells': 10, **zoom_spec.get('qc', {})}
+  _validate_qc_bounds(zoom_qc, f'joined zoom {zoom_name} qc')
+
+  # name the zoom by its tag, and bring back the settings kept aside above
+  zoom_hvg['hvg_n_hvgs']      = zoom_config['hvg']['hvg_n_hvgs']
+  zoom_config['join']['name'] = zoom_tag
+  zoom_config['hvg']          = zoom_hvg
+  zoom_config['qc']           = zoom_qc
+
+  return zoom_config
+
+
+def _get_join_zoom_label_entries(parent_config, zoom_spec, zoom_config, join_schema_f, scdata_dir):
+  """Return the label_celltypes entries shown in a joined zoom's report: every entry of the
+  parent join, with the join's settings. The join's predictions are re-aggregated over the
+  zoom's clusters; no classifier is run.
+  """
+  zoom_name      = zoom_spec['zoom']['name']
+  parent_entries = get_join_labeller_parameters(copy.deepcopy(parent_config), join_schema_f, scdata_dir)
+
+  # get_zoom_label_entries takes the parameters of zooms keyed by zoom name, as for project zooms
+  zoom_params    = {zoom_name: {'zoom': zoom_spec['zoom'], 'integration': zoom_config['integration']}}
+
+  return get_zoom_label_entries(zoom_params, parent_entries, zoom_name)
+
+
+def _check_join_zoom_parameters(zoom_config):
+  """Check that a joined zoom's settings agree with each other: the PAGA and marker gene
+  resolutions must be among the clustering resolutions, and there must be more HVGs than PCs.
+  """
+  integration = zoom_config['integration']
+
+  if integration['int_n_dims'] < 1:
     raise ValueError('integration.int_n_dims must be positive')
-  if (cfg['integration']['int_use_paga']
-      and cfg['integration']['int_paga_cl_res'] not in cfg['integration']['int_res_ls']):
+  if integration['int_use_paga'] and integration['int_paga_cl_res'] not in integration['int_res_ls']:
     raise ValueError('integration.int_paga_cl_res must occur in integration.int_res_ls; or disable int_use_paga')
-  if cfg['marker_genes']['mkr_sel_res'] not in cfg['integration']['int_res_ls']:
+  if zoom_config['marker_genes']['mkr_sel_res'] not in integration['int_res_ls']:
     raise ValueError('marker_genes.mkr_sel_res must occur in integration.int_res_ls')
-  hvg['hvg_n_hvgs'] = cfg['hvg']['hvg_n_hvgs']
-  if hvg['hvg_n_hvgs'] <= cfg['integration']['int_n_dims']:
+  if zoom_config['hvg']['hvg_n_hvgs'] <= integration['int_n_dims']:
     raise ValueError('Joined zoom needs more HVGs than integration.int_n_dims')
-  qc = {'qc_min_cells': 10, **spec.get('qc', {})}
-  _validate_qc_bounds(qc, f'joined zoom {name} qc')
-  cfg['join']['name'] = tag
-  cfg['hvg'] = hvg
-  cfg['qc'] = qc
-  return cfg
 
 
-def get_join_zoom_parameters(parent, config, spec):
-  """Resolve source files, batches and output paths for one joined zoom."""
-  name = spec['zoom']['name']
-  root = pathlib.Path(parent['join']['proj_dir']).resolve()
-  parent_tag = parent['join']['name'] + '_join'
-  date = parent['join']['date_stamp']
-  parent_dir = root / 'output' / parent_tag
-  out_dir = root / 'output' / (parent_tag + '_zoom') / name
-  tag = parent_tag + '_zoom_' + name
-  hvg = config['hvg']
-  qc = config['qc']
-  paths = {
-    'integration': parent_dir / f'integrated_dt_{parent_tag}_{date}.csv.gz',
-    'coldata': parent_dir / f'joint_coldata_{parent_tag}_{date}.csv.gz',
-    'metadata': parent_dir / f'joint_sample_meta_{parent_tag}_{date}.csv',
-    'qc': parent_dir / f'joint_qc_{parent_tag}_{date}.csv.gz',
-    'manifest': parent_dir / f'h5ads_clean_paths_{parent_tag}_{date}.yaml',
-  }
-  selection = spec['zoom']
-  source = selection['labels_source']
-  if source == 'clusters':
-    labels_f = paths['integration']
-  elif source == 'custom':
-    labels_f = pathlib.Path(selection['custom_labels_f'])
-    labels_f = labels_f if labels_f.is_absolute() else root / labels_f
-  else:
-    model = selection['model']
-    labels_f = parent_dir / f'labels_{source}_model_{model}_{parent_tag}_{date}.csv.gz'
-  paths['labels'] = labels_f
-  for key, path in paths.items():
-    if not path.is_file():
-      raise FileNotFoundError(f'Completed parent join {key} input not found: {path}')
-  exclude_f = hvg.get('hvg_exclude_from_file')
+def get_join_zoom_parameters(parent_config, zoom_config, zoom_spec):
+  """Resolve source files, batches and output paths for one joined zoom.
+
+  parent_config is the parent join's config, zoom_config the zoom's own (from
+  check_join_zoom_config) and zoom_spec the zoom's yaml. The returned dictionary has the parent
+  join's input files ('paths'), the batches to select cells from, the zoom's output locations,
+  and the parent's predictions for each label_celltypes entry ('label_sources').
+  """
+  zoom_name   = zoom_spec['zoom']['name']
+  root        = pathlib.Path(parent_config['join']['proj_dir']).resolve()
+  date_stamp  = parent_config['join']['date_stamp']
+  project_ids = list(parent_config['projects'])
+
+  # the completed parent join, and where the zoom writes
+  parent_tag  = parent_config['join']['name'] + '_join'
+  parent_dir  = root / 'output' / parent_tag
+  zoom_tag    = parent_tag + '_zoom_' + zoom_name
+  out_dir     = root / 'output' / (parent_tag + '_zoom') / zoom_name
+  source_dir  = out_dir / 'sources'
+
+  # files of the parent join that the zoom reads
+  paths = _get_join_zoom_parent_paths(zoom_spec, root, parent_dir, parent_tag, date_stamp)
+
+  # the gene exclusion file is relative to the join's proj_dir; it is resolved in place, so the
+  # zoom's config and these parameters keep sharing the same HVG settings
+  zoom_hvg  = zoom_config['hvg']
+  exclude_f = zoom_hvg.get('hvg_exclude_from_file')
   if exclude_f:
-    path = pathlib.Path(exclude_f)
-    path = path if path.is_absolute() else root / path
+    exclude_f = pathlib.Path(exclude_f)
+    exclude_f = exclude_f if exclude_f.is_absolute() else root / exclude_f
+    if not exclude_f.is_file():
+      raise FileNotFoundError(exclude_f)
+    zoom_hvg['hvg_exclude_from_file'] = str(exclude_f)
+
+  # batches of the parent join, one source table of each kind per source project
+  batches        = _get_join_zoom_batches(paths['manifest'], project_ids, out_dir)
+  source_project = {
+    'project_ids':    project_ids,
+    'project_cfgs':   {},
+    'batch_keys':     [batch['key'] for batch in batches.values()],
+    'hvg_fs':         [str(out_dir / 'zoom_hvgs.csv.gz')],
+    'h5ads_yaml_fs':  [str(source_dir / f'{i}.h5ads.yaml') for i in range(len(project_ids))],
+    'integrated_fs':  [str(source_dir / f'{i}.cells.csv.gz') for i in range(len(project_ids))],
+    'sample_meta_fs': [str(source_dir / f'{i}.samples.csv') for i in range(len(project_ids))],
+    'qc_all_fs':      [str(source_dir / f'{i}.qc.csv.gz') for i in range(len(project_ids))],
+  }
+
+  # the parent's predictions for each label_celltypes entry of the join, by labeller and model,
+  # e.g. one celltypist entry with model 'A' -> {('celltypist', 'A'): '<parent_dir>/labels_celltypist_model_A_...csv.gz'}
+  label_sources = {
+    (entry['labeller'], entry['model']): str(_get_join_labels_f(
+      parent_dir, parent_tag, date_stamp, entry['labeller'], entry['model']))
+    for entry in zoom_config['label_celltypes']}
+
+  return {
+    'name':          zoom_name,
+    'tag':           zoom_tag,
+    'out_dir':       str(out_dir),
+    'logs_dir':      str(root / '.log/join_zoom' / zoom_name),
+    'benchmark_dir': str(root / '.resources/join_zoom' / zoom_name),
+    'config_f':      zoom_spec['_config_f'],
+    'paths':         {role: str(path) for role, path in paths.items()},
+    'selection':     zoom_spec['zoom'],
+    'qc':            zoom_config['qc'],
+    'hvg':           zoom_hvg,
+    'batches':       batches,
+    'project':       source_project,
+    'selected_f':    str(out_dir / 'selected_cells.csv.gz'),
+    'summary_f':     str(out_dir / 'selection_summary.csv'),
+    'label_sources': label_sources,
+  }
+
+
+def _get_join_zoom_parent_paths(zoom_spec, root, parent_dir, parent_tag, date_stamp):
+  """Return the files of the completed parent join that a joined zoom reads, by role, after
+  checking that they all exist. The labels file used to select cells depends on labels_source:
+  the parent's clusters, one of its label_celltypes predictions, or a custom file given
+  relative to the join's proj_dir.
+  """
+  paths = {
+    'integration': parent_dir / f'integrated_dt_{parent_tag}_{date_stamp}.csv.gz',
+    'coldata':     parent_dir / f'joint_coldata_{parent_tag}_{date_stamp}.csv.gz',
+    'metadata':    parent_dir / f'joint_sample_meta_{parent_tag}_{date_stamp}.csv',
+    'qc':          parent_dir / f'joint_qc_{parent_tag}_{date_stamp}.csv.gz',
+    'manifest':    parent_dir / f'h5ads_clean_paths_{parent_tag}_{date_stamp}.yaml',
+  }
+
+  # file with the labels used to select cells
+  selection = zoom_spec['zoom']
+  source    = selection['labels_source']
+  if source == 'clusters':
+    paths['labels'] = paths['integration']
+  elif source == 'custom':
+    labels_f        = pathlib.Path(selection['custom_labels_f'])
+    paths['labels'] = labels_f if labels_f.is_absolute() else root / labels_f
+  else:
+    paths['labels'] = _get_join_labels_f(parent_dir, parent_tag, date_stamp, source, selection['model'])
+
+  for role, path in paths.items():
     if not path.is_file():
-      raise FileNotFoundError(path)
-    hvg['hvg_exclude_from_file'] = str(path)
-  with open(paths['manifest']) as fh:
+      raise FileNotFoundError(f'Completed parent join {role} input not found: {path}')
+
+  return paths
+
+
+def _get_join_labels_f(parent_dir, parent_tag, date_stamp, labeller, model):
+  """Return the parent join's cell-level predictions file for one labeller and model."""
+  return parent_dir / f'labels_{labeller}_model_{model}_{parent_tag}_{date_stamp}.csv.gz'
+
+
+def _get_join_zoom_batches(manifest_f, project_ids, out_dir):
+  """Return the batches of the parent join's H5AD manifest, numbered '0', '1', ... for use in
+  wildcard paths, each with the file listing its selected cells, e.g. a manifest with batch
+  'p_a_s1' -> {'0': {'key': 'p_a_s1', 'path': ..., 'project_id': 'p_a',
+  'cells_f': '<out_dir>/batch_cells/0.csv.gz'}}.
+  """
+  with open(manifest_f) as fh:
     manifest = yaml.safe_load(fh)
-  pids = list(parent['projects'])
+
+  # every batch must come from one of the joined projects; relative H5AD paths are relative to
+  # the manifest
   for key, entry in manifest.items():
-    if not isinstance(entry, dict) or entry.get('project_id') not in pids:
+    if not isinstance(entry, dict) or entry.get('project_id') not in project_ids:
       raise ValueError(f'Parent joined H5AD manifest lacks a valid project_id for {key}')
-    path = pathlib.Path(entry['path'])
-    entry['path'] = str(path if path.is_absolute() else paths['manifest'].parent / path)
-  # Safe numeric IDs for wildcard paths; never parse identifiers on underscores.
+    h5ad_f        = pathlib.Path(entry['path'])
+    entry['path'] = str(h5ad_f if h5ad_f.is_absolute() else manifest_f.parent / h5ad_f)
+
+  # numeric IDs for wildcard paths; never parse identifiers on underscores
   batches = {str(i): {'key': key, **entry} for i, (key, entry) in enumerate(manifest.items())}
   for i, batch in batches.items():
     batch['cells_f'] = str(out_dir / 'batch_cells' / f'{i}.csv.gz')
-  source_dir = out_dir / 'sources'
-  proj = {
-    'project_ids': pids, 'project_cfgs': {}, 'batch_keys': list(manifest),
-    'hvg_fs': [str(out_dir / 'zoom_hvgs.csv.gz')],
-    'h5ads_yaml_fs': [str(source_dir / f'{i}.h5ads.yaml') for i in range(len(pids))],
-    'integrated_fs': [str(source_dir / f'{i}.cells.csv.gz') for i in range(len(pids))],
-    'sample_meta_fs': [str(source_dir / f'{i}.samples.csv') for i in range(len(pids))],
-    'qc_all_fs': [str(source_dir / f'{i}.qc.csv.gz') for i in range(len(pids))],
-  }
-  parameters = {
-    'name': name, 'tag': tag, 'out_dir': str(out_dir),
-    'logs_dir': str(root / '.log/join_zoom' / name),
-    'benchmark_dir': str(root / '.resources/join_zoom' / name),
-    'config_f': spec['_config_f'], 'paths': {k: str(v) for k, v in paths.items()},
-    'selection': selection, 'qc': qc, 'hvg': hvg, 'batches': batches, 'project': proj,
-    'selected_f': str(out_dir / 'selected_cells.csv.gz'),
-    'summary_f': str(out_dir / 'selection_summary.csv'),
-  }
-  return parameters
+
+  return batches
 
 
 def get_join_project_parameters(config):
@@ -2522,6 +2758,27 @@ def get_join_batch_sources(project_cfgs, project_ids, batch_keys, labeller, mode
   return fresh_batches, reuse_label_fs
 
 
+def get_prediction_chunks(chunks_f, batches = None):
+  """Batches predicted by each chunk, from the table written by assign_prediction_chunks.
+
+  With batches given (e.g. QC-passing batches), each chunk keeps only those, in
+  table order, and chunks left empty are dropped; batches absent from the table
+  have no H5AD to predict. E.g. chunks {chunk001: [a, b], chunk002: [c]} with
+  batches [a, c] give {chunk001: [a], chunk002: [c]}.
+  """
+  chunks_df = pl.read_csv(chunks_f, schema_overrides = {'batch': pl.String, 'chunk': pl.String})
+  if batches is not None:
+    chunks_df = chunks_df.filter(pl.col('batch').is_in([str(b) for b in batches]))
+  return {chunk: chunk_df['batch'].to_list()
+    for (chunk,), chunk_df in chunks_df.group_by('chunk', maintain_order = True)}
+
+
+def get_good_batches(qc_stats_f, batch_var):
+  """Batches that passed QC, from the get_qc_sample_statistics table."""
+  qc_df = pl.read_csv(qc_stats_f, schema_overrides = {batch_var: pl.String})
+  return qc_df.filter(pl.col(f'bad_{batch_var}') == False)[batch_var].to_list()
+
+
 def get_shiny_deploy_inputs(scprocess_dir):
   """Return files copied or read by the lightweight Shiny deploy step."""
   scprocess_dir = pathlib.Path(scprocess_dir)
@@ -2580,50 +2837,74 @@ def get_shiny_targets(config, scprocess_dir, scdata_dir, dryrun, zoom_name=None)
       os.makedirs(docs_dir / f"shiny_{app_tag}", exist_ok=True)
     return ["configure_shiny_app"], proj_dir
 
-  if zoom_name == "all":
-    zoom_schema_f = pathlib.Path(scprocess_dir) / "resources/schemas/zoom.schema.json"
-    ZOOM_PARAMS = get_zoom_parameters(config, zoom_schema_f, scdata_dir)
-    zoom_names = list(ZOOM_PARAMS.keys())
-    if not zoom_names:
-      raise ValueError("No zoom specs found in config. Add a 'zoom:' section to your config file.")
-    if not dryrun:
-      for zn in zoom_names:
-        os.makedirs(docs_dir / f"shiny_zoom_{zn}", exist_ok=True)
-    return ["build_all_zoom_shiny_apps"], proj_dir
-
   zoom_schema_f = pathlib.Path(scprocess_dir) / "resources/schemas/zoom.schema.json"
   ZOOM_PARAMS = get_zoom_parameters(config, zoom_schema_f, scdata_dir)
-  zoom_names = list(ZOOM_PARAMS.keys())
-  if zoom_name not in zoom_names:
-    raise ValueError(
-      f"Zoom '{zoom_name}' not found in config. "
-      f"Available zooms: {', '.join(zoom_names) if zoom_names else '(none)'}")
+  zoom_names = get_zooms_to_run(ZOOM_PARAMS, zoom_name)
   if not dryrun:
-    os.makedirs(docs_dir / f"shiny_zoom_{zoom_name}", exist_ok=True)
+    for zn in zoom_names:
+      os.makedirs(docs_dir / f"shiny_zoom_{zn}", exist_ok=True)
+
+  if zoom_name == "all":
+    return ["build_all_zoom_shiny_apps"], proj_dir
   return [str(docs_dir / f"shiny_zoom_{zoom_name}" / f".shiny_built_{date_stamp}")], proj_dir
 
 
-def get_zoom_labeller_entry(zoom_params, labeller_params, zoom_name):
-  """Return the parent labeller entry used to define a label-based zoom."""
+def get_zoom_label_entries(zoom_params, labeller_params, zoom_name):
+  """Return the label_celltypes entries shown in a zoom report: every entry of the project (or
+  join) config, with its settings. A zoom selected by celltypist or scprocess labels lists the
+  entry that defined its cells first, e.g. a zoom selected by celltypist/B, with entries
+  celltypist/A and celltypist/B -> B, A. Without entries in the project config there are none.
+  """
   zoom_cfg = zoom_params[zoom_name]['zoom']
-  labeller = zoom_cfg['labels_source']
-  model = zoom_cfg.get('model')
-  matches = [entry for entry in labeller_params
-    if entry['labeller'] == labeller and entry.get('model') == model]
-  if len(matches) != 1:
-    raise ValueError(
-      f"Expected exactly one label_celltypes entry for zoom '{zoom_name}' "
-      f"({labeller}/{model}), got {len(matches)}")
-  return matches[0]
+  entries  = [dict(entry) for entry in labeller_params]
+
+  # the entry that defined a label-selected zoom comes first
+  if zoom_cfg['labels_source'] in ['celltypist', 'scprocess']:
+    source_key     = (zoom_cfg['labels_source'], zoom_cfg['model'])
+    source_entries = [entry for entry in entries if (entry['labeller'], entry['model']) == source_key]
+    if not source_entries:
+      raise ValueError(
+        f"Zoom '{zoom_name}': its cells are selected by {source_key[0]}/{source_key[1]} labels, "
+        "which are not an entry of label_celltypes")
+    other_entries = [entry for entry in entries if (entry['labeller'], entry['model']) != source_key]
+    entries       = source_entries + other_entries
+
+  # each entry aggregates over one clustering of the zoom, so that must exist, e.g. int_res_ls
+  # [0.5, 1] -> RNA_snn_res.0.5, RNA_snn_res.1
+  cluster_cols = [f"RNA_snn_res.{res:g}"
+    for res in zoom_params[zoom_name]['integration']['int_res_ls']]
+  for entry in entries:
+    if entry['hi_res_cl'] not in cluster_cols:
+      raise ValueError(
+        f"Zoom '{zoom_name}': hi_res_cl {entry['hi_res_cl']} of label_celltypes "
+        f"{entry['labeller']}/{entry['model']} is not a clustering of the zoom; choose one of "
+        f"{', '.join(cluster_cols)} (set by integration.int_res_ls): add its resolution to the "
+        "zoom's int_res_ls, or change hi_res_cl of this model in the label_celltypes of the "
+        "project (join) config")
+
+  return entries
 
 
-def get_zoom_report_labels_f(zoom_params, zoom_dir, full_tag, date_stamp,
-                             zoom_name):
-  """Return the retained or zoom-aggregated labels used by a zoom report."""
-  source = zoom_params[zoom_name]['zoom']['labels_source']
-  prefix = 'aggregated' if source in ['celltypist', 'scprocess'] else 'filtered'
-  return str(pathlib.Path(zoom_dir) / zoom_name /
-    f'{prefix}_labels_{full_tag}_{zoom_name}_{date_stamp}.csv.gz')
+def get_zoom_label_entry(zoom_params, labeller_params, zoom_name, labeller, model):
+  """Return one of the label_celltypes entries shown in a zoom report, by labeller and model."""
+  for entry in get_zoom_label_entries(zoom_params, labeller_params, zoom_name):
+    if entry['labeller'] == labeller and entry['model'] == model:
+      return entry
+  raise ValueError(f"Zoom '{zoom_name}' does not show the label_celltypes entry {labeller}/{model}")
+
+
+def get_zoom_parent_labels_f(proj_dir, short_tag, full_tag, date_stamp, labeller, model):
+  """Return the project's cell-level predictions file for one label_celltypes entry."""
+  return str(pathlib.Path(proj_dir) / f'output/{short_tag}_label_celltypes' /
+    f'labels_{labeller}_model_{model}_{full_tag}_{date_stamp}.csv.gz')
+
+
+def get_zoom_report_labels_fs(zoom_params, labeller_params, zoom_dir, full_tag, date_stamp,
+                              zoom_name):
+  """Return the zoom-aggregated labels files of a zoom report, one per label_celltypes entry."""
+  return [str(pathlib.Path(zoom_dir) / zoom_name /
+    f"aggregated_labels_{full_tag}_{zoom_name}_{entry['labeller']}_{entry['model']}_{date_stamp}.csv.gz")
+    for entry in get_zoom_label_entries(zoom_params, labeller_params, zoom_name)]
 
 
 def get_train_xgboost_targets(config, scprocess_dir, scdata_dir, zoom_name=None):
@@ -2637,51 +2918,30 @@ def get_train_xgboost_targets(config, scprocess_dir, scdata_dir, zoom_name=None)
   if zoom_name is None:
     return ["train_xgboost"], proj_dir
 
+  # classifiers are trained one at a time, so a single named zoom is required
+  if zoom_name == "all":
+    raise ValueError("-r train_xgboost trains one classifier at a time; pass --zoom with a single zoom name.")
   zoom_schema_f = scprocess_dir / "resources/schemas/zoom.schema.json"
   ZOOM_PARAMS = get_zoom_parameters(config, zoom_schema_f, scdata_dir)
-  zoom_names = list(ZOOM_PARAMS.keys())
-
-  if zoom_name == "all":
-    if not zoom_names:
-      raise ValueError("No zoom specs found in config.")
-    zooms_with_xgb = [zn for zn in zoom_names if 'train_xgboost' in ZOOM_PARAMS[zn]]
-    if not zooms_with_xgb:
-      raise ValueError("No zooms have a train_xgboost section.")
-    return ["zoom_train_xgboost_all"], proj_dir
-
-  if zoom_name not in zoom_names:
-    raise ValueError(
-      f"Zoom '{zoom_name}' not found in config. "
-      f"Available zooms: {', '.join(zoom_names) if zoom_names else '(none)'}")
+  zoom_name   = get_zooms_to_run(ZOOM_PARAMS, zoom_name)[0]
   if 'train_xgboost' not in ZOOM_PARAMS[zoom_name]:
     raise ValueError(f"Zoom '{zoom_name}' does not have a train_xgboost section.")
 
-  ref_tag = ZOOM_PARAMS[zoom_name]['train_xgboost']['xgboost_tag']
+  # the zoom's standalone classifier report depends on every training output
   short_tag = config['project']['short_tag']
-  mkr_sel_res = ZOOM_PARAMS[zoom_name]['marker_genes']['mkr_sel_res']
-  model_f = str(proj_dir / f"output/{short_tag}_zoom/{zoom_name}/train_xgboost/{ref_tag}_xgboost_model.json")
-  html_f = str(proj_dir / f"public/{short_tag}_zoom_{zoom_name}_{mkr_sel_res}.html")
-  return [model_f, html_f], proj_dir
+  ref_tag   = ZOOM_PARAMS[zoom_name]['train_xgboost']['xgboost_tag']
+  html_f    = str(proj_dir / f"public/{short_tag}_zoom_{zoom_name}_train_{ref_tag}.html")
+  return [html_f], proj_dir
 
 
-def prep_resource_params(config, schema_f, scprocess_dir, LIB_PARAMS=None, BATCHES=None,
+def prep_resource_params(config, scprocess_dir, LIB_PARAMS=None, BATCHES=None,
                          RUNS_TO_LIBS=None, chem_stats_paths=None):
-  # add default resource values
-  schema      = _load_schema_file(schema_f)
-  defaults    = _get_default_config_from_schema(schema)
-  defaults    = defaults.get('resources', {})
-
-  # get user resource values
+  # user resource values: every gb_ / mins_ key in the config is an override of the
+  # model or floor, whatever its value
   user_vals   = config.get('resources', {}).copy()
-  # if same as default, remove from user vals
-  for n in list(user_vals):
-    if n in defaults:
-      if defaults[n] == user_vals[n]:
-        del user_vals[n]
 
-  # load resource model CSV
-  lm_f        = scprocess_dir / "resources/snakemake" / LM_PARAMS_FILENAME
-  lm_df       = pl.read_csv(lm_f)
+  # load fitted resource models and hand-maintained floors (validated on loading)
+  models, floors = _load_resource_models(scprocess_dir)
 
   # get sizes, n-batches (optional — not available for shiny/join standalone workflows)
   R1_sizes    = { lib: vals["mapping_af"]["R1_fs_size_gb"] for lib, vals in LIB_PARAMS.items() } if LIB_PARAMS else {}
@@ -2695,9 +2955,9 @@ def prep_resource_params(config, schema_f, scprocess_dir, LIB_PARAMS=None, BATCH
 
   # make full dict of useful things
   RESOURCE_PARAMS = {}
-  RESOURCE_PARAMS["defaults"]               = defaults
   RESOURCE_PARAMS["user_vals"]              = user_vals
-  RESOURCE_PARAMS["lm_df"]                  = lm_df
+  RESOURCE_PARAMS["models"]                 = models
+  RESOURCE_PARAMS["floors"]                 = floors
   RESOURCE_PARAMS["R1_sizes"]               = R1_sizes
   RESOURCE_PARAMS["n_batches"]              = n_batches
   RESOURCE_PARAMS["n_run_mapping"]          = config.get('resources', {}).get('n_run_mapping', 8)
@@ -2709,37 +2969,38 @@ def prep_resource_params(config, schema_f, scprocess_dir, LIB_PARAMS=None, BATCH
   return RESOURCE_PARAMS
 
 
-def get_resources(RESOURCE_PARAMS, rules, input, rule, param, attempt, run = None, csv_rule = None):
+def get_resources(RESOURCE_PARAMS, rules, input, rule, param, attempt, run = None):
   attempt_exp = 1.5
   if not hasattr(rules, rule):
     raise ValueError(f'rule {rule} is not defined.')
   param_name  = f'mins_{rule}' if param == 'time' else f'gb_{rule}'
-  lookup_rule = csv_rule if csv_rule is not None else rule
 
-  defaults    = RESOURCE_PARAMS['defaults']
   user_vals   = RESOURCE_PARAMS['user_vals']
 
-  # 1. user override takes priority (keyed by actual rule name)
+  # user override takes priority
   if param_name in user_vals:
     if param == 'memory':
       mem_mb    = user_vals[param_name] * MB_PER_GB
     else:
       time_min  = user_vals[param_name]
 
-  # 2. resource model CSV (keyed by lookup_rule to allow model reuse)
-  elif _rule_in_csv(RESOURCE_PARAMS, lookup_rule, param):
-    filt_df   = _get_csv_row(RESOURCE_PARAMS, lookup_rule, param, run)
-    mem_mb, time_min = _predict_from_csv(filt_df, RESOURCE_PARAMS, input, lookup_rule, param, run)
-
-  # 3. schema default fallback (for rules not in CSV)
-  elif param_name in defaults:
-    if param == 'memory':
-      mem_mb    = defaults[param_name] * MB_PER_GB
-    else:
-      time_min  = defaults[param_name]
-
   else:
-    raise KeyError(f'No resource model or schema default for {param_name}.')
+    floor = RESOURCE_PARAMS['floors'].get(rule, {}).get(param)
+    model = _get_resource_model(RESOURCE_PARAMS, rule, param, run)
+
+    # fitted model, never lower than the floor
+    if model is not None:
+      mem_mb, time_min = _predict_from_model(model, floor, RESOURCE_PARAMS, input, rule, param, run)
+
+    # no model: the floor is the request
+    elif floor is not None:
+      if param == 'memory':
+        mem_mb    = floor * MB_PER_GB
+      else:
+        time_min  = floor
+
+    else:
+      raise KeyError(f'No user value, resource model or floor for {param_name}.')
 
   if param == 'memory':
     mem_mb     *= attempt_exp**(attempt - 1)
@@ -2751,54 +3012,33 @@ def get_resources(RESOURCE_PARAMS, rules, input, rule, param, attempt, run = Non
   return param_val
 
 
-def _rule_in_csv(RESOURCE_PARAMS, rule, param):
-  lm_df = RESOURCE_PARAMS['lm_df']
-  return lm_df.filter((pl.col("param") == param) & (pl.col("rule") == rule)).shape[0] > 0
+def _get_resource_model(RESOURCE_PARAMS, rule, param, run):
+  # returns the fitted model (model_var, rq_intercept, rq_slope) for this rule and param,
+  # or None if there is none. A model that depends on chemistry has one entry per chemistry
+  # group; a model with a single 'all' entry applies to every chemistry.
+  rule_models = RESOURCE_PARAMS['models'].get(rule, {})
+  if param not in rule_models:
+    return None
+  chem_models = rule_models[param]
+  if 'all' in chem_models:
+    return chem_models['all']
+
+  if run is None:
+    raise ValueError(f"Rule '{rule}' has a chemistry-specific {param} model: pass the run.")
+  chemistry   = _resolve_run_chemistry(run, RESOURCE_PARAMS)
+  return chem_models[_get_chemistry_group(chemistry)]
 
 
-def _get_csv_row(RESOURCE_PARAMS, rule, param, run):
-  lm_df     = RESOURCE_PARAMS['lm_df']
-  rule_rows = lm_df.filter((pl.col("param") == param) & (pl.col("rule") == rule))
-  has_chem  = (rule_rows["chemistry"] != "").any()
-
-  if has_chem and run is not None:
-    chemistry     = _resolve_run_chemistry(run, RESOURCE_PARAMS)
-    chem_group    = _get_chemistry_group(chemistry)
-    chem_row      = rule_rows.filter(pl.col("chemistry") == chem_group)
-    if chem_row.shape[0] == 1:
-      return chem_row
-    generic_row   = rule_rows.filter(pl.col("chemistry") == "")
-    if generic_row.shape[0] == 1:
-      return generic_row
-    raise ValueError(f"No matching chemistry row for rule '{rule}', param '{param}', chemistry '{chem_group}'.")
-
-  generic_row = rule_rows.filter(pl.col("chemistry") == "")
-  if generic_row.shape[0] == 1:
-    return generic_row
-  if rule_rows.shape[0] == 1:
-    return rule_rows
-  raise ValueError(f"Ambiguous CSV rows for rule '{rule}', param '{param}'.")
-
-
-def _predict_from_csv(filt_df, RESOURCE_PARAMS, input, rule, param, run):
-  has_model = not filt_df["rq_slope"].is_null().all()
-  floor_val = filt_df["floor"].item()
+def _predict_from_model(model, floor, RESOURCE_PARAMS, input, rule, param, run):
+  # the model predicts MB (memory) or seconds (time); floors are GB or minutes
+  param_est = _estimate_resource_parameter(model, RESOURCE_PARAMS, input, rule, run)
   mem_mb    = None
   time_min  = None
 
-  if has_model:
-    param_est = _estimate_resource_parameter(filt_df, RESOURCE_PARAMS, input, rule, run)
-    param_est = max(floor_val, param_est)
-    if param == "memory":
-      mem_mb    = param_est
-    else:
-      time_s    = param_est
-      time_min  = time_s / 60
+  if param == "memory":
+    mem_mb    = max(floor * MB_PER_GB, param_est)
   else:
-    if param == "memory":
-      mem_mb    = floor_val
-    else:
-      time_min  = floor_val / 60
+    time_min  = max(floor, param_est / 60)
 
   return mem_mb, time_min
 
@@ -2815,10 +3055,10 @@ def _resolve_input_attr(input, attr):
   return None
 
 
-def _estimate_resource_parameter(filt_lm_df, RESOURCE_PARAMS, input, rule, run):
-  x_rq      = filt_lm_df['model_var'].item()
-  intercept = filt_lm_df['rq_intercept'].item()
-  slope     = filt_lm_df['rq_slope'].item()
+def _estimate_resource_parameter(model, RESOURCE_PARAMS, input, rule, run):
+  x_rq      = model['model_var']
+  intercept = model['rq_intercept']
+  slope     = model['rq_slope']
 
   if x_rq.startswith('input.'):
     input_attr  = x_rq.replace("input.", "")
@@ -2868,9 +3108,59 @@ def _resolve_run_chemistry(run, RESOURCE_PARAMS):
 
 
 def _get_chemistry_group(tenx_chemistry):
-  if tenx_chemistry == "3v4":
-    return "3v4"
-  return "3v3"
+  # chemistry group of the resource models: 3v3, 3v4, flex (flexv1, flexv2) or other,
+  # e.g. 5v3 -> other. 'other' is a named group, not an error: it holds every chemistry
+  # without its own values (5v1, 5v2, 5v3, multiome, ...).
+  if tenx_chemistry in ("3v3", "3v4"):
+    return tenx_chemistry
+  if tenx_chemistry.startswith("flex"):
+    return "flex"
+  return "other"
+
+
+def _load_resource_models(scprocess_dir):
+  # fitted models (rules > rule > memory/time > chemistry group > fields) and hand-maintained
+  # floors (rules > rule > memory/time; GB and minutes)
+  res_dir     = pathlib.Path(scprocess_dir) / "resources/snakemake"
+  with open(res_dir / RESOURCE_MODELS_FILENAME) as f:
+    models    = yaml.safe_load(f)['rules']
+  with open(res_dir / RESOURCE_FLOORS_FILENAME) as f:
+    floors    = yaml.safe_load(f)['rules']
+
+  _check_resource_models(models, floors)
+  return models, floors
+
+
+def _check_resource_models(models, floors):
+  for rule, rule_models in models.items():
+    for param, chem_models in rule_models.items():
+      where = f"resource models: rule '{rule}', {param}"
+      if param not in ('memory', 'time'):
+        raise ValueError(f"{where}: parameter must be 'memory' or 'time'.")
+
+      # one 'all' entry, or exactly one entry per chemistry group
+      groups  = set(chem_models)
+      if groups != {'all'} and groups != set(RESOURCE_CHEMISTRY_GROUPS):
+        raise ValueError(
+          f"{where}: expected 'all' or exactly the groups {list(RESOURCE_CHEMISTRY_GROUPS)}, "
+          f"found {sorted(groups)}.")
+      for group, model in chem_models.items():
+        if set(model) != set(RESOURCE_MODEL_FIELDS):
+          raise ValueError(f"{where}, {group}: expected fields {list(RESOURCE_MODEL_FIELDS)}.")
+
+      # every model needs a floor
+      if param not in floors.get(rule, {}):
+        raise ValueError(f"{where}: no floor in the resource floors file.")
+
+  # every floor is a positive number of GB (memory) or minutes (time); for a rule without a
+  # model it is the request itself
+  for rule, rule_floors in floors.items():
+    for param, floor in rule_floors.items():
+      where = f"resource floors: rule '{rule}', {param}"
+      if param not in ('memory', 'time'):
+        raise ValueError(f"{where}: parameter must be 'memory' or 'time'.")
+      if not isinstance(floor, (int, float)) or isinstance(floor, bool) or floor <= 0:
+        raise ValueError(f"{where}: floor must be a positive number.")
 
 
 ### helpers
@@ -2878,7 +3168,10 @@ def _get_chemistry_group(tenx_chemistry):
 # some useful global variables
 BYTES_PER_GB  = 1024**3
 MB_PER_GB     = 1024
-LM_PARAMS_FILENAME = "resources_lm_params_2026-07-07.csv"
+RESOURCE_MODELS_FILENAME  = "resource_models_2026-07-07.yaml"
+RESOURCE_FLOORS_FILENAME  = "resource_floors.yaml"
+RESOURCE_CHEMISTRY_GROUPS = ("3v3", "3v4", "flex", "other")
+RESOURCE_MODEL_FIELDS     = ("model_var", "rq_intercept", "rq_slope")
 
 # nice boolean values from yaml inputs
 def _safe_boolean(val):
@@ -2957,13 +3250,34 @@ def make_hvgs_input_df(runs, ambient_outs_yamls, RUN_VAR, BATCH_VAR, BATCHES_TO_
   return hvg_df_full
 
 
-def _check_xgboost_group_columns(xgb, columns):
+def _get_xgboost_grouping_vars(xgb):
+  # Variables that split or balance the cells: sample-level, from the integration
+  # table (sample_id, project_id) or the sample metadata.
+  variables = [xgb['validation_group_var'], xgb.get('test_group_var'),
+    *xgb['validation_balancing_groups'], *xgb['sampling_balancing_groups']]
+  return list(dict.fromkeys(v for v in variables if v))
+
+
+def _check_xgboost_group_columns(xgb, sample_metadata_columns = None):
   if bool(xgb.get('test_group_var')) != bool(xgb.get('test_groups')):
     raise ValueError('test_group_var and test_groups must be specified together')
-  # Group metadata may come from annotations or integration; full checks belong
-  # to the planning stage after the two tables have been joined.
+
+  grouping_vars = _get_xgboost_grouping_vars(xgb)
+
+  # Joins check their variables against the joint sample metadata when preparing.
+  if sample_metadata_columns is not None:
+    unknown = [v for v in grouping_vars if v not in ('sample_id', 'project_id') + tuple(sample_metadata_columns)]
+    if unknown:
+      raise ValueError(f'train_xgboost: variables not in the sample metadata: {unknown}')
+
+
+def _check_xgboost_gene_and_depth_limits(xgb):
   if xgb['min_genes'] > xgb['max_genes']:
     raise ValueError('min_genes must not exceed max_genes')
+
+  # Depth bounds matter only when thinned copies are requested.
+  if xgb['downsample_copies'] > 0 and xgb['downsample_min_umis'] >= xgb['downsample_max_umis']:
+    raise ValueError('train_xgboost: downsample_min_umis must be below downsample_max_umis')
 
 
 def _check_xgboost_label_files(xgb, project_dir):
@@ -2977,11 +3291,9 @@ def _check_xgboost_label_files(xgb, project_dir):
     if not path.is_file():
       raise FileNotFoundError(f'{key} file not found: {path}')
     xgb[key] = str(path)
-  annotations = pl.read_csv(xgb['annots_f'], n_rows=5)
-  if 'cell_id' not in annotations.columns:
-    raise ValueError("annots_f must have 'cell_id' column")
-  if 'label' not in annotations.columns:
-    raise ValueError("annots_f must have a 'label' column")
+  annotations = pl.read_csv(xgb['annots_f'], n_rows=0)
+  if sorted(annotations.columns) != ['cell_id', 'label']:
+    raise ValueError(f"annots_f must have exactly the columns cell_id and label, found: {annotations.columns}")
   read_label_specs(xgb.get('label_specs_f'), xgb.get('coarse_label_specs_f'))
 
 
@@ -2996,9 +3308,18 @@ def _check_train_xgboost_parameters(config):
   xgb = config['train_xgboost']
 
   _check_xgboost_label_files(xgb, pathlib.Path(config['project']['proj_dir']))
-  annots_df = pl.read_csv(xgb['annots_f'], n_rows=5)
 
-  _check_xgboost_group_columns(xgb, annots_df.columns)
+  # Unless set, validation groups are the batch variable of the integration (sample_id
+  # or pool_id). The schema cannot give this default, as it depends on int_batch_var.
+  batch_var = config['integration']['int_batch_var']
+  if 'validation_group_var' not in xgb:
+    xgb['validation_group_var'] = batch_var
+
+  # Grouping variables must be columns of the sample metadata, or the batch variable
+  # (sample_id, project_id and the batch variable come from the integration table).
+  sample_metadata_columns = pl.read_csv(config['project']['sample_metadata'], n_rows=0).columns + [batch_var]
+  _check_xgboost_group_columns(xgb, sample_metadata_columns)
+  _check_xgboost_gene_and_depth_limits(xgb)
   return config
 
 
@@ -3131,6 +3452,8 @@ def check_join_config(config, join_schema_f, scdata_dir):
 
     join_dir = pathlib.Path(config['join']['proj_dir'])
     _check_xgboost_label_files(xgb, join_dir)
+    _check_xgboost_group_columns(xgb)
+    _check_xgboost_gene_and_depth_limits(xgb)
 
     # inject output_dir
     join_name = config['join']['name']
@@ -3190,23 +3513,9 @@ def check_join_config(config, join_schema_f, scdata_dir):
           f"h5ads YAML not found for project '{pid}': {h5ads_f}\n"
           f"  scprocess integration must be completed for this project before running join.")
 
-  # validate label_celltypes models and resolve paths
-  lbl_cfg     = config.get('label_celltypes', [])
-  if lbl_cfg:
-    lbl_schema_props = join_schema['properties']['label_celltypes']['items']['properties']
-    for entry in lbl_cfg:
-      for key, prop in lbl_schema_props.items():
-        if key not in entry and 'default' in prop:
-          entry[key] = prop['default']
-
-    typist_ls_f = scdata_dir / 'celltypist/celltypist_models.csv'
-    mdls_typist = pl.read_csv(typist_ls_f)['model'].to_list() if typist_ls_f.is_file() else []
-    for entry in lbl_cfg:
-      if entry['labeller'] == 'celltypist':
-        if entry['model'] not in mdls_typist:
-          raise ValueError(f"CellTypist model '{entry['model']}' not found. Valid: {', '.join(mdls_typist)}")
-      elif entry['labeller'] == 'scprocess':
-        get_xgboost_model_paths(entry, scdata_dir)
+  # validate label_celltypes models and resolve label-spec paths
+  if config.get('label_celltypes'):
+    config['label_celltypes'] = get_join_labeller_parameters(config, join_schema_f, scdata_dir)
 
   # check that each metadata_var is present in at least one project's sample
   # metadata file. Unlike the standard pipeline (which requires all vars in a

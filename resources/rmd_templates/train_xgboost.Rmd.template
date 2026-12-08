@@ -16,7 +16,7 @@ output:
 ```{r setup_knitr, include=FALSE}
 library('BiocStyle')
 knitr::opts_chunk$set(autodep = TRUE, cache = FALSE, cache.lazy = FALSE, dev = 'png',
-  fig.path = "figure/${short_tag}_train_xgboost.Rmd/", message = FALSE, warning = FALSE)
+  fig.path = "figure/${short_tag}_train_${ref_tag}.Rmd/", message = FALSE, warning = FALSE)
 knitr::opts_knit$set(root.dir = '..', base.dir = '../public/', base.url = '')
 ```
 
@@ -27,220 +27,222 @@ source('code/marker_genes.R')
 ```
 
 ```{r setup_input, include=FALSE}
-predictions_f          = "${predictions_f}"
-gain_f                 = "${importance_f}"
-model_card_f           = "${model_card_f}"
-pb_f                   = "${pseudobulk_f}"
-label_counts_f         = "${label_counts_f}"
-fulldata_predictions_f = "${fulldata_predictions_f}"
-integration_f          = "${integration_f}"
-min_cells              = as.integer("${min_cells}")
-n_cores                = as.integer("${n_cores}")
-setDTthreads(n_cores)
+setDTthreads(as.integer("${n_cores}"))
 
-# Read saved predictions and coordinates; no model fitting or inference is run.
-preds_dt = fread(predictions_f)
-gain_dt = fread(gain_f)
-feature_selection = read_xgboost_feature_selection(model_card_f)
-int_dt = fread(integration_f, select = c('cell_id', 'UMAP1', 'UMAP2'))
-label_order = fread(label_counts_f)[order(-len)]$label
-style = read_xgboost_style(predictions_f, label_order)
-label_order = style$order
-has_coarse = length(style$mapping) > 0
+report_data = load_xgboost_report_data(
+  predictions_f = "${predictions_f}", gain_f = "${importance_f}",
+  label_gain_f = "${importance_by_label_f}", model_card_f = "${model_card_f}",
+  label_counts_f = "${label_counts_f}", fulldata_predictions_f = "${fulldata_predictions_f}",
+  depth_evaluation_f = "${depth_evaluation_f}", integration_f = "${integration_f}")
 ```
 
-```{r make_xgboost_dt, include=FALSE}
-xgboost_dt = merge(preds_dt, int_dt, by = 'cell_id', all.x = TRUE)[!is.na(UMAP1)]
-xgboost_dt = apply_xgboost_style(xgboost_dt, style)
-val_dt = xgboost_dt[split == 'validation']
+This report provides plots to assess the accuracy and key predictive genes of the `${ref_tag}` `XGBoost` classifier. Prior to training, cells were partitioned into ${split_names_txt}. ${validation_set_txt} ${test_set_txt} Up to `${train_cells_per_label}` cells per label were used for training and up to `${validation_cells_per_label}` for validation.
 
-# Each row is one integrated cell, including cells omitted by the sampling caps.
-fulldata_dt = fread(fulldata_predictions_f)
-fulldata_dt[!selected & split %in% c('train', 'validation'), split := 'development_holdout']
-fulldata_dt = merge(fulldata_dt, int_dt, by = 'cell_id', all.x = TRUE)[!is.na(UMAP1)]
-fulldata_dt = apply_xgboost_style(fulldata_dt, style)
-```
+If a mapping of training labels into broader, coarse groups is available, the report shows plots for both annotation levels.
+
 
 ## Cells used for training and validation
 
-Training cells are used to fit the classifier. Validation cells come from separate groups, such as tissue tubes or donors, and are used to decide when to stop training. The left panel shows the density of both groups together; the right shows the percentage assigned to validation in each hexagon. Uneven coverage can reflect differences in the size and composition of the groups held aside.
+The right panel shows the percentage of cells in each hexagon that are validation cells. In a well-mixed split this percentage is similar across the UMAP. Regions with no validation cells, or with only validation cells, can reflect differences in the size and composition of the groups held aside, and make the validation results below less representative of the whole dataset.
 
 ```{r plot_train_test_split, fig.height=6, fig.width=13}
-plot_train_test_split(xgboost_dt)
+plot_train_test_split(report_data$xgboost_dt)
 ```
 
 ## Predicted vs reference labels UMAP {.tabset}
 
-Compare the supplied reference labels with predictions for validation cells. These cells were used to decide when to stop training, so agreement here can overestimate performance on a new dataset.
+Each panel shows the validation cells on the UMAP. The left panel shows the input reference labels and the right panel shows the labels predicted by the classifier. 
 
 ```{r plot_pred_true_umap, fig.height=7, fig.width=14, results='asis'}
-for (coarse in c(FALSE, if (has_coarse) TRUE)) {
-  cat('\n\n###', if (coarse) 'Coarse' else 'Labels', '\n\n')
-  print(plot_pred_true_umap(val_dt, coarse = coarse,
-    label_colours = if (coarse) style$coarse_colours else style$colours))
+for (view in report_data$label_views) {
+  cat('\n\n###', view, '\n\n')
+  print(plot_xgboost_pred_true_umap(report_data, coarse = view == 'Coarse'))
 }
 ```
 
 ## Confusion matrices {.tabset}
 
-Rows are reference labels and columns are predictions. Colours show the proportion of each reference label assigned to each prediction, on a log scale so smaller fractions remain visible. A strong diagonal indicates agreement; off-diagonal entries identify labels to examine.
+For each cell group a confusion matrix is shown, where rows are reference labels and columns are predictions. Colours show the proportion of each reference label assigned to each prediction. 
 
-Performance on cells used to train or tune the classifier can be optimistic. Test cells, when specified, come from groups held aside from both steps and provide a more independent check. Remaining cells were left out to limit training and validation cell counts, but may share donors or samples with those used for training.
-
-When supplied, coarse labels combine the standard labels according to the specified mapping. The same mapping is applied to reference labels and predictions.
+Remaining cells were left out to limit training and validation cell counts using the `train_cells_per_label` and `validation_cells_per_label` parameters respectively.
 
 ```{r confusion_matrix, fig.height=10, fig.width=12, results='asis'}
-for (coarse in c(FALSE, if (has_coarse) TRUE)) {
-  cat('\n\n###', if (coarse) 'Coarse' else 'Labels', '{.tabset}\n\n')
-  reference_col = if (coarse) 'coarse_true' else 'label'
-  plot_order = if (coarse) style$coarse_order else label_order
-  for (sp in names(XGBOOST_CELL_GROUPS)) {
-    cat('\n\n####', XGBOOST_CELL_GROUPS[sp], '\n\n')
-    cells_dt = fulldata_dt[split == sp & !is.na(get(reference_col))]
-    if (nrow(cells_dt)) {
-      print(plot_xgboost_confusion(cells_dt, plot_order, coarse = coarse))
-    } else {
-      cat('No annotated cells in this group.\n\n')
-    }
+for (view in report_data$label_views) {
+  coarse = view == 'Coarse'
+  cat('\n\n###', view, '{.tabset}\n\n')
+  for (split_code in get_populated_xgboost_groups(report_data, coarse)) {
+    cat('\n\n####', XGBOOST_CELL_GROUPS[split_code], '\n\n')
+    print_xgboost_confusion_matrix(report_data, split_code, coarse = coarse)
   }
 }
 ```
-
 
 ## Evaluation metrics by label {.tabset}
 
-N is the number of reference cells for each label. Precision asks: of cells predicted to have this label, what fraction match the reference? Recall asks: of cells with this reference label, what fraction were recovered? F1 combines precision and recall, penalising a low value in either. Compare training, validation and test results separately, using the distinction described above.
+The table below shows the following metrics for each label:
+
+* N: the number of reference cells for each label.
+* Precision: of cells predicted to have this label, what fraction match the reference?
+* Recall: of cells with this reference label, what fraction were recovered?
+* F1: combines precision and recall, penalising a low value in either.
+
+The tabs show each group of cells separately. ${metrics_test_txt}Precision, recall and F1 for a label are noisy when its N is small and must be treated with caution.
 
 ```{r metrics_table, results='asis'}
-for (coarse in c(FALSE, if (has_coarse) TRUE)) {
-  cat('\n\n###', if (coarse) 'Coarse' else 'Labels', '{.tabset}\n\n')
-  reference_col = if (coarse) 'coarse_true' else 'label'
-  plot_order = if (coarse) style$coarse_order else label_order
-  for (sp in names(XGBOOST_CELL_GROUPS)) {
-    cat('\n\n####', XGBOOST_CELL_GROUPS[sp], '\n\n')
-    cells_dt = fulldata_dt[split == sp & !is.na(get(reference_col))]
-    if (nrow(cells_dt)) {
-      metrics_dt = get_metrics_dt(cells_dt, coarse = coarse)
-      metrics_dt[, Class := factor(Class, levels = plot_order)]
-      cat(format_xgboost_metrics_table(metrics_dt[order(Class)]), '\n\n')
-    } else {
-      cat('No annotated cells in this group.\n\n')
-    }
+for (view in report_data$label_views) {
+  coarse = view == 'Coarse'
+  cat('\n\n###', view, '{.tabset}\n\n')
+  for (split_code in get_populated_xgboost_groups(report_data, coarse)) {
+    cat('\n\n####', XGBOOST_CELL_GROUPS[split_code], '\n\n')
+    print_xgboost_metrics_table(report_data, split_code, coarse = coarse)
   }
 }
 ```
-
 
 ## Precision–recall (validation set) {.tabset}
 
-Each point represents one reference label; size shows its cell count. The zoom uses the minimum precision or recall across labels as the lower limit on both axes.
+A precision-recall curve is shown for validation cells.
 
 ```{r pr_plot_validation, fig.height=7, fig.width=12, results='asis'}
-for (coarse in c(FALSE, if (has_coarse) TRUE)) {
-  cat('\n\n###', if (coarse) 'Coarse' else 'Labels', '{.tabset}\n\n')
-  plot_order = if (coarse) style$coarse_order else label_order
-  plot_colours = if (coarse) style$coarse_colours else style$colours
-  metrics_dt = get_metrics_dt(val_dt, coarse = coarse)
-  metrics_dt[, Class := factor(Class, levels = plot_order)]
+for (view in report_data$label_views) {
+  cat('\n\n###', view, '{.tabset}\n\n')
   for (zoom in c(FALSE, TRUE)) {
     cat('\n\n####', if (zoom) 'Zoomed axes' else 'Full axes', '\n\n')
-    print(plot_precision_recall(metrics_dt, plot_colours, zoom = zoom))
+    print(plot_xgboost_precision_recall(report_data, coarse = view == 'Coarse', zoom = zoom))
   }
 }
 ```
-
 
 ## Full-data evaluation
 
-Predictions cover all cells in the integration, including cells omitted from the sampled fitting data:
+This section reports predictions for every cell in the full dataset including:
 
-* **Train:** selected cells used to fit the model.
-* **Validation:** cells from separate groups, used to decide when to stop training.
-* **Test:** cells from groups held aside from both model fitting and the decision about when to stop training.
-* **Remaining cells:** annotated cells omitted by the training/validation sampling caps; these are not independent test cells.
-* **Excluded labels:** reference labels deliberately excluded from fitting and primary evaluation.
-* **Insufficient training support:** reference labels with too few training cells.
+* **Train:** selected cells used to fit the model; up to `${train_cells_per_label}` for each label.
+* **Validation:** cells from separate groups, used to decide when to stop training; up to `${validation_cells_per_label}` for each label.
+${test_bullet_txt}* **Remaining cells:** annotated cells omitted by the training/validation sampling caps${remaining_cells_txt}.
+* **Excluded labels:** reference labels deliberately excluded from fitting and primary evaluation (`excluded_labels`).
+* **Insufficient training support:** reference labels with too few training cells (< `${min_cells_per_label}` cells).
 * **Unlabelled cells:** cells without reference annotations.
-
-### Evaluation summary {.tabset}
-
-Accuracy is the fraction of cells whose predicted and reference labels agree. Macro F1 gives each label equal weight when averaging its F1 score, so abundant labels do not dominate. These measures assess agreement with the supplied annotations, which may themselves contain errors. The test row is absent when no test groups were held aside. Interpret small populations alongside their cell counts and donor/region coverage.
-
-```{r evaluation_summary, results='asis'}
-for (coarse in c(FALSE, if (has_coarse) TRUE)) {
-  cat('\n\n####', if (coarse) 'Coarse' else 'Labels', '\n\n')
-  evaluation_f = if (coarse) {
-    sub('_predictions.csv.gz$', '_coarse_evaluation.csv', predictions_f)
-  } else {
-    sub('_fulldata_predictions.csv.gz$', '_evaluation.csv', fulldata_predictions_f)
-  }
-  if (file.exists(evaluation_f)) {
-    evaluation_dt = fread(evaluation_f)
-    evaluation_dt[, split := XGBOOST_SPLIT_LABELS[split]]
-    cat(knitr::kable(evaluation_dt, format = 'html', digits = 3), '\n\n')
-  }
-}
-```
-
 
 ### Cell group summary
 
+The number of cells in each group.
+
 ```{r fulldata_split_summary, results='asis'}
-split_counts_dt = fulldata_dt[, .N, by = split][order(-N)]
+split_counts_dt = report_data$fulldata_dt[, .N, by = split][order(-N)]
 split_counts_dt[, split := XGBOOST_SPLIT_LABELS[split]]
 cat(knitr::kable(split_counts_dt, format = 'html'), '\n\n')
 ```
 
-## Full-data predicted labels UMAP {.tabset}
+### Evaluation summary {.tabset}
 
-Predicted labels for each cell group. Excluded and unlabelled cells are shown separately from the evaluated annotated groups. Coarse calls use the same direct label mapping as the metrics and confusion matrices.
+Accuracy is the fraction of cells whose predicted and reference labels agree. Macro F1 gives each label equal weight when averaging its F1 score, so abundant labels do not dominate. ${eval_summary_test_txt}A low macro F1 together with a high accuracy points to rare labels that are poorly predicted.
+
+```{r evaluation_summary, results='asis'}
+for (view in report_data$label_views) {
+  cat('\n\n####', view, '\n\n')
+  print_xgboost_evaluation_summary(report_data, coarse = view == 'Coarse')
+}
+```
+
+### Full-data predicted labels UMAP {.tabset}
+
+Each tab shows one group of cells on the UMAP, coloured by predicted label, with its number of cells in the tab title. 
 
 ```{r fulldata_umap, fig.height=9, fig.width=12, results='asis'}
-for (coarse in c(FALSE, if (has_coarse) TRUE)) {
-  cat('\n\n###', if (coarse) 'Coarse' else 'Labels', '{.tabset}\n\n')
-  plot_colours = if (coarse) style$coarse_colours else style$colours
-  for (sp in names(XGBOOST_SPLIT_LABELS)) {
-    cells_dt = fulldata_dt[split == sp]
-    if (!nrow(cells_dt) && !sp %in% names(XGBOOST_CELL_GROUPS)) next
-    cat('\n\n####', XGBOOST_SPLIT_LABELS[sp],
-      sprintf('(%s cells)', format(nrow(cells_dt), big.mark = ',')), '\n\n')
-    if (nrow(cells_dt)) {
-      print(plot_xgboost_prediction_umap(cells_dt, plot_colours, coarse = coarse))
-    } else {
-      cat('No cells in this group.\n\n')
-    }
+for (view in report_data$label_views) {
+  cat('\n\n####', view, '{.tabset}\n\n')
+  for (split_code in get_xgboost_umap_groups(report_data)) {
+    cat('\n\n#####', get_xgboost_group_title(report_data, split_code), '\n\n')
+    print_xgboost_fulldata_umap(report_data, split_code, coarse = view == 'Coarse')
+  }
+}
+```
+
+## Accuracy at lower sequencing depth {.tabset}
+
+Applying a classifier on datasets with lower sequencing depth than the training dataset can result in less accurate predictions. The following section provides plots to assess how sequencing depth influences model accuracy.
+
+Up to `r XGBOOST_DEPTH_EVALUATION_CELLS_PER_LABEL` cells per label with more than `r format(XGBOOST_DEPTH_EVALUATION_MIN_UMIS, big.mark = ',')` UMIs are randomly downsampled to fixed target depths. For these cells, the plots below show whether classification accuracy drops as a function of sequencing depth. Downsampling prioritizes cells not used for training; if the number of those cells is insufficient, fitted cells are added to reach the target number.
+
+The **Overall** tab pools the cells not used for fitting${overall_lines_txt}. In the **By label** tab separate lines are shown for each label; names of labels whose accuracy drops below `r scales::percent(XGBOOST_DEPTH_HIGHLIGHT_ACCURACY)` at any depth are displayed. Dashed lines include fitted cells. The confusion matrix shows calls for all downsampled cells.
+
+A robust model stays close to its full-depth accuracy down to the depths you plan to classify. `r describe_depth_augmentation(report_data$model_configuration)`
+
+```{r depth_accuracy_overall, fig.height=5, fig.width=8, results='asis'}
+if (nrow(report_data$depth_dt)) {
+  cat('\n\n### Overall\n\n')
+  print(plot_depth_accuracy(report_data$depth_dt))
+} else {
+  cat('No unused annotated cells had more than', format(XGBOOST_DEPTH_EVALUATION_MIN_UMIS, big.mark = ','),
+    'UMIs, so accuracy at lower depth could not be estimated.\n\n')
+}
+```
+
+```{r depth_accuracy_labels, fig.height=6, fig.width=9, results='asis'}
+if (nrow(report_data$depth_dt)) {
+  cat('\n\n### By label\n\n')
+  print(plot_depth_accuracy_by_label(report_data$depth_dt, report_data$label_style$colours))
+}
+```
+
+```{r depth_confusion, fig.height=10, fig.width=12, results='asis'}
+depth_dt = report_data$depth_dt
+if (nrow(depth_dt)) {
+  confusion_depth = format(XGBOOST_DEPTH_CONFUSION_UMIS, big.mark = ',')
+  cat('\n\n### Confusion matrix at', confusion_depth, 'UMIs\n\n')
+  if (confusion_depth %in% levels(depth_dt$depth)) {
+    cat('Calls for the same cells as the plots above, including the fitted cells that top up rare labels.\n\n')
+    print(plot_xgboost_confusion(depth_dt[depth == confusion_depth], report_data$label_order))
+  } else {
+    cat('No cells were evaluated at', confusion_depth, 'UMIs.\n\n')
   }
 }
 ```
 
 ## Cumulative gain curve
 
-Genes are ranked by how much they helped distinguish the reference labels during training, measured by XGBoost gain. High gain indicates usefulness to this classifier; it does not establish that a gene is a specific biological marker. The horizontal line shows the requested `r scales::percent(feature_selection$gain_threshold, accuracy = 1)` cumulative gain target. The vertical line shows the actual number of genes included in the final model, after applying the minimum and maximum gene counts.
+Classifier training consists of three steps: first, an initial model is trained across all genes to evaluate feature importance. Second, genes are ranked by gain score (their relative contribution to reducing classification error) and the genes accounting for `r scales::percent(report_data$feature_selection$gain_threshold, accuracy = 1)` of the cumulative gain are retained. The final classifier is then trained on this reduced gene set. The vertical line shows the number of genes included in the final model.
 
 ```{r plot_gain_curve, fig.height=5, fig.width=8}
-plot_gain_curve(gain_dt, gain_threshold = feature_selection$gain_threshold,
-  n_selected_genes = feature_selection$n_selected_genes)
+plot_gain_curve(report_data$gain_dt, gain_threshold = report_data$feature_selection$gain_threshold,
+  n_selected_genes = report_data$feature_selection$n_selected_genes)
 ```
 
 ## Top XGBoost genes {.tabset}
 
-Expression of genes used by the final classifier, ranked by their contribution during training. Counts are summed within each label and batch, normalised for library size and shown as logCPM. Each dot represents one batch; its size indicates the number of contributing cells. Check that useful genes show biologically plausible expression rather than patterns confined to one batch.
+Expression of genes with the highest gain is shown.
 
 ```{r load_cpms, include=FALSE}
-pb = read_h5ad(pb_f, as = 'SingleCellExperiment')
-if ('X' %in% assayNames(pb)) assays(pb)[['X']] = NULL
-batch_col = intersect(c('batch', 'sample_id'), colnames(colData(pb)))[1]
-cpms_dt = make_logcpms_all_rmd(pb, batch_col, lib_size_method = 'edger',
-  min_cells = min_cells, n_cores = n_cores)
+cpms_dt = calc_xgboost_pseudobulk_logcpms("${pseudobulk_f}", min_cells = as.integer("${min_cells}"),
+  batch_var = "${batch_var}")
 ```
 
 ```{r plot_top_genes, fig.height=8, fig.width=8, results='asis'}
-top_genes_dt = gain_dt[gene_id %in% cpms_dt$gene_id][order(-gain)][1:min(100, .N)]
-per_page = 10
-for (i in seq(1, nrow(top_genes_dt), by = per_page)) {
-  cat('\n\n### Page', ceiling(i / per_page), '\n\n')
-  selected_genes_dt = top_genes_dt[i:min(i + per_page - 1, .N)]
-  print(plot_top_xgboost_genes(selected_genes_dt, cpms_dt,
-    label_order = label_order, label_colours = style$colours))
+top_genes_dt = get_xgboost_top_genes(report_data, cpms_dt)
+for (page in seq_len(ceiling(nrow(top_genes_dt) / XGBOOST_TOP_GENES_PER_PAGE))) {
+  cat('\n\n### Page', page, '\n\n')
+  print(plot_xgboost_top_genes_page(report_data, cpms_dt, top_genes_dt, page))
 }
 ```
+
+## Top genes by label {.tabset}
+
+Each plot shows genes with the highest gain for predicting a specific label. 
+
+```{r plot_top_genes_by_label, fig.height=8, fig.width=8, results='asis'}
+for (lbl in get_xgboost_gain_labels(report_data)) {
+  cat('\n\n###', lbl, '\n\n')
+  print(plot_xgboost_top_genes_of_label(report_data, cpms_dt, lbl))
+}
+```
+
+## R session info
+
+Details of the R package versions used are given below.
+
+<details>
+```{r session_info, include=TRUE, echo=TRUE, results="markup"}
+devtools::session_info()
+```
+</details>

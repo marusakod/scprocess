@@ -14,6 +14,8 @@ localrules: collect_chemistry_stats
 if IS_FLEX:
   rule run_mapping_flex:
     params:
+      # ignored, kept only so that the params of existing outputs stay the same (a changed param reruns
+      # mapping); remove it with project.arv_instance. The Arvados host is the global ARV_HOST
       arv_instance  = config['project'].get('arv_instance', ""),
       af_home_dir   = config['mapping_af']['alevin_fry_home'],
       af_index_dir  = config['mapping_af']['af_index_dir'],
@@ -43,13 +45,13 @@ if IS_FLEX:
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_mapping_flex', 'memory', attempt, wildcards.lib),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_mapping_flex', 'time', attempt, wildcards.lib)
     conda:
-      '../envs/alevin_fry.yaml'
+      '../envs/alevin_fry/alevin_fry.yaml'
     shell:"""
       exec &>> {log}
 
       ARV_ARG=""
-      if [[ "{params.arv_instance}" != "" ]]; then
-        ARV_ARG="--arv_instance {params.arv_instance}"
+      if [[ "{ARV_HOST}" != "" ]]; then
+        ARV_ARG="--arv_host {ARV_HOST}"
       fi
 
       GEOM_ARG=""
@@ -77,6 +79,8 @@ if IS_FLEX:
 else:
   rule run_mapping:
     params:
+      # ignored, kept only so that the params of existing outputs stay the same (a changed param reruns
+      # mapping); remove it with project.arv_instance. The Arvados host is the global ARV_HOST
       arv_instance  = config['project'].get('arv_instance', ""),
       demux_type    = config['multiplexing']['demux_type'],
       af_home_dir   = config['mapping_af']['alevin_fry_home'],
@@ -107,14 +111,14 @@ else:
       mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_mapping', 'memory', attempt, wildcards.lib),
       runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'run_mapping', 'time', attempt, wildcards.lib)
     conda:
-      '../envs/alevin_fry.yaml'
+      '../envs/alevin_fry/alevin_fry.yaml'
     shell:"""
       exec &>> {log}
 
-      # check if arv_instance is set and if so, run in arvados environment
+      # if the setup config has an arvados section, pass its host (used only for FASTQs on Arvados)
       ARV_ARG=""
-      if [[ "{params.arv_instance}" != "" ]]; then
-        ARV_ARG="--arv_instance {params.arv_instance}"
+      if [[ "{ARV_HOST}" != "" ]]; then
+        ARV_ARG="--arv_host {ARV_HOST}"
       fi
       # get optional flags
       if [[ "{params.af_chemistry}" != "none" ]]; then
@@ -171,7 +175,7 @@ rule save_alevin_to_h5:
   log:
     f'{logs_dir}/mapping/save_alevin_to_h5_{{run}}_{DATE_STAMP}.log'
   conda:
-    '../envs/rlibs.yaml'
+    '../envs/rlibs/rlibs.yaml'
   shell: """
     exec &>> {log}
 

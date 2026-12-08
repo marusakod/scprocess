@@ -22,6 +22,7 @@ plot_gene_umap <- function(gene_umap_dt, gene, pal_name) {
       title = paste0("Selected gene: ", gene)
     ) +
     theme(
+      aspect.ratio       = 1,
       axis.text          = element_blank(),
       axis.ticks         = element_blank(),
       axis.title         = element_text(size = FONT_AXIS),
@@ -49,6 +50,37 @@ plot_gene_umap <- function(gene_umap_dt, gene, pal_name) {
 
   return(p)
 }
+
+# Size the paired canvas for square panels without excessive vertical padding.
+gene_cluster_umap_height <- function(width_px) {
+  if (is.null(width_px) || !is.finite(width_px) || width_px <= 0) return(480L)
+  # Side-by-side maps need roughly half the width, less legend space; stacked
+  # maps need more height. Bound both cases to keep the page usable on resize.
+  if (width_px >= 864) return(as.integer(max(300, min(680, round(width_px * 0.4)))))
+  as.integer(max(400, min(900, round(width_px))))
+}
+
+
+# A shared layout aligns the two square panels independently of their legends.
+# Narrow devices stack the panels, with the cluster legend beside both rows.
+plot_gene_cluster_umaps <- function(gene_umap_dt, gene, pal_name,
+  cluster_umap_dt, col_pal, centroids, repel_pos = NULL, label_mode = 'centroid') {
+  gene_plot = plot_gene_umap(gene_umap_dt, gene, pal_name)
+  cluster_plot = plot_cluster_umap(cluster_umap_dt, col_pal, centroids,
+    repel_pos, label_mode, include_legend = FALSE)
+  device_size = grDevices::dev.size('in')
+  legend = cluster_umap_legend(prepare_cluster_umap_centroids(centroids, col_pal),
+    col_pal, device_size)
+  legend_plot = patchwork::wrap_elements(full = legend$grob)
+
+  if (device_size[1] < 12) {
+    return(patchwork::wrap_plots(A = gene_plot, B = cluster_plot, C = legend_plot,
+      design = 'AC\nBC', widths = grid::unit(c(1, legend$width), c('null', 'in'))))
+  }
+  patchwork::wrap_plots(gene_plot, cluster_plot, legend_plot,
+    widths = grid::unit(c(1, 1, legend$width), c('null', 'null', 'in')))
+}
+
 
 # Pseudobulk dotplot for a single gene, with optional subsetting, faceting,
 # x-axis reordering, and FDR significance annotations.

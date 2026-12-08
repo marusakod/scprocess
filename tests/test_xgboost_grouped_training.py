@@ -28,26 +28,33 @@ def frame():
 
 def cfg():
   return dict(test_group_var = 'donor', test_groups = ['d3'], validation_group_var = 'tube',
-    validation_fraction = .4, validation_variable_combinations = ['donor', 'project'],
+    validation_fraction = .4, validation_balancing_groups = ['donor', 'project'],
     min_cells_per_label = 5, excluded_labels = [], train_cells_per_label = 15,
-    validation_cells_per_label = 8, sampling_variable_combinations = ['donor', 'tube'], seed = 7,
+    validation_cells_per_label = 8, sampling_balancing_groups = ['donor', 'tube'], seed = 7,
     cluster_majority_vote_resolution = None, cluster_majority_vote_min_purity = .9)
 
 
 def assign(data, config):
   keys = ['test_group_var', 'test_groups', 'validation_group_var', 'validation_fraction',
-    'validation_variable_combinations', 'excluded_labels', 'min_cells_per_label']
+    'validation_balancing_groups', 'excluded_labels', 'min_cells_per_label']
   return training._assign_splits(data, np.random.default_rng(config['seed']), **{key: config[key] for key in keys})
+
+
+def write_sample_metadata(path, data, sample_id):
+  # One row per sample: donor, tube and project are properties of the sample.
+  data.with_columns(sample_id.alias('sample_id')).select('sample_id', 'donor', 'tube', 'project').unique().write_csv(path)
 
 
 def training_metadata_fixture(tmp_path, data, config):
   annotations = tmp_path / 'annotations.csv'
-  data.write_csv(annotations)
+  data.select('cell_id', 'label').write_csv(annotations)
   integration = tmp_path / 'integration.csv'
   data.select('cell_id', pl.col('batch').alias('sample_id'), pl.lit('cl1').alias('RNA_snn_res.2')).write_csv(integration)
+  sample_metadata = tmp_path / 'sample_metadata.csv'
+  write_sample_metadata(sample_metadata, data, pl.col('batch'))
   manifest = tmp_path / 'manifest.yaml'
   manifest.write_text(yaml.safe_dump({batch: 'unused.h5ad' for batch in data['batch'].unique()}))
-  return training.prepare_training_metadata(annotations, integration, manifest, 'sample_id',
+  return training.prepare_training_metadata(annotations, integration, sample_metadata, manifest, 'sample_id',
     tmp_path / 'training_metadata.csv.gz', tmp_path / 'coverage.csv', tmp_path / 'counts.csv', is_join = False, **config)
 
 
@@ -100,9 +107,11 @@ def test_schema_renames_and_test_group_pair():
     schema = json.loads((ROOT / f'resources/schemas/{context}.schema.json').read_text())['properties']['train_xgboost']
     settings = cfg()
     settings.pop('cluster_majority_vote_resolution')
+    settings.pop('seed')  # fixed in-script now, not a schema-configurable setting
     good = dict(annots_f = 'annotations.csv', xgboost_tag = 'model', **settings)
     Draft202012Validator(schema).validate(good)
-    assert schema['properties']['validation_group_var']['default'] == 'batch'
+    # Project and zoom resolve this default from int_batch_var when validating the config.
+    assert ('default' in schema['properties']['validation_group_var']) == (context == 'join')
     for bad in [dict(annots_f = 'a', ref_tag = 'old'), dict(annots_f = 'a', refine_labels = True),
       dict(annots_f = 'a', test_group_var = 'donor')]:
       assert list(Draft202012Validator(schema).iter_errors(bad))
@@ -215,15 +224,26 @@ def test_planning_context_is_independent_of_batch_column(tmp_path, batch_var, is
     data = pl.concat(parts)
 
   annotations = tmp_path / 'annotations.csv'
-  data.select('cell_id', 'label', 'donor', 'tube', 'project').write_csv(annotations)
+  data.select('cell_id', 'label').write_csv(annotations)
   batch = pl.col('batch')
   if qualified:
     batch = pl.col('project_id') + '_' + batch
-  columns = ['cell_id', batch.alias(batch_var)]
+
+  # Every integration table has sample_id; the batch variable is the sample or its pool.
+  # A join's sample_id is always project-qualified, so it cannot also be the unqualified batch variable.
+  if is_join and batch_var == 'sample_id' and not qualified:
+    pytest.skip('a join integration sample_id is always project-qualified')
+  if batch_var == 'sample_id':
+    sample_id = batch
+  else:
+    sample_id = (pl.col('project_id') + '_' if is_join else pl.lit('')) + pl.col('batch') + '_sample'
+  columns   = {'cell_id': pl.col('cell_id'), 'sample_id': sample_id, batch_var: batch}
   if is_join:
-    columns.append('project_id')
+    columns['project_id'] = pl.col('project_id')
   integration = tmp_path / 'integration.csv'
-  data.select(columns).write_csv(integration)
+  data.select([expr.alias(name) for name, expr in columns.items()]).write_csv(integration)
+  sample_metadata = tmp_path / 'sample_metadata.csv'
+  write_sample_metadata(sample_metadata, data, sample_id)
 
   keys = data['batch']
   if is_join:
@@ -231,17 +251,17 @@ def test_planning_context_is_independent_of_batch_column(tmp_path, batch_var, is
   manifest = tmp_path / 'manifest.yaml'
   manifest.write_text(yaml.safe_dump({key: 'unused.h5ad' for key in keys.unique()}))
   training_metadata_f = tmp_path / 'training_metadata.csv.gz'
-  result = training.prepare_training_metadata(annotations, integration, manifest, batch_var,
+  result = training.prepare_training_metadata(annotations, integration, sample_metadata, manifest, batch_var,
     training_metadata_f, tmp_path / 'coverage.csv', tmp_path / 'counts.csv', is_join = is_join, **cfg())
 
   assert result['cell_id'].to_list() == data['cell_id'].to_list()
-  assert result['batch'].to_list() == keys.to_list()
+  assert result[batch_var].to_list() == keys.to_list()
   assert json.loads(Path(str(training_metadata_f) + '.json').read_text())['configuration']['is_join'] == is_join
 
   if is_join and not qualified:
     # The same raw IDs must fail when incorrectly declared as a single project.
     with pytest.raises(ValueError, match = 'batch identifiers'):
-      training.prepare_training_metadata(annotations, integration, manifest, batch_var,
+      training.prepare_training_metadata(annotations, integration, sample_metadata, manifest, batch_var,
         training_metadata_f, tmp_path / 'coverage.csv', tmp_path / 'counts.csv', is_join = False, **cfg())
 
 
@@ -269,7 +289,7 @@ def test_training_support_prefers_largest_unit_then_unit_id(a_cells, b_cells, ex
     'label': ['rare'] * (a_cells + b_cells + 2)})
   result_df, _, moved_groups = training._assign_splits(cells_df, FixedValidationSelection(),
     test_group_var = None, test_groups = [], validation_group_var = 'tube',
-    validation_fraction = .5, validation_variable_combinations = [],
+    validation_fraction = .5, validation_balancing_groups = [],
     excluded_labels = [], min_cells_per_label = 10)
   assert moved_groups == [{'label': 'rare', 'group': expected_unit}]
   assert result_df.filter(pl.col('tube') == expected_unit)['split'].unique().to_list() == ['train']
@@ -324,17 +344,18 @@ def test_two_pass_fit_and_separate_coarse_specifications(tmp_path):
   data.write_h5ad(h5ad_f)
   h5ads_f = tmp_path / 'h5ads.yaml'
   h5ads_f.write_text(yaml.safe_dump({'sample': str(h5ad_f)}))
-  cells_df = pl.DataFrame(dict(cell_id=cell_ids, batch=['sample'] * 48, label=labels,
+  cells_df = pl.DataFrame(dict(cell_id=cell_ids, sample_id=['sample'] * 48, label=labels,
     split=['train'] * 32 + ['validation'] * 16, selected=[True] * 48))
   metadata_f = tmp_path / 'training_metadata.csv.gz'
   cells_df.write_csv(metadata_f, compression='gzip')
   model_dir = tmp_path / 'model'
   training.fit_classifier(metadata_f, h5ads_f, model_dir, 1,
-    xgboost_tag='tiny', use_gpu=False, gene_exclude_re=None,
+    batch_var='sample_id', xgboost_tag='tiny', use_gpu=False, gene_exclude_re=None,
     min_cells_expressed=1, seed=31, pass1_subsample=1., pass1_colsample_bytree=.5,
     pass1_learning_rate=.3, pass1_nrounds=8, pass1_early_stopping=3,
     gain_threshold=.9, min_genes=2, max_genes=12, pass2_colsample_bytree=.5,
-    pass2_learning_rate=.3, pass2_nrounds=8, pass2_early_stopping=3)
+    pass2_learning_rate=.3, pass2_nrounds=8, pass2_early_stopping=3,
+    downsample_copies=0, downsample_min_umis=300, downsample_max_umis=3000)
   model_f = model_dir / 'tiny_xgboost_model.json'
   model_before = model_f.read_bytes()
   calls_df = pl.read_csv(model_dir / 'tiny_predictions.csv.gz')
@@ -356,3 +377,99 @@ def test_two_pass_fit_and_separate_coarse_specifications(tmp_path):
   metrics_df = pl.read_csv(model_dir / 'tiny_coarse_evaluation.csv')
   assert set(metrics_df['split']) == {'train', 'validation'}
   assert metrics_df['accuracy'].to_list() == [1., 1.]
+
+
+def _prepare_inputs(tmp_path, data = None):
+  # Annotations hold cell_id and label only; sample-level variables come from the sample metadata.
+  data = frame() if data is None else data
+  annotations = tmp_path / 'annotations.csv'
+  data.select('cell_id', 'label').write_csv(annotations)
+  integration = tmp_path / 'integration.csv'
+  data.select('cell_id', pl.col('batch').alias('sample_id')).write_csv(integration)
+  sample_metadata = tmp_path / 'sample_metadata.csv'
+  write_sample_metadata(sample_metadata, data, pl.col('batch'))
+  manifest = tmp_path / 'manifest.yaml'
+  manifest.write_text(yaml.safe_dump({batch: 'unused.h5ad' for batch in data['batch'].unique()}))
+  return annotations, integration, sample_metadata, manifest
+
+
+def _prepare(tmp_path, annotations, integration, sample_metadata, manifest, **overrides):
+  config = {**cfg(), **overrides}
+  return training.prepare_training_metadata(annotations, integration, sample_metadata, manifest, 'sample_id',
+    tmp_path / 'training_metadata.csv.gz', tmp_path / 'coverage.csv', tmp_path / 'counts.csv', is_join = False, **config)
+
+
+def test_grouping_variables_are_taken_from_the_sample_metadata(tmp_path):
+  inputs = _prepare_inputs(tmp_path)
+  result = _prepare(tmp_path, *inputs)
+  expected = dict(frame().select('batch', 'donor').unique().iter_rows())
+  assert dict(result.select('sample_id', 'donor').unique().iter_rows()) == expected
+
+
+def test_annotations_with_other_columns_are_rejected(tmp_path):
+  annotations, integration, sample_metadata, manifest = _prepare_inputs(tmp_path)
+  frame().select('cell_id', 'label', 'donor').write_csv(annotations)
+  with pytest.raises(ValueError, match = 'exactly the columns cell_id and label'):
+    _prepare(tmp_path, annotations, integration, sample_metadata, manifest)
+
+
+def test_sample_metadata_problems_are_reported(tmp_path):
+  annotations, integration, sample_metadata, manifest = _prepare_inputs(tmp_path)
+  metadata_df = pl.read_csv(sample_metadata)
+
+  # A requested variable that the sample metadata lacks.
+  metadata_df.drop('tube').write_csv(sample_metadata)
+  with pytest.raises(ValueError, match = r"not in the sample metadata.*\['tube'\]"):
+    _prepare(tmp_path, annotations, integration, sample_metadata, manifest)
+
+  # A sample with labelled cells that the sample metadata lacks.
+  metadata_df.head(metadata_df.height - 1).write_csv(sample_metadata)
+  with pytest.raises(ValueError, match = 'not in the sample metadata'):
+    _prepare(tmp_path, annotations, integration, sample_metadata, manifest)
+
+  # A sample listed twice.
+  pl.concat([metadata_df, metadata_df.head(1)]).write_csv(sample_metadata)
+  with pytest.raises(ValueError, match = 'duplicated sample_id'):
+    _prepare(tmp_path, annotations, integration, sample_metadata, manifest)
+
+
+def test_config_checks_cover_annotations_and_grouping_variables(tmp_path):
+  from scprocess_utils import _check_xgboost_group_columns, _check_xgboost_label_files
+  xgb = dict(validation_group_var = 'sample_id', validation_balancing_groups = ['donor_id'],
+    sampling_balancing_groups = [], min_genes = 100, max_genes = 5000,
+    downsample_copies = 0, downsample_min_umis = 300, downsample_max_umis = 3000)
+
+  # Sample-level variables are accepted when they are in the sample metadata or integration.
+  _check_xgboost_group_columns(xgb, ['sample_id', 'donor_id'])
+  with pytest.raises(ValueError, match = r"not in the sample metadata: \['donor_id'\]"):
+    _check_xgboost_group_columns(xgb, ['sample_id'])
+
+  # A sample metadata column may be called 'batch'; the batch variable is not special.
+  _check_xgboost_group_columns({**xgb, 'validation_group_var': 'batch'}, ['sample_id', 'donor_id', 'batch'])
+
+  # Annotations hold cell_id and label only.
+  annots_f = tmp_path / 'annotations.csv'
+  pl.DataFrame(dict(cell_id = ['c1'], label = ['a'], donor = ['d1'])).write_csv(annots_f)
+  with pytest.raises(ValueError, match = 'exactly the columns cell_id and label'):
+    _check_xgboost_label_files({'annots_f': str(annots_f)}, tmp_path)
+
+
+@pytest.mark.parametrize('int_batch_var', ['sample_id', 'pool_id'])
+def test_validation_group_var_defaults_to_the_integration_batch_variable(tmp_path, int_batch_var):
+  from scprocess_utils import _check_train_xgboost_parameters
+  pl.DataFrame(dict(cell_id = ['c1'], label = ['a'])).write_csv(tmp_path / 'annotations.csv')
+  pl.DataFrame(dict(sample_id = ['s1'], donor_id = ['d1'])).write_csv(tmp_path / 'samples.csv')
+  xgb = dict(annots_f = 'annotations.csv', validation_balancing_groups = [], sampling_balancing_groups = [],
+    min_genes = 100, max_genes = 5000, downsample_copies = 0, downsample_min_umis = 300,
+    downsample_max_umis = 3000)
+  config = dict(train_xgboost = xgb, integration = dict(int_batch_var = int_batch_var),
+    project = dict(proj_dir = str(tmp_path), sample_metadata = str(tmp_path / 'samples.csv')))
+
+  # Unset: the batch variable, which is not a sample metadata column for pools.
+  _check_train_xgboost_parameters(config)
+  assert xgb['validation_group_var'] == int_batch_var
+
+  # Set explicitly: kept as given.
+  xgb['validation_group_var'] = 'donor_id'
+  _check_train_xgboost_parameters(config)
+  assert xgb['validation_group_var'] == 'donor_id'

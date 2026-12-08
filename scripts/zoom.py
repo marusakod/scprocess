@@ -92,7 +92,7 @@ def filter_zoom_labels_by_qc(labels_f, qc_all_f, output_f, labels_col, sel_label
     qc_min_counts=None, qc_max_counts=None, qc_min_feats=None, qc_max_feats=None,
     qc_min_mito=None, qc_max_mito=None,
     qc_min_splice=None, qc_max_splice=None,
-    batch_var='sample_id', exclude_batches=None):
+    exclude_sample_ids=None, exclude_pool_ids=None):
   import math
   import gzip
 
@@ -105,23 +105,25 @@ def filter_zoom_labels_by_qc(labels_f, qc_all_f, output_f, labels_col, sel_label
   has_thresholds = any(v is not None for v in thresholds.values())
 
   lbls_df = pl.read_csv(labels_f)
-  exclude_batches = exclude_batches or []
-  if exclude_batches:
-    if batch_var not in lbls_df.columns:
-      raise ValueError(f"Cannot apply zoom exclusions: labels file has no '{batch_var}' column")
-    present_batches = set(lbls_df[batch_var].unique().to_list())
-    missing_batches = set(exclude_batches) - present_batches
-    if missing_batches:
+  for col, requested in (('sample_id', exclude_sample_ids), ('pool_id', exclude_pool_ids)):
+    requested = requested or []
+    if not requested:
+      continue
+    if col not in lbls_df.columns:
+      raise ValueError(f"Cannot apply zoom exclusions: labels file has no '{col}' column")
+    present = set(lbls_df[col].unique().to_list())
+    missing = set(requested) - present
+    if missing:
       warnings.warn(
-        f"the following {batch_var} values were specified in the zoom exclusion but are not present in the labels file:\n"
-        f"  {', '.join(sorted(missing_batches))}",
+        f"the following {col} values were specified in the zoom exclusion but are not present in the labels file:\n"
+        f"  {', '.join(sorted(missing))}",
         UserWarning,
         stacklevel=2)
     n_before = lbls_df.shape[0]
-    lbls_df = lbls_df.filter(~pl.col(batch_var).is_in(exclude_batches))
+    lbls_df = lbls_df.filter(~pl.col(col).is_in(requested))
     print(
-      f"Zoom sample exclusion: {n_before - lbls_df.shape[0]} cells removed "
-      f"from {len(exclude_batches)} {batch_var} value(s)"
+      f"Zoom {col} exclusion: {n_before - lbls_df.shape[0]} cells removed "
+      f"from {len(requested)} {col} value(s)"
     )
 
   if not has_thresholds:
@@ -176,26 +178,5 @@ def get_zoom_conditional_fgsea_files(ref_txome, zoom_dir, FULL_TAG, DATE_STAMP, 
       'fgsea_go_cc_f': f'{zoom_dir}/{{zoom_name}}/fgsea_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_go_cc_{DATE_STAMP}.csv.gz',
       'fgsea_go_mf_f': f'{zoom_dir}/{{zoom_name}}/fgsea_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_go_mf_{DATE_STAMP}.csv.gz'
     }
-  else:
-    return {}
-
-
-def get_zoom_conditional_xgboost_files(zoom_params, zoom_dir, zoom_name, code_dir):
-  if 'train_xgboost' in zoom_params:
-    ref_tag = zoom_params['train_xgboost']['xgboost_tag']
-    files = {
-      'xgb_preds_f':   f'{zoom_dir}/{zoom_name}/train_xgboost/{ref_tag}_predictions.csv.gz',
-      'xgb_imp_f':     f'{zoom_dir}/{zoom_name}/train_xgboost/{ref_tag}_gene_importance.csv',
-      'xgb_model_card_f': f'{zoom_dir}/{zoom_name}/train_xgboost/{ref_tag}_model_card.json',
-      'xgb_pb_f':      f'{zoom_dir}/{zoom_name}/train_xgboost/{ref_tag}_pseudobulk.h5ad',
-      'xgb_r_train_f': f'{code_dir}/train_xgboost.R',
-      'xgb_label_specs_f': f'{zoom_dir}/{zoom_name}/train_xgboost/{ref_tag}_label_specs.csv',
-      'xgb_coarse_label_specs_f': f'{zoom_dir}/{zoom_name}/train_xgboost/{ref_tag}_coarse_label_specs.csv',
-    }
-    # Track optional full-data calls when the embedded report can read them.
-    full_predictions_f = f'{zoom_dir}/{zoom_name}/train_xgboost/{ref_tag}_fulldata_predictions.csv.gz'
-    if pathlib.Path(full_predictions_f).is_file():
-      files['xgb_full_predictions_f'] = full_predictions_f
-    return files
   else:
     return {}

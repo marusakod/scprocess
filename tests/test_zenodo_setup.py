@@ -44,12 +44,7 @@ def support_archive(tmp_path, monkeypatch, setup_tools):
         if failure == 'duplicate':
           archive.addfile(member, io.BytesIO(content))
     manifest = dict(name='scprocess_data', version='test', url=archive_f.as_uri(),
-      archive_sha256=setup_tools.sha256(archive_f),
-      files={name: hashlib.sha256(content).hexdigest() for name, content in contents.items()})
-    if failure == 'archive':
-      manifest['archive_sha256'] = '0' * 64
-    if failure == 'member':
-      manifest['files']['marker_genes/human_brain.csv'] = '0' * 64
+      files=list(contents))
     manifest_f.write_text(json.dumps(manifest))
     return manifest
 
@@ -71,11 +66,10 @@ def test_support_install_and_repeat_preserve_unrelated_files(tmp_path, setup_too
   assert custom_f.read_text() == 'user markers'
   for name, expected in contents.items():
     assert (data_dir / name).read_bytes() == expected
-  installed = json.loads((data_dir / 'scprocess_support_manifest.json').read_text())
-  assert installed['archive_sha256'] == json.loads(setup_tools.SCPROCESS_SUPPORT_MANIFEST_F.read_text())['archive_sha256']
+  assert not (data_dir / 'scprocess_support_manifest.json').exists()
 
 
-@pytest.mark.parametrize('failure', ['archive', 'member', 'traversal', 'duplicate', 'missing'])
+@pytest.mark.parametrize('failure', ['traversal', 'duplicate', 'missing'])
 def test_bad_support_archive_leaves_current_data_unchanged(tmp_path, setup_tools, support_archive, failure):
   _, write_archive = support_archive
   data_dir = tmp_path / 'scdata'
@@ -105,16 +99,17 @@ def test_cellranger_download_is_independent(tmp_path, monkeypatch, setup_tools):
   assert not (tmp_path / 'marker_genes').exists()
 
 
-def test_pinned_manifests_and_32_label_model(setup_tools):
+def test_pinned_manifests_and_human_cns_v1_1_model(setup_tools):
   support = json.loads((ROOT / 'resources/scprocess_data.json').read_text())
   model = json.loads((ROOT / 'resources/xgboost/human_cns.json').read_text())
-  prefix = 'https://zenodo.org/records/23803028/files/'
+  prefix = 'https://zenodo.org/records/24904868/files/'
   assert support['url'] == prefix + 'scprocess_data_archive.tar.gz'
   assert len(support['files']) == 22
   assert all(name.startswith(('marker_genes/', 'gmt_pathways/')) for name in support['files'])
-  assert model['url'] == prefix + 'human_cns-v1.tar.gz'
-  assert model['n_classes'] == 32 and model['n_genes'] == 2386
-  assert model['files']['human_cns_xgboost_model.json'] == '52dbe38828feb55011158ded7f6068628cc7125431ed8cb969235ade0f561cc0'
+  assert model['model_id'] == 'human_cns-v1.1'
+  assert model['url'] == prefix + 'human_cns-v1.1.tar.gz'
+  assert model['n_classes'] == 32 and model['n_genes'] == 3239
+  assert 'human_cns_xgboost_model.json' in model['files']
   for urls in (setup_tools.URLS_GTF_TXTS, setup_tools.URLS_ZEN_IDXS, setup_tools.URLS_PROBE_GTF_TXTS):
     assert all(url.startswith(prefix) for url in urls.values())
 
@@ -147,14 +142,13 @@ def test_model_update_retires_only_previously_declared_companions(tmp_path, monk
       member.size = len(content)
       archive.addfile(member, io.BytesIO(content))
   manifest = dict(name='human_cns', model_id='human_cns-v1', url=archive_f.as_uri(),
-    archive_sha256=setup_tools.sha256(archive_f),
-    files={name: hashlib.sha256(content).hexdigest() for name, content in contents.items()})
+    files=list(contents))
   monkeypatch.setattr(setup_tools, 'builtin_models', lambda: {'human_cns': manifest})
   dest = tmp_path / 'installed'
   dest.mkdir()
   (dest / 'old-evaluation.csv').write_text('old metrics')
   (dest / 'user-note.txt').write_text('keep')
-  (dest / 'human_cns_manifest.json').write_text(json.dumps({'files': {'old-evaluation.csv': 'unused'}}))
+  (dest / 'human_cns_manifest.json').write_text(json.dumps({'files': ['old-evaluation.csv']}))
   setup_tools._install_builtin_xgboost_model('human_cns', dest)
   assert not (dest / 'old-evaluation.csv').exists()
   assert (dest / 'user-note.txt').read_text() == 'keep'
