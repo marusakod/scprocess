@@ -28,18 +28,3 @@ def test_log_header_uses_scprocess_commit_from_another_git_repo(tmp_path, monkey
     scprocess_commit = subprocess.check_output(
         ['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True).strip()
     assert f'GIT COMMIT:   {scprocess_commit}' in header
-
-
-def test_log_header_outside_git_checkout(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    cli = _load_cli()
-
-    # simulate a packaged install where git cannot describe the scprocess directory
-    def no_git(*args, **kwargs):
-        raise subprocess.CalledProcessError(128, args[0])
-    monkeypatch.setattr(cli.subprocess, 'check_output', no_git)
-
-    _, header = cli._get_main_log(tmp_path / 'config.yaml', tmp_path / 'logs', True)
-    version = (ROOT / 'VERSION').read_text().strip()
-    assert f'GIT VERSION:  {version} (not a git checkout)' in header
-    assert 'GIT COMMIT:   unavailable' in header

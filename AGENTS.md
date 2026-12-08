@@ -15,13 +15,13 @@ obtain explicit approval from **both Will Macnair and Marusa** for the concrete
 candidate commit, version and release contents. If either approval is absent or
 unclear, leave the reviewed work on `dev` and ask; never infer Marusa's approval
 from Will's approval, a generic request to fix/commit work, or passing tests.
-Preparing and incrementing VERSION on `dev` is not release approval. Review
+Creating a development version tag on `dev` is not release approval. Review
 results must be available before seeking the two approvals. Material changes
 after approval require renewed approval of the changed candidate.
 
 Every completed version, including patch versions, must have an immutable
-annotated Git tag `vX.Y.Z` pointing to the committed snapshot whose VERSION
-matches. Will explicitly authorized development-version tagging on 2026-10-28.
+annotated Git tag `vX.Y.Z` pointing to the committed snapshot it completes.
+Will explicitly authorized development-version tagging on 2026-10-28.
 These tags may be created on dev without publishing a release; pushing them
 requires Will's explicit approval. Development version tagging alone is not
 main promotion or stable-release approval.
@@ -51,7 +51,7 @@ SHA, complete patch and relevant untracked source snapshots before execution.
 `main` is the tested release branch; `dev` integrates development. For 0.x,
 compatible fixes use patch releases, while features, breaks and intentional
 scientific-default changes use minor releases. After 1.0, use normal semantic
-versioning. VERSION, annotated release tag and GitHub release must agree. Record
+versioning. The annotated release tag and GitHub release must agree. Record
 breaking changes and changes affecting results separately. Models have immutable
 independent IDs/checksums. Record analysis provenance per stage; a later commit
 does not retroactively identify earlier dirty runs.
@@ -68,23 +68,22 @@ explain its effect separately in the changelog.
 During 0.x development, compatible fixes and documentation corrections increment
 the patch version; additional functionality, breaking changes and intentional
 scientific-default changes increment the minor version and reset the patch to
-zero. An upcoming candidate may use a prerelease such as `0.6.0-rc.1`.
+zero. An upcoming candidate may use a prerelease tag such as `v0.6.0-rc.1`.
 After 1.0, use patch versions for compatible fixes, minor versions for compatible
 features/deprecations and major versions for incompatible interface changes.
 Choose 1.0 when ready to commit to interface stability, rather than simply
 because a manuscript is submitted.
 
-VERSION may contain a plain version on dev before release approval. Between
-completed versions, record the full commit SHA and `git describe` output; neither
-a branch name nor an unchanged VERSION identifies the code used for an analysis.
-Conda packages use the upstream version, with build numbers for packaging-only
-rebuilds. Translate prerelease spelling to Conda conventions when packaging is
-introduced.
+Between completed versions, record the full commit SHA and `git describe` output;
+neither a branch name nor the most recent tag alone identifies the exact code
+used for an analysis. Conda packages use the upstream version from the
+annotated tag, with build numbers for packaging-only rebuilds. Translate
+prerelease spelling to Conda conventions when packaging is introduced.
 
 Use short-lived branches for substantial features and fixes. Keep scientific
 behaviour changes separate from broad text cleanup. Classify changes as they
-are made, but bump VERSION and create its annotated tag when completing a
-version, rather than for every review commit. Never force-push shared history
+are made, but create the annotated version tag when completing a version,
+rather than for every review commit. Never force-push shared history
 or release tags as routine cleanup. A release PR is the preferred record for
 reviewing promotion to main.
 
@@ -122,14 +121,15 @@ Training and evaluation must avoid donor or sample leakage.
 2. Run relevant unit/regression checks, representative schema/workflow dry runs
    and the documentation build in the appropriate environment. Record unavailable
    dependencies and end-to-end testing limitations honestly.
-3. Update VERSION and CHANGELOG.md with breaking changes and migration, changes
-   affecting results, features, fixes and validation limits. Do not imply every
+3. Update CHANGELOG.md with breaking changes and migration, changes affecting
+   results, features, fixes and validation limits. Do not imply every
    historical analysis used the complete version.
-4. Commit the validated candidate and create its matching annotated development
-   tag. Present the commit, version, validation results and release notes before
-   requesting push approval from Will. Main promotion and release publication
-   additionally require explicit approval from both Will and Marusa; record both
-   approvals and their scope. Material changes require renewed approval.
+4. Commit the validated candidate and create its annotated development tag
+   (`vX.Y.Z`). Present the commit, version, validation results and release
+   notes before requesting push approval from Will. Main promotion and
+   release publication additionally require explicit approval from both Will
+   and Marusa; record both approvals and their scope. Material changes
+   require renewed approval.
 5. Independently verify remote branches and tags after an approved push. If a
    stable release is jointly approved, also verify publication and documentation
    deployment. Distinguish failures from successful local preparation. Archive

@@ -778,25 +778,17 @@ def _get_scprocess_git_identity():
   """Return git describe output and full commit SHA for this scprocess checkout.
 
   Runs git in the directory containing this file, so a project or join that is
-  itself a git (e.g. workflowr) repository does not change the result. Outside a
-  git checkout, e.g. a packaged install, both values are reported as unavailable
-  and the version comes from the VERSION file.
+  itself a git (e.g. workflowr) repository does not change the result.
   """
   scprocess_dir = pathlib.Path(__file__).resolve().parent
-  try:
-    git_version = subprocess.check_output(
-      ["git", "-C", str(scprocess_dir), "describe", "--tags", "--always", "--dirty"],
-      stderr=subprocess.DEVNULL
-    ).decode("utf-8").strip()
-    git_commit  = subprocess.check_output(
-      ["git", "-C", str(scprocess_dir), "rev-parse", "HEAD"],
-      stderr=subprocess.DEVNULL
-    ).decode("utf-8").strip()
-  except (subprocess.CalledProcessError, FileNotFoundError):
-    version_f   = scprocess_dir / "VERSION"
-    version     = version_f.read_text().strip() if version_f.is_file() else "unknown"
-    git_version = f"{version} (not a git checkout)"
-    git_commit  = "unavailable"
+  git_version = subprocess.check_output(
+    ["git", "-C", str(scprocess_dir), "describe", "--tags", "--always", "--dirty"],
+    stderr=subprocess.DEVNULL
+  ).decode("utf-8").strip()
+  git_commit  = subprocess.check_output(
+    ["git", "-C", str(scprocess_dir), "rev-parse", "HEAD"],
+    stderr=subprocess.DEVNULL
+  ).decode("utf-8").strip()
 
   return git_version, git_commit
 
@@ -926,16 +918,10 @@ def plot_interactive_knee(config_f, knee_f, sample):
   print(f"interactive knee plot saved here:\n  {plot_f}")
 
 
-def show_version_and_hpc_info(sc_dir):
+def show_version_and_hpc_info():
   """Display scprocess version and HPC configuration details."""
-  # Get version
-  version_f   = sc_dir / "VERSION"
-  version     = "unknown"
-  if version_f.exists():
-    with open(version_f, "r") as f:
-      version = f.read().strip()
-  
-  print(f"\nscprocess version: {version}")
+  git_version, _ = _get_scprocess_git_identity()
+  print(f"\nscprocess version: {git_version}")
   
   # Get HPC information from scprocess_setup.yaml if available
   scdata_dir  = os.getenv('SCPROCESS_DATA_DIR')
@@ -1123,7 +1109,7 @@ if __name__ == '__main__':
   try:
     # If no subcommand provided, show version and HPC info
     if args.subcommand is None:
-      show_version_and_hpc_info(sc_dir)
+      show_version_and_hpc_info()
 
     # create new project folder
     elif args.subcommand == "setup":
