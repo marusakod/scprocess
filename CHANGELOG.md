@@ -29,6 +29,20 @@
   model. The join's cell-level predictions are re-aggregated over the zoom's
   clusters; no classifier is run, so the join must be labelled first.
 
+- `ambient.cb_version` accepts `v0.4.0` and now defaults to it (previously
+  `v0.3.2`), pulling `docker://us.gcr.io/broad-dsde-methods/cellbender:v0.4.0`
+  (unlike earlier releases, which are tagged without the `v` prefix, e.g.
+  `cellbender:0.3.2`).
+  CellBender 0.4.0 targets Python 3.10-3.12 instead of the 0.3.2 image's
+  Python 3.7, pulling a current PyTorch/CUDA build at image-build time instead
+  of one pinned to CUDA capabilities up to `sm_86` — this is what fixes
+  `remove-background` failing on newer GPUs (e.g. Blackwell, `sm_120`) with
+  `AssertionError: Fewer than 4 cells passed to encoder minibatch`. CellBender's
+  own release notes describe 0.4.0 as matching 0.3.2's/0.3.0's outputs, so
+  `cb_posterior_batch_size` applies to `v0.4.0` as it does to `v0.3.2`, and
+  downstream parsing is unchanged. Existing configs pinning `cb_version`
+  explicitly are unaffected; this is a default change, not a removal.
+
 ### Fixes
 
 - The classifier report of a join or zoom failed to render, because its rule did

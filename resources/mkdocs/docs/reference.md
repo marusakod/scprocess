@@ -209,7 +209,7 @@ This is an example config file for {{scrun}} with all parameters and their defau
     ambient:
       ambient_method: decontx_background
       cell_calling: barcodeRanks
-      cb_version: v0.3.2
+      cb_version: v0.4.0
       cb_max_prop_kept: 0.9
       cb_learning_rate: 0.0001
       cb_posterior_batch_size: 128
@@ -386,7 +386,7 @@ This is an example config file for {{scrun}} with all parameters and their defau
     ambient:
       ambient_method: cellbender
       cell_calling: barcodeRanks
-      cb_version: v0.3.2
+      cb_version: v0.4.0
       cb_max_prop_kept: 0.9
       cb_learning_rate: 0.001
       cb_posterior_batch_size: 128
@@ -579,7 +579,7 @@ pool_id:
     ambient:
       cb_total_droplets_included: 20000
       cb_learning_rate: 0.001
-      cb_posterior_batch_size: 128 # only applicable if cb_version is v0.3.2
+      cb_posterior_batch_size: 128 # only applicable if cb_version is v0.4.0 or v0.3.2
 sample_id:
   sample_1:
     qc:
@@ -610,11 +610,11 @@ sample_id:
     + `cellbender`: uses [CellBender](https://cellbender.readthedocs.io) for ambient RNA removal.
     + `none`: skips ambient RNA removal;
 * `cell_calling`: method for cell calling when `ambient_method` is `none`, `decontx_background`, or `decontx_cluster`. Options are `barcodeRanks` and `emptyDrops`.
-* `cb_version`: CellBender version to use with `ambient_method: cellbender`; Options are `v0.3.2`, `v0.3.0` and `v0.2.0`.
+* `cb_version`: CellBender version to use with `ambient_method: cellbender`; Options are `v0.4.0` (default), `v0.3.2`, `v0.3.0` and `v0.2.0`.
 * `cb_max_prop_kept`: maximum proportion of droplets, relative to `--total-droplets-included`, that `cellbender` can call as cells — samples are excluded if `cellbender` calls more than this proportion of `--total-droplets-included` droplets as cells. Applicable only if `ambient_method` is `cellbender`. For more information about the `--total-droplets-included` parameter see [Cellbender documentation](https://cellbender.readthedocs.io/en/latest/reference/index.html).
 * `cb_learning_rate`: sets the `--learning-rate` `CellBender` parameter to the specified value; applicable only if `ambient_method` is `cellbender`. For more information about this parameter see [Cellbender documentation](https://cellbender.readthedocs.io/en/latest/reference/index.html).
 * `cb_empty_training_fraction`: sets the `--empty-drop-training-fraction` `CellBender` parameter to the specified value; applicable only if `ambient_method` is `cellbender`. Setting this to a lower value (e.g. 0.1 or 0.05) can help if `CellBender` jobs are failing on samples with very few cells. For more information about this parameter see [Cellbender documentation](https://cellbender.readthedocs.io/en/latest/reference/index.html).
-* `cb_posterior_batch_size`: value of the `--posterior-batch-size` parameter; applicable only if `ambient_method` is `cellbender` and `cb_version` is `v0.3.2`. For more information about this parameter see [Cellbender documentation](https://cellbender.readthedocs.io/en/latest/reference/index.html).
+* `cb_posterior_batch_size`: value of the `--posterior-batch-size` parameter; applicable only if `ambient_method` is `cellbender` and `cb_version` is `v0.4.0` or `v0.3.2`. For more information about this parameter see [Cellbender documentation](https://cellbender.readthedocs.io/en/latest/reference/index.html).
 * `cb_expected_cells`: forces the `--expected-cells` `Cellbender` parameter to be consistent across all samples; applicable only if `ambient_method` is `cellbender`. For more information about this parameter see [Cellbender documentation](https://cellbender.readthedocs.io/en/latest/reference/index.html).
 * `cb_total_droplets_included`: forces the `--total-droplets-included` `Cellbender` parameter to be consistent across all samples; applicable only if `ambient_method` is `cellbender`. For more information about this parameter see [Cellbender documentation](https://cellbender.readthedocs.io/en/latest/reference/index.html).
 * `cb_low_count_threshold`: forces the `--low-count-threshold` `CellBender` parameter to be consistent across all samples; applicable only if `ambient_method` is `cellbender`. For more information about this parameter see [Cellbender documentation](https://cellbender.readthedocs.io/en/latest/reference/index.html).

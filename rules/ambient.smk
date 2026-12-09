@@ -185,7 +185,7 @@ if config['ambient']['ambient_method'] == 'cellbender':
 
       # get --posterior-batch-size flag
       POSTERIOR_BATCH_SIZE_FLAG=""
-      if [ "$CB_VERSION" == "v0.3.2" ]; then
+      if [ "$CB_VERSION" == "v0.3.2" ] || [ "$CB_VERSION" == "v0.4.0" ]; then
         POSTERIOR_BATCH_SIZE_FLAG="--posterior-batch-size $POSTERIOR_BATCH_SIZE"
       fi
 

@@ -834,7 +834,9 @@ def _check_mapping_parameters(config, scdata_dir):
 # check parameters for ambient
 def _check_ambient_parameters(config):
   # get cellbender image (maybe skip this if cellbender is not selected?)
-  if config['ambient']['cb_version']   == 'v0.3.2':
+  if config['ambient']['cb_version']   == 'v0.4.0':
+    cellbender_image  = 'docker://us.gcr.io/broad-dsde-methods/cellbender:v0.4.0'
+  elif config['ambient']['cb_version'] == 'v0.3.2':
     cellbender_image  = 'docker://us.gcr.io/broad-dsde-methods/cellbender:0.3.2'
   elif config['ambient']['cb_version'] == 'v0.3.0':
     cellbender_image  = 'docker://us.gcr.io/broad-dsde-methods/cellbender:0.3.0'
@@ -845,7 +847,7 @@ def _check_ambient_parameters(config):
   config['ambient']['cellbender_image'] = cellbender_image
 
   # check posterior batch size
-  if config['ambient']['cb_version'] == 'v0.3.2':
+  if config['ambient']['cb_version'] in ('v0.3.2', 'v0.4.0'):
     if not 'cb_posterior_batch_size' in config['ambient']:
       config['ambient']['cb_posterior_batch_size'] = 128
 
