@@ -23,9 +23,9 @@ sys.path.append(os.path.join(scprocess_dir, 'scripts'))
 import scprocess_utils
 
 
-def _clean_conda_env():
+def _clean_conda_env(conda_prefix=None):
   """Return a copy of os.environ without few conda related variables
-  to minimize conda related clashes. 
+  to minimize conda related clashes.
   """
   env = os.environ.copy()
   env.pop("CONDA_EXE", None)
@@ -34,12 +34,27 @@ def _clean_conda_env():
   for key in list(env.keys()):
     if key.startswith("BASH_FUNC_conda"):
       del env[key]
-  
+
+  # Prevent conda R from falling back to system site-library via %S/%U expansion
+  env["R_LIBS_SITE"] = ""
+  env["R_LIBS_USER"] = ""
+
+  # Suppress conda warning about implicit 'defaults' channel
+  env["CONDA_NO_DEFAULT_CHANNELS"] = "true"
+
+  # Force basilisk to use an external directory for Python envs (conda-installed
+  # R packages don't run the install hooks that populate the system directory)
+  env["BASILISK_USE_SYSTEM_DIR"] = "0"
+  if conda_prefix:
+    env["BASILISK_EXTERNAL_DIR"] = str(Path(conda_prefix) / "basilisk")
+
   return env
 
 
+
+
 # scprocess setup
-def run_setup(scprocess_dir, snakefile, ranger_url, dryrun, extraargs):
+def run_setup(scprocess_dir, snakefile, ranger_url, dryrun, extraargs, create_envs=False):
   print('doing some checks on inputs')
  
   # get scprocess_data_dir; should be defined in .bashrc
@@ -61,13 +76,13 @@ def run_setup(scprocess_dir, snakefile, ranger_url, dryrun, extraargs):
   # get validated config
   with open(setup_f, "r") as f:
     setup_cfg   = yaml.safe_load(f)
-  schema_f = Path(sc_dir) / "resources/schemas/setup.schema.json"
+  schema_f = Path(scprocess_dir) / "resources/schemas/setup.schema.json"
   if not schema_f.is_file():
     raise FileNotFoundError("setup schema file not found")
   setup_cfg   = scprocess_utils.check_setup_config(setup_cfg, schema_f, scprocess_dir)
-   
-  # change scprocess directory
-  os.chdir(scprocess_dir)
+
+  if scprocess_utils.initialise_cluster_profile(scprocess_dir, scdata_dir, setup_cfg, dryrun):
+    return
 
   log_dir=scdata_dir / ".log/scprocess"
   log_f, log_header = _get_main_log(setup_f,log_dir, dryrun)
@@ -93,6 +108,11 @@ def run_setup(scprocess_dir, snakefile, ranger_url, dryrun, extraargs):
     extraargs.append('--cores')
     extraargs.append(str(setup_cfg['user']['local_cores']))
 
+  # only create conda environments; no reference data or Cell Ranger needed
+  if create_envs:
+    _create_conda_envs(scprocess_dir, setup_cfg, extraargs, scdata_dir, log_f, dryrun)
+    return
+
   # get cellranger version
   if ranger_url == "":
     # setup was done already, look for version file
@@ -109,8 +129,9 @@ def run_setup(scprocess_dir, snakefile, ranger_url, dryrun, extraargs):
   cmd_list    = ['snakemake',
     "--snakefile", str(snakefile),
     "--configfile", str(setup_f.resolve()),
-    "--config", 
-    f"cellranger_url={ranger_url}", 
+    "--config",
+    f"scprocess_dir={str(scprocess_dir)}",
+    f"cellranger_url={ranger_url}",
     f"cellranger_version={ranger_version}",
     "--rerun-triggers", "mtime", "params",
     "--rerun-incomplete",
@@ -125,9 +146,38 @@ def run_setup(scprocess_dir, snakefile, ranger_url, dryrun, extraargs):
   final_cmd    = f"script -q -e -c {shlex.quote(cmd_str)} /dev/null | tee /dev/stderr | {strip_colors} >> {log_f}"
   
   print("starting scprocess setup")
-  print(f"snakemake command:\n{cmd_str}")
-  print(f"Logging progress to: {log_f}")
-  subprocess.run(final_cmd, check=True, shell = True, env = _clean_conda_env())
+  print(f"\nsnakemake command:\n{cmd_str}")
+  print(f"\nlogging progress to: {log_f}")
+  subprocess.run(final_cmd, check=True, shell = True, env = _clean_conda_env(),
+    cwd=scdata_dir)
+
+def _create_conda_envs(scprocess_dir, setup_cfg, extraargs, scdata_dir, log_f, dryrun):
+  """Create all rule conda environments under the prefix used by project and join runs."""
+
+  # project and join runs use this prefix; matching it lets them reuse the envs
+  conda_prefix = scprocess_utils.get_conda_prefix(setup_cfg, scprocess_dir)
+
+  # Snakemake ignores -n with --conda-create-envs-only and creates the envs anyway,
+  # so a dry run only lists the environment rules
+  cmd_list     = ['snakemake',
+    "--snakefile", str(scprocess_dir / "rules/create_envs.smk"),
+    "--software-deployment-method", "conda",
+    *([] if dryrun else ["--conda-create-envs-only"]),
+    "--conda-prefix", str(conda_prefix),
+    *extraargs
+  ]
+
+  # run, logging as for the rest of setup
+  cmd_str      = " ".join(map(shlex.quote, map(str, cmd_list)))
+  strip_colors = "sed 's/\\x1b\\[[0-9;]*[a-zA-Z]//g'"
+  final_cmd    = f"set -o pipefail; script -q -e -c {shlex.quote(cmd_str)} /dev/null | tee /dev/stderr | {strip_colors} >> {log_f}"
+
+  print("creating scprocess conda environments")
+  print(f"\nsnakemake command:\n{cmd_str}")
+  print(f"\nlogging progress to: {log_f}")
+  subprocess.run(final_cmd, check=True, shell = True, env = _clean_conda_env(conda_prefix),
+    executable='/bin/bash', cwd=scdata_dir)
+
 
 # scprocess newproj
 def new_proj(sc_dir, name, where_path, create_subdirs, create_config):
@@ -228,11 +278,11 @@ def new_proj(sc_dir, name, where_path, create_subdirs, create_config):
       # get name and affiliation from setup config if they are there
       your_name     = setup_cfg["user"].get("your_name", "")
       affiliation   = setup_cfg["user"].get("affiliation", "")
-      arv_instance  = setup_cfg["arvados"].get("arv_instance", "")
       int_use_gpu   = setup_cfg["user"].get("int_use_gpu", True)
 
 
       # define config text
+      is_flex     = 'flex' in create_config
       proj_txt    = f"""
         project:
           proj_dir: {proj_dir}
@@ -242,15 +292,10 @@ def new_proj(sc_dir, name, where_path, create_subdirs, create_config):
           your_name: {your_name}
           affiliation: {affiliation}
           sample_metadata: {meta_dir}/
-          ref_txome:
+          tenx_assay_type: {'flex' if is_flex else 'poly_a'}
+          {'probe_set:' if is_flex else 'ref_txome:'}
           date_stamp: "{date_stamp}"
         """
-      if arv_instance != "":
-        arv_txt = f"""  arv_instance: {arv_instance}
-        """
-      else:
-        arv_txt = ""
-      
       if not int_use_gpu:
         integration_txt = f"""integration: 
           int_use_gpu: {str(int_use_gpu).lower()}
@@ -258,26 +303,31 @@ def new_proj(sc_dir, name, where_path, create_subdirs, create_config):
       else:
         integration_txt = ""
       
+      qc_max_mito   = 0.1
+      qc_min_splice = 0.05 if is_flex else 0.10
+      qc_max_splice = 0.25 if is_flex else 0.99
+
       if "sc" in create_config:
-        qc_txt = """qc:
-          qc_max_mito: 0.1
-          qc_min_splice: 0.10
-          qc_max_splice: 0.99
+        qc_txt = f"""qc:
+          qc_max_mito: {qc_max_mito}
+          qc_min_splice: {qc_min_splice}
+          qc_max_splice: {qc_max_splice}
         """
       if "sn" in create_config:
-        qc_txt = """qc:
-          qc_max_mito: 0.1
-          qc_max_splice: 0.75
+        qc_txt = f"""qc:
+          qc_max_mito: {qc_max_mito}
+          qc_max_splice: {0.25 if is_flex else 0.75}
         """
       if "multiplex" in create_config:
-        multi_txt = """multiplexing:
-          demux_type:
+        demux_val = "flex" if is_flex else ""
+        multi_txt = f"""multiplexing:
+          demux_type: {demux_val}
         """
       else:
         multi_txt = ""
 
       # join together
-      config_txt  = proj_txt + arv_txt + integration_txt + multi_txt + qc_txt
+      config_txt  = proj_txt + integration_txt + multi_txt + qc_txt
       config_txt  = textwrap.dedent(config_txt).strip()
 
       # write to file
@@ -293,18 +343,158 @@ def new_proj(sc_dir, name, where_path, create_subdirs, create_config):
   return
 
 
+# scprocess newjoin
+def new_join(sc_dir, name, where_path, create_config, project_configs):
+  """
+  Create a new join project directory with workflowr scaffold and optionally
+  a pre-filled join-{name}.yaml config.
+
+  Parameters
+  ----------
+  sc_dir         : Path   scprocess installation directory
+  name           : str    Short name for the join (join.name, output prefix, Rmd name)
+  where_path     : str    Parent directory to create {name}/ in
+  create_config  : bool   Whether to generate a template join config YAML
+  project_configs: list   Paths to existing project config-*.yaml files (optional)
+  """
+  sc_dir     = Path(sc_dir)
+  where_path = Path(where_path)
+  proj_dir   = where_path / name
+
+  if not where_path.exists():
+    raise ValueError(f"Error: The specified directory '{where_path}' does not exist.")
+  if not where_path.is_dir():
+    raise ValueError(f"Error: '{where_path}' is not a directory.")
+  if proj_dir.exists():
+    raise ValueError(f"Join project '{proj_dir}' already exists.")
+
+  try:
+    os.mkdir(proj_dir)
+    os.chdir(proj_dir)
+
+    # create directories
+    for d in ['.log', 'output', 'code', 'analysis', 'public']:
+      os.mkdir(d)
+
+    # copy workflowr scaffold from newproj_files (reuse as-is)
+    src_dir = sc_dir / "resources" / "newproj_files"
+    f_ls  = ['_workflowr.yml', '.gitignore', '.gitattributes',
+             '_site.yml', 'custom.css', 'about.Rmd', 'index.Rmd',
+             'license.Rmd', '.nojekyll']
+    loc_ls = ['.', '.', '.', 'analysis', 'analysis', 'analysis',
+              'analysis', 'analysis', 'public']
+    for f, l in zip(f_ls, loc_ls):
+      subprocess.call(['cp', str(src_dir / f), str(proj_dir / l / f)])
+
+    # patch _site.yml
+    site_f = proj_dir / 'analysis' / '_site.yml'
+    site_f.write_text(site_f.read_text().replace('proj_template', name))
+
+    # copy .Rproj
+    subprocess.call(['cp', str(src_dir / 'proj_template.Rproj'),
+                     str(proj_dir / (name + '.Rproj'))])
+
+    # write .Rprofile (same as newproj)
+    rprofile_txt = """## This makes sure that R loads the workflowr package
+    ## automatically, every time the project is loaded
+    if (requireNamespace("workflowr", quietly = TRUE)) {
+    message("Loading .Rprofile for the current workflowr project")
+    library("workflowr")
+    } else {
+    message("workflowr package not installed, please run install.packages(\'workflowr\') to use the workflowr functions")
+    }
+    """
+    (proj_dir / '.Rprofile').write_text(textwrap.dedent(rprofile_txt))
+
+    print(f"Created join project : {proj_dir}")
+
+    if create_config:
+      # ---- best-effort: read setup config for user info ----
+      from datetime import date
+      today      = date.today()
+      date_stamp = today.strftime('%Y-%m-%d')
+      your_name  = ''
+      affiliation = ''
+      scdata_dir = os.getenv('SCPROCESS_DATA_DIR', '')
+      if scdata_dir:
+        setup_f = Path(scdata_dir) / 'scprocess_setup.yaml'
+        if setup_f.exists():
+          try:
+            with open(setup_f) as _f:
+              _setup = yaml.safe_load(_f)
+            your_name   = _setup.get('user', {}).get('your_name',   '')
+            affiliation = _setup.get('user', {}).get('affiliation', '')
+          except Exception:
+            pass
+
+      # ---- parse -p project configs ----
+      project_entries = {}  # full_tag -> abs config path
+      ref_txome = ''
+      for cfg_path in (project_configs or []):
+        cfg_path = Path(cfg_path).resolve()
+        with open(cfg_path) as _f:
+          proj_cfg = yaml.safe_load(_f)
+        full_tag  = proj_cfg['project']['full_tag']
+        proj_ref  = proj_cfg['project'].get('ref_txome', '')
+        if full_tag in project_entries:
+          raise ValueError(
+            f"Two project configs share the same full_tag '{full_tag}'. "
+            f"Each project must have a unique full_tag.")
+        if ref_txome == '':
+          ref_txome = proj_ref
+        elif proj_ref and proj_ref != ref_txome:
+          print(f"Warning: project '{full_tag}' has ref_txome='{proj_ref}', "
+                f"but first project has ref_txome='{ref_txome}'. "
+                f"Using '{ref_txome}' in join.yaml — edit if needed.")
+        project_entries[full_tag] = str(cfg_path)
+
+      if project_entries:
+        projects_block = '\n'.join(
+          f'  {pid}:\n    config: {cfg}'
+          for pid, cfg in project_entries.items()
+        )
+      else:
+        projects_block = (
+          '  project_a:\n    config: /path/to/config-a.yaml\n'
+          '  project_b:\n    config: /path/to/config-b.yaml'
+        )
+
+      # ---- write join-{name}.yaml ----
+      join_yaml_txt = (
+        f"join:\n"
+        f"  name: {name}\n"
+        f"  proj_dir: {proj_dir}\n"
+        f'  date_stamp: "{date_stamp}"\n'
+        f"  ref_txome: {ref_txome}\n"
+        f"  your_name: {your_name}\n"
+        f"  affiliation: {affiliation}\n"
+        f"projects:\n"
+        f"{projects_block}\n"
+      )
+      join_yaml_f = proj_dir / f"join-{name}.yaml"
+      join_yaml_f.write_text(join_yaml_txt)
+
+      print(f"Edit join config     : {join_yaml_f}")
+      print(f"Run pipeline         : scprocess join {join_yaml_f}")
+
+  except Exception as e:
+    if proj_dir.exists():
+      print(f"Error encountered. Cleaning up directory: {proj_dir}")
+      shutil.rmtree(proj_dir)
+    raise e
+  return
+
+
 # scprocess run
-def run_scprocess(configfile, snakefile, rule, extraargs, doindex, dryrun):
+def run_scprocess(configfile, snakefile, rule, extraargs, doindex, dryrun, zoom_name=None):
   print('doing some checks on inputs')
 
   # housekeeping
   config_path   = pathlib.Path(configfile).resolve()
-  scprocess_dir = pathlib.Path(__file__).parent
-  os.chdir(scprocess_dir)
+  scprocess_dir = pathlib.Path(__file__).resolve().parent
 
   # do some checks
   scdata_dir, extraargs, setup_cfg = scprocess_utils.check_setup_before_running_scprocess(scprocess_dir, extraargs)
-  lm_f          = scprocess_dir / "resources/snakemake/resources_lm_params_2025-12-16.csv"
 
   # get validated config
   with open(config_path, "r") as f:
@@ -335,16 +525,25 @@ def run_scprocess(configfile, snakefile, rule, extraargs, doindex, dryrun):
       extraargs.append(str(cluster_log_dir))
    
   # get lists of parameters
-  RUN_PARAMS, _       = scprocess_utils.get_run_parameters(config, scdata_dir)
+  LIB_PARAMS, LIB_VAR = scprocess_utils.get_lib_parameters(config, scdata_dir)
+  LIBS                = list(LIB_PARAMS.keys())
+  RUN_PARAMS, _      = scprocess_utils.get_run_parameters(config, scdata_dir, LIB_VAR, LIBS)
   RUNS                = list(RUN_PARAMS.keys())
   BATCH_PARAMS, BATCH_VAR, SAMPLES = scprocess_utils.get_batch_parameters(config, RUNS, scdata_dir)
   BATCHES             = list(BATCH_PARAMS.keys())
-  _                   = scprocess_utils.prep_resource_params(config, schema_f, lm_f, RUN_PARAMS, BATCHES)
-  _, _                = scprocess_utils.get_runs_to_batches(config, RUNS, BATCHES, BATCH_VAR)
+  _                   = scprocess_utils.prep_resource_params(config, scprocess_dir, LIB_PARAMS, BATCHES)
+  _, _, _             = scprocess_utils.get_runs_to_batches(config, RUNS, BATCHES, BATCH_VAR, LIBS)
   _                   = scprocess_utils.get_labeller_parameters(config, schema_f, scdata_dir)
+  _                   = scprocess_utils.get_train_xgboost_parameters(config, schema_f)
 
   # check config is ok for the rule we want to run
   scprocess_utils.check_config_ok_for_rule(config, rule)
+
+  # check a requested zoom exists before launching Snakemake
+  if zoom_name is not None:
+    zoom_schema_f = scprocess_dir / "resources/schemas/zoom.schema.json"
+    zoom_params   = scprocess_utils.get_zoom_parameters(config, zoom_schema_f, scdata_dir)
+    scprocess_utils.get_zooms_to_run(zoom_params, zoom_name)
 
   # print which files will be processed
   print("starting scprocess")
@@ -356,30 +555,115 @@ def run_scprocess(configfile, snakefile, rule, extraargs, doindex, dryrun):
     "--snakefile", str(snakefile),
     "--configfile", str(config_path),
     "--config", f"scprocess_dir={str(scprocess_dir)}",
+    *([f"zoom_name={zoom_name}"] if zoom_name is not None else []),
     "--rerun-triggers", "mtime", "params", "--rerun-incomplete",
     "--show-failed-logs", "--printshellcmds", 
     "--software-deployment-method", "conda",
     "--use-apptainer", "--apptainer-args", f"--cleanenv --nv --bind /tmp,{config['project']['proj_dir']}",
     *extraargs,
-    rule]
-  
+    *(rule if isinstance(rule, list) else [rule])]
+
   cmd_str      = " ".join(map(shlex.quote, map(str, cmd_list)))
   strip_colors = "sed 's/\\x1b\\[[0-9;]*[a-zA-Z]//g'"
-  final_cmd    = f"script -q -e -c {shlex.quote(cmd_str)} /dev/null | tee /dev/stderr | {strip_colors} >> {log_f}"
-  
-  print(f"snakemake command:\n{cmd_str}")
-  print(f"Logging progress to: {log_f}")
-  subprocess.run(final_cmd, check=True, shell = True, env = _clean_conda_env())
-  
+  final_cmd    = f"set -o pipefail; script -q -e -c {shlex.quote(cmd_str)} /dev/null | tee /dev/stderr | {strip_colors} >> {log_f}"
+
+  print(f"\nsnakemake command:\n{cmd_str}")
+  print(f"\nlogging progress to: {log_f}")
+  conda_prefix = scprocess_utils.get_conda_prefix(setup_cfg)
+  result = subprocess.run(final_cmd, shell = True, env = _clean_conda_env(conda_prefix),
+    executable='/bin/bash', cwd=proj_dir)
+
+  if result.returncode != 0:
+    sys.exit(result.returncode)
 
   # render index if requested
   if doindex:
-    _render_index(scprocess_dir, config, config_path)
- 
+    _render_index(scprocess_dir, config, setup_cfg, config_path)
+
   return
 
 
-def _render_index(scprocess_dir, config, config_path):
+def run_join_zooms(configfile, sc_dir, extraargs, dryrun, zoom_name=None, rule='all'):
+  """Run all joined zooms, or only zoom_name, sequentially with the parent's profile.
+
+  rule is 'all' for the zoom workflow or 'configure_shiny_app' for its Shiny app.
+  """
+  with open(configfile) as fh:
+    config = yaml.safe_load(fh)
+  specs = scprocess_utils.get_join_zoom_specs(config, sc_dir)
+  names = scprocess_utils.get_zooms_to_run(specs, zoom_name)
+  for name in names:
+    print(f'Joined zoom: {name}', flush=True)
+    run_join(configfile, sc_dir, extraargs.copy(), dryrun, rule=rule, zoom_name=name)
+
+
+def run_join(configfile, sc_dir, extraargs, dryrun, rule="all", zoom_name=None):
+  """Run the scprocess join workflow from a join.yaml config."""
+  config_path   = pathlib.Path(configfile).resolve()
+  scprocess_dir = pathlib.Path(__file__).resolve().parent
+
+  scdata_dir, extraargs, setup_cfg = scprocess_utils.check_setup_before_running_scprocess(scprocess_dir, extraargs)
+
+  # The workflow applies schema defaults and then validates the join config.
+  # Do not validate the raw YAML here as well: partial optional sections rely on
+  # those defaults (for example integration.int_paga_cl_res).
+  with open(config_path) as f:
+    config = yaml.safe_load(f)
+
+  join_dir = pathlib.Path(config['join']['proj_dir'])
+  log_dir  = join_dir / ".log/scprocess"
+  log_f, log_header = _get_main_log(config_path, log_dir, dryrun)
+  with open(log_f, 'a') as f:
+    f.write(log_header)
+
+  # change cluster log dir if slurm
+  if 'profile_dir' in setup_cfg['user']:
+    profile_f = setup_cfg['user']['profile_dir'] / 'config.yaml'
+    with open(profile_f) as f:
+      profile = yaml.safe_load(f)
+    if profile.get('executor') == 'slurm':
+      cluster_log_dir = join_dir / '.log/cluster'
+      os.makedirs(cluster_log_dir, exist_ok=True)
+      extraargs.append('--slurm-logdir')
+      extraargs.append(str(cluster_log_dir))
+
+  # check config is ok for the rule we want to run
+  scprocess_utils.check_config_ok_for_rule(config, rule)
+
+  if dryrun:
+    extraargs.append('-np')
+
+  if rule == "configure_shiny_app":
+    snakefile = scprocess_dir / "rules/shiny.smk"
+  elif zoom_name is not None:
+    snakefile = scprocess_dir / "rules/join_zoom.smk"
+  else:
+    snakefile = scprocess_dir / "rules/join.smk"
+  cmd_list  = ["snakemake",
+    "--snakefile",  str(snakefile),
+    "--configfile", str(config_path),
+    "--config",     f"scprocess_dir={str(scprocess_dir)}",
+    *([f"join_zoom_name={zoom_name}"] if zoom_name is not None else []),
+    "--rerun-triggers", "mtime", "params", "--rerun-incomplete",
+    "--show-failed-logs", "--printshellcmds",
+    "--software-deployment-method", "conda",
+    *extraargs,
+    rule]
+
+  cmd_str      = " ".join(map(shlex.quote, map(str, cmd_list)))
+  strip_colors = "sed 's/\\x1b\\[[0-9;]*[a-zA-Z]//g'"
+  final_cmd    = f"set -o pipefail; script -q -e -c {shlex.quote(cmd_str)} /dev/null | tee /dev/stderr | {strip_colors} >> {log_f}"
+
+  print(f"snakemake command:\n{cmd_str}")
+  print(f"Logging progress to: {log_f}")
+  conda_prefix = scprocess_utils.get_conda_prefix(setup_cfg)
+  result = subprocess.run(final_cmd, shell=True, env=_clean_conda_env(conda_prefix),
+    executable='/bin/bash', cwd=join_dir)
+  if result.returncode != 0:
+    sys.exit(result.returncode)
+
+
+def _render_index(scprocess_dir, config, setup_cfg, config_path):
   # 1. Locate the template and script
   template_f    = (scprocess_dir / "resources/rmd_templates/index.Rmd.template").resolve()
   render_script = scprocess_dir / "scripts/render_htmls.R"
@@ -446,19 +730,23 @@ def _render_index(scprocess_dir, config, config_path):
   """
 
   # get env
-  rlibs_f     = scprocess_dir / 'envs/rlibs.yaml'
-  env_path    = _find_env_path_from_yaml(scprocess_dir, rlibs_f)  
+  rlibs_f     = scprocess_dir / 'envs/rlibs/rlibs.yaml'
+  env_path    = _find_env_path_from_yaml(scprocess_dir, setup_cfg, rlibs_f)  
   if not env_path:
     raise RuntimeError("Could not find a Snakemake conda environment matching rlibs. "
       "Has the pipeline run successfully at least once?")
 
   # actually do it
-  print(f"rendering html index")  
+  print(f"rendering html index")
+  conda_prefix = scprocess_utils.get_conda_prefix(setup_cfg)
   cmd = [
-    "conda", "run", "--prefix", env_path,
+    "conda", "run", "--prefix", str(env_path),
     "Rscript", "--vanilla", "-e", r_code
   ]
-  return subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+  result = subprocess.run(cmd, capture_output=True, text=True, env=_clean_conda_env(conda_prefix))
+  if result.returncode != 0:
+    print(f"Warning: render_index failed (non-fatal):\n{result.stderr}", file=sys.stderr)
+  return result
 
 
 def _get_main_log(config_path, log_dir, dryrun):
@@ -471,49 +759,103 @@ def _get_main_log(config_path, log_dir, dryrun):
   log_f       = 'scprocess_dry_run.log' if dryrun else f"scprocess_run_{timestamp}.log"
   log_full_f  = log_dir /  log_f
   
-  # get git tag
-  git_version = subprocess.check_output(
-    ["git", "describe", "--tags", "--always", "--dirty"],
-    stderr=subprocess.DEVNULL
-  ).decode("utf-8").strip()
-      
+  # identify the scprocess code used, not the git repo of the current directory
+  git_version, git_commit = _get_scprocess_git_identity()
+
   log_header = (
       f"\n{'='*60}\n"
       f"RUN START:    {timestamp}\n"
       f"GIT VERSION:  {git_version}\n"
+      f"GIT COMMIT:   {git_commit}\n"
       f"CONFIG:       {config_path}\n"
       f"{'='*60}\n\n\n\n"
   )
 
   return log_full_f, log_header
 
-def _find_env_path_from_yaml(scprocess_dir, source_yaml):
-  conda_dir   = scprocess_dir / ".snakemake" / "conda"
+
+def _get_scprocess_git_identity():
+  """Return git describe output and full commit SHA for this scprocess checkout.
+
+  Runs git in the directory containing this file, so a project or join that is
+  itself a git (e.g. workflowr) repository does not change the result.
+  """
+  scprocess_dir = pathlib.Path(__file__).resolve().parent
+  git_version = subprocess.check_output(
+    ["git", "-C", str(scprocess_dir), "describe", "--tags", "--always", "--dirty"],
+    stderr=subprocess.DEVNULL
+  ).decode("utf-8").strip()
+  git_commit  = subprocess.check_output(
+    ["git", "-C", str(scprocess_dir), "rev-parse", "HEAD"],
+    stderr=subprocess.DEVNULL
+  ).decode("utf-8").strip()
+
+  return git_version, git_commit
+
+
+def _find_env_path_from_yaml(scprocess_dir, setup_cfg, source_yaml):
+  # conda_dir   = scprocess_dir / ".snakemake" / "conda"
+  conda_prefix = scprocess_utils.get_conda_prefix(setup_cfg)
+  if conda_prefix:
+    conda_dir = Path(conda_prefix)
+  else:
+    profile_name = "default"
+    profile_dir = setup_cfg['user'].get('profile_dir', [])
+    if profile_dir:
+      profile_name = profile_dir.name
+    conda_dir = _get_conda_prefix(profile_name)
   source_yaml = source_yaml.resolve()
 
   if not os.path.exists(conda_dir):
     return None
 
-  # Look for all .yaml files in the snakemake conda folder
+  # When a matching <name>.<platform>.pin.txt sits next to the yaml, Snakemake
+  # builds the env from that pin file instead and stores a ".pin.txt" copy
+  # (not ".yaml") alongside the built env. Match against either spec type.
+  source_specs = [(".yaml", source_yaml)]
+  for pin_file in sorted(source_yaml.parent.glob(f"{source_yaml.stem}.*.pin.txt")):
+    source_specs.append((".pin.txt", pin_file.resolve()))
+
+  # Look for all matching spec files in the snakemake conda folder
   for f in os.listdir(conda_dir):
-    if f.endswith(".yaml"):
-      potential_match = conda_dir / f
-      
-      # Compare the content of your rlibs.yaml with Snakemake's copy
-      if filecmp.cmp(source_yaml, potential_match, shallow=False):
-        # The env directory is the filename minus the ".yaml" extension
-        env_path = conda_dir / f.replace(".yaml", "")
-        if env_path.is_dir():
-          return env_path
+    for suffix, source_f in source_specs:
+      if f.endswith(suffix):
+        potential_match = conda_dir / f
+
+        # Compare the content of your spec file with Snakemake's copy
+        if filecmp.cmp(source_f, potential_match, shallow=False):
+          # The env directory is the filename minus the spec suffix
+          env_path = conda_dir / f[: -len(suffix)]
+          if env_path.is_dir():
+            return env_path
 
   return None
+
+
+def _get_conda_prefix(profile_name="default"):
+  # Common locations for snakemake profiles
+  search_paths = [
+    Path.home() / ".config/snakemake" / profile_name / "config.yaml",
+    Path("/etc/snakemake") / profile_name / "config.yaml",
+  ]
+
+  for p in search_paths:
+    if p.exists():
+      with open(p, "r") as f:
+        profile_config = yaml.safe_load(f)
+        # Return the prefix if defined in the yaml
+        if "conda-prefix" in profile_config:
+            return Path(profile_config["conda-prefix"])
+    
+    # Fallback to local project directory
+  return Path.cwd() / ".snakemake" / "conda"
 
 
 # scprocess plotknee
 def plot_interactive_knee(config_f, knee_f, sample):
   # check we can find the file
-  if args.kneefile:
-    knee_f      = pathlib.Path(args.kneefile)
+  if knee_f:
+    knee_f      = pathlib.Path(knee_f)
     if not knee_f.is_file():
       raise FileNotFoundError(f"Specified knee file doesn't exist. Check for typos, but", 
         " if the file doesn't exist you can generate the file by running the rule 'mapping'")
@@ -576,16 +918,10 @@ def plot_interactive_knee(config_f, knee_f, sample):
   print(f"interactive knee plot saved here:\n  {plot_f}")
 
 
-def show_version_and_hpc_info(sc_dir):
+def show_version_and_hpc_info():
   """Display scprocess version and HPC configuration details."""
-  # Get version
-  version_f   = sc_dir / "VERSION"
-  version     = "unknown"
-  if version_f.exists():
-    with open(version_f, "r") as f:
-      version = f.read().strip()
-  
-  print(f"\nscprocess version: {version}")
+  git_version, _ = _get_scprocess_git_identity()
+  print(f"\nscprocess version: {git_version}")
   
   # Get HPC information from scprocess_setup.yaml if available
   scdata_dir  = os.getenv('SCPROCESS_DATA_DIR')
@@ -611,12 +947,14 @@ def show_version_and_hpc_info(sc_dir):
       if user_info.get('affiliation'):
         print(f"  Affiliation: {user_info['affiliation']}")
   
-      if user_info.get('profile'):
+      profile_template = user_info.get('profile_template', user_info.get('profile'))
+      if profile_template:
         print("\nHPC Configuration:")
-        profile_name = user_info['profile']
+        profile_name = user_info.get('profile_name', profile_template)
         print(f"  Profile: {profile_name}")
+        print(f"  Template: {profile_template}")
         # Try to display profile config details
-        profile_f = sc_dir / 'profiles' / profile_name / 'config.yaml'
+        profile_f = pathlib.Path(scdata_dir) / 'profiles' / profile_name / 'config.yaml'
         if profile_f.exists():
           with open(profile_f, "r") as f:
             profile_cfg = yaml.safe_load(f)
@@ -624,6 +962,8 @@ def show_version_and_hpc_info(sc_dir):
             print(f"  Location: {profile_f}")
             if profile_cfg.get('executor'):
               print(f"  Executor: {profile_cfg['executor']}")
+        else:
+          print(f"  Location: {profile_f} (not initialized)")
       
     else:
       print("  No user information configured")
@@ -635,12 +975,12 @@ def show_version_and_hpc_info(sc_dir):
       ref_txomes = setup_cfg['ref_txomes']
       if ref_txomes.get('tenx'):
         print(f"  10x:")
-        for ref_txomes in ref_txomes['tenx']:
-          print(f"    - {ref_txomes['name']}")
+        for txome in ref_txomes['tenx']:
+          print(f"    - {txome['name']}")
       if ref_txomes.get('custom'):
         print(f"  custom:")
-        for ref_txomes in ref_txomes['custom']:
-          print(f"    - {ref_txomes['name']}")
+        for txome in ref_txomes['custom']:
+          print(f"    - {txome['name']}")
     
   except Exception as e:
     print(f"\nWarning: Could not read HPC configuration: {e}")
@@ -670,6 +1010,11 @@ if __name__ == '__main__':
       Extra snakamake arguments. Must be provided within quotes and use an equals sign.
       For example, to have a dryrun: -E="-n"
       ''')
+  setup_prsr.add_argument("--create-envs", action="store_true",
+    help = '''
+      Only create the conda environments used by scprocess workflows, without
+      downloading or building any reference data.
+      ''')
 
   # subparser for the 'plotknee' subcommand
   newprj_prsr = subparsers.add_parser('newproj', help="create new project folder with structure that scprocess expects")
@@ -678,8 +1023,19 @@ if __name__ == '__main__':
   newprj_prsr.add_argument('name', type=str, help="Name of the project")
   newprj_prsr.add_argument('-w', '--where', type=str, default=os.getcwd(), help="Where to create the project (default: current directory)")
   newprj_prsr.add_argument('-s', '--sub', action='store_true', help="Create data/fastqs and data/metadata subdirectories")
-  newprj_prsr.add_argument('-c', '--config', type=str, choices = ["sc", "sn", "multiplex"], nargs="+",
-    help="Create a blank config.yml file with required scprocess parameters. Users must specify at least one option from: sc (single cell); sn (single nuclei); multiplex.")
+  newprj_prsr.add_argument('-c', '--config', type=str, choices = ["sc", "sn", "multiplex", "flex"], nargs="+",
+    help="Create a blank config.yml file with required scprocess parameters. Users must specify at least one option from: sc (single cell); sn (single nuclei); multiplex. Optionally add: flex (10x Flex chemistry; sets tenx_assay_type: flex and probe_set instead of ref_txome; if combined with multiplex, sets demux_type: flex).")
+
+  # subparser for the 'newjoin' subcommand
+  newjoin_prsr = subparsers.add_parser('newjoin',
+    help="create a new join project folder with workflowr scaffold and pre-filled join.yaml")
+  newjoin_prsr.add_argument('name', type=str, help="Name of the join")
+  newjoin_prsr.add_argument('-w', '--where', type=str, default=os.getcwd(),
+    help="Where to create the join project (default: current directory)")
+  newjoin_prsr.add_argument('-c', '--config', action='store_true',
+    help="Generate a template join config YAML file")
+  newjoin_prsr.add_argument('-p', '--projects', type=str, nargs='*', default=[],
+    help="Paths to existing project config files to pre-populate the projects: block (requires -c)")
 
   # subparser for the 'run' subcommand
   run_prsr    = subparsers.add_parser('run', help="run scprocess")
@@ -689,11 +1045,16 @@ if __name__ == '__main__':
     help = "Required. YAML file specifying what you want to run, and any non-default parameters")
   run_prsr.add_argument("-r", "--rule", type = str, default = "all",
     choices = [
-        "all", "mapping", "ambient", "demux", "qc", "hvg", "integration", "marker_genes", "label_celltypes", "zoom"
+        "all", "mapping", "ambient", "demux", "qc", "hvg", "cell_cycle", "integration", "marker_genes", "label_celltypes", "train_xgboost", "zoom", "shiny"
         ],
     help = '''
       Leave empty to run the whole workflow, or alternatively select the rule you want to run.
       ''')
+  run_prsr.add_argument("--zoom", type = str, default = None, metavar = "ZOOM_NAME",
+    help = ("Used with -r zoom, -r shiny or -r train_xgboost. Pass a zoom (subclustering) name, "
+            "e.g. --zoom immune_cells, or 'all' (not for -r train_xgboost, which trains one "
+            "classifier at a time). Without --zoom, -r zoom runs every zoom, while -r shiny "
+            "and -r train_xgboost target the main project."))
   run_prsr.add_argument("-n", "--dry-run", action="store_true", 
     help = '''
       "Dry run" execution, i.e. snakemake will print out what it would do, but not actually do it.
@@ -709,11 +1070,6 @@ if __name__ == '__main__':
       may be locked. If you get an error message saying that it is locked, use this
       option to unlock it, then run scprocess as normal.
       ''')
-  run_prsr.add_argument("--create-envs", action="store_true",
-    help = '''
-      Only create the conda environments needed for the workflow, without
-      running any rules.
-      ''')
   run_prsr.add_argument("--noindex", action='store_true', help = "")
 
   # subparser for the 'plotknee' subcommand
@@ -727,83 +1083,159 @@ if __name__ == '__main__':
   group.add_argument("-k", "--kneefile", type = str, default = None,
     help = "Path to knee file")
 
+  # subparser for the 'join' subcommand
+  join_prsr   = subparsers.add_parser('join', help="integrate outputs across multiple scprocess projects")
+  join_prsr.add_argument("configfile", type = str,
+    help = "Join config YAML (join.yaml) specifying projects to integrate.")
+  join_prsr.add_argument("-r", "--rule", type = str, default = "all",
+    choices = ["all", "label_celltypes", "train_xgboost", "shiny", "zoom"],
+    help = "Leave empty to run the whole workflow, or select a specific rule.")
+  join_prsr.add_argument('--zoom', type=str,
+    help=("Used with -r zoom or -r shiny. Pass a joined zoom name or 'all'. Without --zoom, "
+          "-r zoom runs every joined zoom, while -r shiny targets the parent join."))
+  join_prsr.add_argument("-n", "--dry-run", action = "store_true",
+    help = '"Dry run": show what Snakemake would do without executing.')
+  join_prsr.add_argument("--unlock", action = "store_true",
+    help = "Unlock the Snakemake directory if a previous run was interrupted.")
+  join_prsr.add_argument("-E", "--extraargs", action = "store", nargs = 1, type = str,
+    help = "Extra Snakemake arguments (quoted, using = syntax, e.g. -E=\"--quiet\").")
+
   # define scprocess directory
   sc_dir    = pathlib.Path(os.path.dirname(os.path.realpath(__file__)))
 
   # Parse the arguments
   args      = parser.parse_args()
 
-  # If no subcommand provided, show version and HPC info
-  if args.subcommand is None:
-    show_version_and_hpc_info(sc_dir)
-  
-  # create new project folder
-  elif args.subcommand == "setup":
-    # select snakefile corresponding to workflow
-    snakefile   = sc_dir / "rules/setup.smk"
+  try:
+    # If no subcommand provided, show version and HPC info
+    if args.subcommand is None:
+      show_version_and_hpc_info()
 
-    # sort out extra arguments
-    extraargs   = []
-    if args.extraargs:
-      extraargs.extend(shlex.split(args.extraargs[0]))
-    if args.dry_run:
-      extraargs.append("-np")
-    
-    # call bsub thing
-    run_setup(sc_dir, snakefile, args.rangerurl, args.dry_run, extraargs)
+    # create new project folder
+    elif args.subcommand == "setup":
+      # select snakefile corresponding to workflow
+      snakefile   = sc_dir / "rules/setup.smk"
 
-  elif args.subcommand == "newproj":
-    # make new project directory
-    if not args.config is None:
-       # check for presence of sc or sn
-      has_sc = "sc" in args.config
-      has_sn = "sn" in args.config
-        
-      if not (has_sc or has_sn):
-        raise ValueError("Error: When using --config/-c, you must specify either 'sc' (single cell) or 'sn' (single nucleus).")
-        
-      if has_sc and has_sn:
-        raise ValueError("Error: Please choose either 'sc' or 'sn', not both.")
-    
-    where_abs = os.path.abspath(args.where)
-    new_proj(sc_dir, args.name, where_abs, args.sub, args.config)
-
-  # run scprocess
-  elif args.subcommand == "run":
-    # set default rule to all
-    if args.rule == "":
-      rule    = "all"
-    else:
-      rule    = args.rule
-    
-    # select snakefile corresponding to workflow
-    if rule == "zoom":
-      snakefile = sc_dir / "rules/zoom.smk"
-    else:
-      snakefile = sc_dir / "rules/scprocess.smk"
-
-    # sort out extra arguments
-    extraargs   = []
-    noindex     = args.noindex
-    doindex     = (not noindex) and (not args.dry_run) and (not args.unlock) and (not args.create_envs)
-    if args.unlock:
-      extraargs.append("--unlock")
-    else:
-      if args.create_envs:
-        extraargs.append("--conda-create-envs-only")
+      # sort out extra arguments
+      extraargs   = []
       if args.extraargs:
         extraargs.extend(shlex.split(args.extraargs[0]))
       if args.dry_run:
         extraargs.append("-np")
-    
-    # call bsub thing
-    run_scprocess(args.configfile, snakefile, rule, extraargs, doindex, args.dry_run)
-  
-  # plot knee for selected sample
-  elif args.subcommand == 'plotknee':
-    # call function
-    plot_interactive_knee(args.configfile, args.kneefile, args.sample)
 
-  else:
-    # if no arguments are provided at all, print the help message
-    parser.print_help()
+      # call bsub thing
+      run_setup(sc_dir, snakefile, args.rangerurl, args.dry_run, extraargs, args.create_envs)
+
+    elif args.subcommand == "newproj":
+      # make new project directory
+      if not args.config is None:
+         # check for presence of sc or sn
+        has_sc = "sc" in args.config
+        has_sn = "sn" in args.config
+
+        if not (has_sc or has_sn):
+          raise ValueError("Error: When using --config/-c, you must specify either 'sc' (single cell) or 'sn' (single nucleus).")
+
+        if has_sc and has_sn:
+          raise ValueError("Error: Please choose either 'sc' or 'sn', not both.")
+
+      where_abs = os.path.abspath(args.where)
+      new_proj(sc_dir, args.name, where_abs, args.sub, args.config)
+
+    elif args.subcommand == "newjoin":
+      where_abs = os.path.abspath(args.where)
+      new_join(sc_dir, args.name, where_abs, args.config, args.projects or [])
+
+    # run scprocess
+    elif args.subcommand == "run":
+      # set default rule to all
+      if args.rule == "":
+        rule    = "all"
+      else:
+        rule    = args.rule
+
+      # --zoom selects a zoom only for rules with zoom outputs
+      if args.zoom is not None and rule not in ('zoom', 'shiny', 'train_xgboost'):
+        raise ValueError('--zoom requires -r zoom, -r shiny or -r train_xgboost')
+
+      # select snakefile corresponding to workflow
+      if rule == "zoom" or (rule == "train_xgboost" and args.zoom is not None):
+        snakefile = sc_dir / "rules/zoom.smk"
+      elif rule == "shiny":
+        snakefile = sc_dir / "rules/shiny.smk"
+      else:
+        snakefile = sc_dir / "rules/scprocess.smk"
+
+      # sort out extra arguments
+      extraargs   = []
+      noindex     = args.noindex
+      doindex     = (not noindex) and (not args.dry_run) and (not args.unlock)
+      if args.unlock:
+        extraargs.append("--unlock")
+      else:
+        if args.extraargs:
+          extraargs.extend(shlex.split(args.extraargs[0]))
+        if args.dry_run:
+          extraargs.append("-np")
+
+      # for shiny, resolve targets via helper
+      if rule == "shiny":
+        config_path = pathlib.Path(args.configfile).resolve()
+        with open(config_path, "r") as f:
+          config = yaml.safe_load(f)
+        scdata_dir, _, _ = scprocess_utils.check_setup_before_running_scprocess(sc_dir, extraargs.copy())
+        targets, _ = scprocess_utils.get_shiny_targets(config, sc_dir, scdata_dir, args.dry_run, zoom_name=args.zoom)
+        rule = targets[0]
+
+      # for train_xgboost with --zoom, resolve targets via helper
+      if rule == "train_xgboost" and args.zoom is not None:
+        config_path = pathlib.Path(args.configfile).resolve()
+        with open(config_path, "r") as f:
+          config = yaml.safe_load(f)
+        scdata_dir, _, _ = scprocess_utils.check_setup_before_running_scprocess(sc_dir, extraargs.copy())
+        targets, _ = scprocess_utils.get_train_xgboost_targets(config, sc_dir, scdata_dir, zoom_name=args.zoom)
+        rule = targets
+
+      # call bsub thing; -r zoom --zoom NAME restricts zoom.smk to that zoom
+      zoom_name = args.zoom if args.rule == "zoom" else None
+      run_scprocess(args.configfile, snakefile, rule, extraargs, doindex, args.dry_run, zoom_name)
+
+    # plot knee for selected sample
+    elif args.subcommand == 'plotknee':
+      # call function
+      plot_interactive_knee(args.configfile, args.kneefile, args.sample)
+
+    # run join workflow
+    elif args.subcommand == 'join':
+      extraargs = []
+      if args.unlock:
+        extraargs.append("--unlock")
+      elif args.extraargs:
+        extraargs.extend(shlex.split(args.extraargs[0]))
+
+      # joined zooms do not support label_celltypes or train_xgboost sections
+      if args.zoom is not None and args.rule not in ('zoom', 'shiny'):
+        raise ValueError('--zoom requires -r zoom or -r shiny; '
+          'joined zooms do not support label_celltypes or train_xgboost')
+      if args.rule == 'zoom':
+        run_join_zooms(args.configfile, sc_dir, extraargs, args.dry_run, zoom_name=args.zoom)
+      elif args.rule == 'shiny' and args.zoom is not None:
+        run_join_zooms(args.configfile, sc_dir, extraargs, args.dry_run,
+          zoom_name=args.zoom, rule='configure_shiny_app')
+      elif args.rule == "shiny":
+        config_path = pathlib.Path(args.configfile).resolve()
+        with open(config_path, "r") as f:
+          config = yaml.safe_load(f)
+        scdata_dir, _, _ = scprocess_utils.check_setup_before_running_scprocess(sc_dir, extraargs.copy())
+        targets, _ = scprocess_utils.get_shiny_targets(config, sc_dir, scdata_dir, args.dry_run)
+        run_join(args.configfile, sc_dir, extraargs, args.dry_run, rule=targets[0])
+      else:
+        run_join(args.configfile, sc_dir, extraargs, args.dry_run, rule=args.rule)
+
+    else:
+      # if no arguments are provided at all, print the help message
+      parser.print_help()
+
+  except (KeyError, ValueError, FileNotFoundError) as e:
+    print(f"Error: {e}", file=sys.stderr)
+    sys.exit(1)

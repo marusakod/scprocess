@@ -23,48 +23,35 @@ If you plan to use `CellBender` for ambient RNA correction, you will also need A
     ```bash
      git clone https://github.com/marusakod/scprocess.git
     ```
-  
-2.  Create a Conda environment:
-    
-    Navigate into the {{sc}} directory and create a Conda environment. Choose the appropriate command based on your operating environment (local machine, SLURM, or LSF cluster).
-    
-    === "local"
-        ```bash
-        conda env create -n scprocess -f envs/scprocess_local.yaml
-        ```
 
-    === "SLURM"
-        ```bash
-        conda env create -n scprocess -f envs/scprocess_slurm.yaml
-        ```
+2.  Add {{sc}} to your PATH.
 
-    === "LSF"
-        ```bash
-        conda env create -n scprocess -f envs/scprocess_lsf.yaml
-        ```
-
-    If you are using LSF or SLURM, remember to also review the [Cluster setup](#cluster-setup) section below.
-
-3.  Add {{sc}} to your PATH. 
-    
     Open your `~/.bashrc` file and add the following line:
 
     ```bash
     export PATH=/PATH/TO/YOUR/FOLDER/scprocess:${PATH}
     ```
-    
-    Verify the installation by:
 
-    * Reloading your `~/.bashrc` file: 
-      ```bash
-      source ~/.bashrc
-      ```
-    
-    * Activating the {{sc}} Conda environment and checking for help messages:
-      ```bash
-      conda activate scprocess
-      scprocess
-      ```
+    Then reload it:
+    ```bash
+    source ~/.bashrc
+    ```
+
+3.  Create the {{sc}} Conda environment:
+
+    Run `create_scprocess_env`, optionally naming your job scheduler (defaults to `local` if omitted):
+
+    ```bash
+    create_scprocess_env [local|slurm|lsf|pbs|sge|htcondor]
+    ```
+
+    If you are using a job scheduler, remember to also review the [Cluster setup](#cluster-setup) section below.
+
+    Verify the installation by activating the {{sc}} Conda environment and checking for help messages:
+    ```bash
+    conda activate scprocess
+    scprocess
+    ```
 
 
 ## {{sc}} data directory setup
@@ -94,10 +81,10 @@ If you plan to use `CellBender` for ambient RNA correction, you will also need A
       - name: mouse_2024 
     ```
 
-    This will ask the setup process to download and prepare the most recent pre-built [human](https://www.10xgenomics.com/support/software/cell-ranger/downloads#reference-downloads:~:text=Human%20reference%20(GRCh38)%20%2D%202024%2DA) and [mouse](https://www.10xgenomics.com/support/software/cell-ranger/downloads#reference-downloads:~:text=Mouse%20reference%20(GRCm39)%20%2D%202024%2DA) reference transcriptomes from 10x Genomics. `local_cores` should be specified if you're running {{sc}} locally. If you're running {{sc}} on a cluster you should use `profile` instead (see [Cluster setup](#cluster-setup) section bellow). For more information on how to structure the _scprocess_setup.yaml_ see the [`Reference`](reference.md#scprocess-setup) section.
+    This will ask the setup process to download and prepare the most recent pre-built [human](https://www.10xgenomics.com/support/software/cell-ranger/downloads#reference-downloads:~:text=Human%20reference%20(GRCh38)%20%2D%202024%2DA) and [mouse](https://www.10xgenomics.com/support/software/cell-ranger/downloads#reference-downloads:~:text=Mouse%20reference%20(GRCm39)%20%2D%202024%2DA) reference transcriptomes from 10x Genomics. `local_cores` should be specified if you're running {{sc}} locally. If you're running {{sc}} on a cluster you should use `profile_template` instead (see [Cluster setup](#cluster-setup) section bellow). For more information on how to structure the _scprocess_setup.yaml_ see the [`Reference`](reference.md#scprocess-setup) section.
 
     ??? tip "Save some space by removing the reference transcriptome used for the tutorial"
-        [Quick start tutorial](tutorial.md) section demonstrates how to run {{sc}} on example mouse datasets. In order for users to be able to follow the tutorial {{scsetup}} will automatically download the `mouse_2024` reference transcriptome. If you would like to remove it (after running the tutorial) use:
+        [Quick start tutorial](tutorial.md) section demonstrates how to run {{sc}} on example mouse datasets. In order for users to be able to follow the tutorial, {{scsetup}} will automatically download the `mouse_2024` reference transcriptome. If you would like to remove it (after running the tutorial) use:
     
         ```bash
         rm -rf $SCPROCESS_DATA_DIR/reference_transcriptomes/mouse_2024
@@ -107,7 +94,15 @@ If you plan to use `CellBender` for ambient RNA correction, you will also need A
     
         awk -F',' '$1 != "mouse_2024"' $SCPROCESS_DATA_DIR/index_parameters.csv > $SCPROCESS_DATA_DIR/temp.csv && mv $SCPROCESS_DATA_DIR/temp.csv $SCPROCESS_DATA_DIR/index_parameters.csv 
         ```
-    
+
+    To process 10x Flex data, {{sc}} requires a probe set index to be built during setup. Add a `probe_sets` section to your _scprocess_setup.yaml_ file listing the probe sets you need e.g.
+
+    ```yaml
+    probe_sets:
+      tenx:
+      - name: human_v1
+      - name: mouse_v1
+    ```
 
 4. Finish setting up the {{sc}} data directory:
 
@@ -116,32 +111,53 @@ If you plan to use `CellBender` for ambient RNA correction, you will also need A
     ```bash
     scprocess setup -c "https://cf.10xgenomics.com/releases/cell-exp/cellranger-10.0.0.tar.gz..." 
     ```
-     
     Note that {{sc}} only requires barcode whitelists from Cell Ranger, therefore the full Cell Ranger installation will not be retained after the setup process.
 
     Once the inital setup is complete, you do not need to provide the Cell Ranger link again i.e if you modify the _scprocess_setup.yaml_ file to add additional reference genomes, simply run {{scsetup}}.
 
+
 ## Cluster setup
 
-{{sc}} is intended to be used on a cluster with a job scheduler such as `SLURM` or `LSF` (although it will also work without a job scheduler). To set up a job scheduler in `Snakemake`, it is common to define a configuration profile with cluster settings e.g. resource allocation. {{sc}} comes with two predefined configuration profiles stored in the _profiles_ directory: _profiles/slurm_default_ and _profiles/lsf_default_ for `SLURM` and `LSF` respectively. 
+{{sc}} is intended to be used on a cluster with a job scheduler such as `SLURM` or `LSF` (although it will also work without a job scheduler). To set up a job scheduler in `Snakemake`, it is common to define a configuration profile with cluster settings e.g. resource allocation. {{sc}} comes with predefined configuration profile templates stored in the package _profiles_ directory. During setup, {{sc}} copies the selected template into `$SCPROCESS_DATA_DIR/profiles`, where it can be edited for your cluster.
 
-To use {{sc}} with a job scheduler, you need to add a `profile` parameter to your _scprocess_setup.yaml_ file:
+To use {{sc}} with a job scheduler, add a `profile_template` parameter to your _scprocess_setup.yaml_ file:
 
 === "SLURM"
     ```yaml
     user:
-      profile: slurm_default
+      profile_template: slurm_default
     ```
 === "LSF"
     ```yaml
     user:
-      profile: lsf_default
+      profile_template: lsf_default
+    ```
+=== "PBS"
+    ```yaml
+    user:
+      profile_template: pbs_default
+    ```
+=== "SGE"
+    ```yaml
+    user:
+      profile_template: sge_default
+    ```
+=== "HTCondor"
+    ```yaml
+    user:
+      profile_template: htcondor_default
     ```
 
-If you want to make a profile that is specific to your cluster, we recommend that you make a copy one of the default profile folders, e.g. to _profiles/slurm_my_cluster_, then edit the corresponding _config.yaml_ file. Once you are happy with it, edit the _scprocess_setup.yaml_ file to point to this profile like before, e.g. 
+The first {{scsetup}} run copies the template and exits before running Snakemake. Edit the copied `config.yaml`, then rerun {{scsetup}}.
+
+If you want the local profile to have a different name from the template, specify `profile_name`:
 
 ```yaml
 user:
-  profile: slurm_my_cluster
+  profile_template: slurm_default
+  profile_name: slurm_my_cluster
 ```
-{{scsetup}} and {{scrun}} will then run in cluster mode with the specifications in this profile.
+{{scsetup}} and {{scrun}} will then run in cluster mode with the active profile in `$SCPROCESS_DATA_DIR/profiles/slurm_my_cluster`.
+
+!!! note "Don't forget to add the -c flag to {{scsetup}} once the profile setup is complete"
+    The profile-copying run of {{scsetup}} does not need, and will ignore, the `-c`/`--rangerurl` flag described in [Installation](#installation). You only need to supply `-c`/`--rangerurl` starting with the next {{scsetup}} call, once your edited profile is in place.

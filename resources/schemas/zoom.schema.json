@@ -15,8 +15,17 @@
         "sel_labels":       { "type": "array", "items": { "type": "string" } },
         "labels_col":       { "type": "string" },
         "custom_labels_f":  { "type": "string" },
-        "save_subset_sces":    { "type": "boolean", "default": false },
-        "save_subset_anndata": { "type": "boolean", "default": true}
+        "exclude": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "sample_id": { "type": "array", "items": { "type": "string" } },
+            "pool_id":   { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "save_subset_sces":        { "type": "boolean", "default": false },
+        "save_subset_anndata":     { "type": "boolean", "default": true },
+        "save_cluster_names_file": { "type": "boolean", "default": false }
       },
       "allOf": [
         {
@@ -32,7 +41,7 @@
           "if": {"properties": {"labels_source": { "enum": ["celltypist", "scprocess"] } } },
           "then": {
             "allOf": [
-              { "required": ["model"] }, 
+              { "required": ["model"] },
               {"not": { "required": ["custom_labels_f"] }}
             ]
           }
@@ -45,6 +54,15 @@
               {"not": { "required": ["model"] }}
             ]
           }
+        },
+        {
+          "if": {
+            "required": ["save_cluster_names_file"],
+            "properties": {"save_cluster_names_file": { "const": true } }
+          },
+          "then": {
+            "properties": {"labels_source": { "enum": ["celltypist", "scprocess"] } }
+          }
         }
       ]
     },
@@ -52,7 +70,15 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "qc_min_cells":  { "type": "integer", "exclusiveMinimum": 0, "default": 10 }
+        "qc_min_cells":  { "type": "integer", "exclusiveMinimum": 0, "default": 10 },
+        "qc_min_counts": { "type": ["integer", "null"], "exclusiveMinimum": 0, "default": null },
+        "qc_max_counts": { "type": ["integer", "null"], "exclusiveMinimum": 0, "default": null },
+        "qc_min_feats":  { "type": ["integer", "null"], "exclusiveMinimum": 0, "default": null },
+        "qc_max_feats":  { "type": ["integer", "null"], "exclusiveMinimum": 0, "default": null },
+        "qc_min_mito":   { "type": ["number", "null"],  "minimum": 0, "maximum": 1, "default": null },
+        "qc_max_mito":   { "type": ["number", "null"],  "minimum": 0, "maximum": 1, "default": null },
+        "qc_min_splice": { "type": ["number", "null"],  "minimum": 0, "maximum": 1, "default": null },
+        "qc_max_splice": { "type": ["number", "null"],  "minimum": 0, "maximum": 1, "default": null }
       }
     },
     "pb_empties": {
@@ -71,7 +97,8 @@
         "hvg_n_hvgs":                 { "type": "integer", "default": 2000 },
         "hvg_chunk_size":             { "type": "integer", "default": 2000 },
         "hvg_exclude_ambient_genes":  { "type": "boolean", "default": true },
-        "hvg_exclude_from_file":      { "type": "string", "items": {"type": "string", "pattern": "^.+\\.csv$"} },
+        "hvg_exclude_from_file":      { "type": "string", "pattern": "^.+\\.csv$"},
+        "hvg_keep_ambient_from_file": { "type": "string", "pattern": "^.+\\.csv$"},
         "hvg_metadata_split_var":     { "type": ["string", "null"] }
       },
       "allOf": [
@@ -88,13 +115,18 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "int_pca_method":   { "type": "string", "enum": ["bpcells", "in_memory"], "default": "bpcells" },
         "int_use_gpu":      { "type": "boolean",  "default": true},
         "int_embedding":    { "type": "string", "enum": ["harmony", "pca"], "default": "harmony" },
         "int_theta":        { "type": "number", "default": 0.1 },
         "int_n_dims":       { "type": "integer", "default": 50 },
+        "int_umap_n_iter": { "type": "integer", "minimum": 1, "default": 2000 },
         "int_cl_method":    { "type": "string", "enum": ["leiden"], "default": "leiden"},
         "int_use_paga":     { "type": "boolean",  "default": true},
-        "int_paga_cl_res":  { "type": "number",   "default": 0.2},
+        "int_paga_cl_res":  { "type": "number",   "default": 2},
+        "int_cell_cycle_harmonics":    { "type": "integer", "enum": [1, 2], "default": 2, "x-default-requires": "int_cell_cycle_correction" },
+        "int_cell_cycle_ridge_lambda": { "type": "number", "minimum": 0, "default": 0.1, "x-default-requires": "int_cell_cycle_correction" },
+        "int_cell_cycle_correction": { "type": "string", "enum": ["within_sample", "global"] },
         "int_res_ls": {
           "type":     "array",
           "items":    { "type": "number" },
@@ -120,11 +152,12 @@
         "mkr_sel_res":      { "type": "number",   "default": 0.2 },
         "mkr_min_cl_size":  { "type": "integer",  "default": 100 },
         "mkr_min_cells":    { "type": "integer",  "default": 10 },
+        "mkr_dispersion_use_clusters": { "type": "boolean", "default": true },
         "mkr_not_ok_re":    { "type": "string",   "default": "(lincRNA|lncRNA|pseudogene|antisense)" },
         "mkr_min_cpm_mkr":  { "type": "integer",  "default": 50 },
         "mkr_min_cpm_go":   { "type": "integer",  "default": 1 },
         "mkr_max_zero_p":   { "type": "number",   "default": 0.5 },
-        "mkr_do_gsea":      { "type": "boolean",  "default": true }, 
+        "mkr_do_gsea":      { "type": "boolean",  "default": true },
         "mkr_gsea_cut":     { "type": "number",   "default": 0.1 },
         "mkr_gsea_var":     { "type": "string",   "default": "z_score", "enum": ["logFC", "z_score"] },
         "mkr_custom_genesets": {
@@ -136,6 +169,85 @@
               "name": { "type": "string", "pattern": "^[^,]*$" },
               "file": { "type": "string" }
             }
+          }
+        }
+      }
+    },
+    "train_xgboost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["annots_f"],
+      "properties": {
+        "annots_f": {"type": "string"},
+        "label_specs_f": {"type": ["string", "null"], "default": null},
+        "coarse_label_specs_f": {"type": ["string", "null"], "default": null},
+        "min_cells_per_label": {"type": "integer", "minimum": 1, "default": 20},
+        "min_cells_expressed": {"type": "integer", "minimum": 1, "default": 10},
+        "gene_exclude_re": {"type": ["string", "null"], "default": "(lincRNA|lncRNA|pseudogene|antisense)"},
+        "use_gpu": {"type": "boolean", "default": false},
+        "pass1_subsample": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.632},
+        "pass1_colsample_bytree": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.1},
+        "pass1_learning_rate": {"type": "number", "exclusiveMinimum": 0, "default": 0.1},
+        "pass1_nrounds": {"type": "integer", "minimum": 1, "default": 1000},
+        "pass1_early_stopping": {"type": "integer", "minimum": 1, "default": 10},
+        "pass2_colsample_bytree": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.5},
+        "pass2_learning_rate": {"type": "number", "exclusiveMinimum": 0, "default": 0.05},
+        "pass2_nrounds": {"type": "integer", "minimum": 1, "default": 2000},
+        "pass2_early_stopping": {"type": "integer", "minimum": 1, "default": 10},
+        "downsample_copies": {"type": "integer", "minimum": 0, "default": 0},
+        "downsample_min_umis": {"type": "integer", "minimum": 1, "default": 300},
+        "downsample_max_umis": {"type": "integer", "minimum": 2, "default": 3000},
+        "gain_threshold": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.9},
+        "min_genes": {"type": "integer", "minimum": 1, "default": 100},
+        "max_genes": {"type": "integer", "minimum": 1, "default": 5000},
+        "xgboost_tag": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$"},
+        "excluded_labels": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
+        "cluster_majority_vote_resolution": {"type": "number", "exclusiveMinimum": 0},
+        "cluster_majority_vote_min_purity": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.5},
+        "test_group_var": {"type": "string", "minLength": 1},
+        "test_groups": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
+        "validation_group_var": {"type": "string", "minLength": 1},
+        "validation_fraction": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "default": 0.2},
+        "validation_balancing_groups": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
+        "sampling_balancing_groups": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
+        "train_cells_per_label": {"type": "integer", "minimum": 1, "default": 2000},
+        "validation_cells_per_label": {"type": "integer", "minimum": 1, "default": 500}
+      },
+      "allOf": [{"if": {"required": ["test_group_var"]}, "then": {"required": ["test_groups"]}}, {"if": {"required": ["test_groups"]}, "then": {"required": ["test_group_var"]}}]
+    },
+    "shiny": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "app_title":      { "type": "string" },
+        "email":          { "type": "string" },
+        "keyword":        { "type": "string",  "default": "cells" },
+        "default_gene":   { "type": "string",  "default": "" },
+        "n_keep":         { "type": "integer", "exclusiveMinimum": 0, "default": 30000 },
+        "metadata_vars":  { "type": "array",  "items": { "type": "string" } },
+        "metadata_labels": { "type": "object", "additionalProperties": { "type": "string" } },
+        "metadata_combns": {
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "string" } }
+        },
+        "home_md":          { "type": "string" },
+        "annotation_csv":   { "type": "string" },
+        "cluster_palette":  { "type": "string" },
+        "metadata_palettes": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              { "type": "array", "items": { "type": "string" } },
+              { "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "palette":  { "type": "string" },
+                  "colours":  { "type": "array", "items": { "type": "string" } },
+                  "values":   { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            ]
           }
         }
       }

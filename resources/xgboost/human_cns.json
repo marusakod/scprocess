@@ -1,0 +1,18 @@
+{
+  "name": "human_cns",
+  "model_id": "human_cns-v1.1",
+  "reference": "human_2024",
+  "url": "https://zenodo.org/records/24904868/files/human_cns-v1.1.tar.gz",
+  "files": [
+    "human_cns_xgboost_model.json",
+    "human_cns_selected_genes.txt",
+    "human_cns_allowed_cls.csv",
+    "human_cns_label_specs.csv",
+    "human_cns_coarse_label_specs.csv"
+  ],
+  "n_classes": 32,
+  "n_genes": 3239,
+  "xgboost_version": "2.0.3",
+  "normalization": "log1p(10000 * counts / all-input-gene library size)",
+  "record_doi": "10.5281/zenodo.24904868"
+}

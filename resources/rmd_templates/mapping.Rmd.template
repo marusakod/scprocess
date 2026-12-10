@@ -37,13 +37,12 @@ s_lvls    =  "${runs_str}" %>%
 ```{r setup_input, include = FALSE}
 # files with barcode ranks and ambient parameters
 af_dir      = "${af_dir}"
-af_rna_dir  = "${af_rna_dir}"
 sample_var  = "${run_var}"
 n_cores     = ${threads}
 setDTthreads(n_cores)
 
 # define dirs and files
-rna_smpl_dirs = sprintf(paste0(af_dir, '/', 'af_%s', '/', af_rna_dir), s_lvls)
+rna_smpl_dirs = sprintf(paste0(af_dir, '/', 'af_%s', '/', '${af_rna_dir}'), s_lvls)
 rna_knee_fs = sapply(
   rna_smpl_dirs,
   function(d) list.files(d, pattern = 'knee_plot_data_(.+)_.*.csv.gz.*', recursive = FALSE, full.names = TRUE)
@@ -108,9 +107,8 @@ marg_h      = min((sample_n + 1) * violin_h, max_marg_h)
 For each sample, barcodes are ranked in descending order based on their library size (number of unique molecular identifiers (UMIs)).
 Typically, one can observe two plateaus in the barcode-rank curve: the first corresponds to droplets containing cells with high RNA content, while the second represents empty droplets containing ambient RNA. 
 Key transition points on the curve (shin and knee points), are annotated with horizontal lines.
-Two main parameters infered by `scprocess` based on transition points are `expected_cells` and `empty_plateau_middle`.
-`empty_plateau_middle` should extend a few thousand barcodes into the second plateau. 
-The absence of a clear empty plateau indicates poor sample quality due to ambient RNA contamination.
+Two main parameters inferred by `scprocess` based on transition points are `expected_cells` and `empty_plateau_middle`.
+`empty_plateau_middle` should extend a few thousand barcodes into the second plateau. The absence of a clear empty plateau indicates poor sample quality due to ambient RNA contamination.
 
 
 ### Ordered by slope ratio{.tabset}
@@ -127,7 +125,8 @@ for (i in 1:length(slope_ratio_split_l) ) {
   knee_fs = rna_knee_fs[samples]
   cat('#### ', name, '\n')
   suppressWarnings(print(plot_barcode_ranks_w_params(knee_fs, rna_knee_params_df, 
-    sample_var = sample_var, bender_priors_df = NULL)))
+    sample_var = sample_var, bender_priors_df = NULL,
+    n_slots = min(n_per_plot, sample_n))))
   cat('\n\n')
 }
 ```
@@ -145,13 +144,13 @@ for (i in 1:length(exp_tot_ratio_split_l) ) {
   knee_fs = rna_knee_fs[samples]
   cat('#### ', name, '\n')
   suppressWarnings(print(plot_barcode_ranks_w_params(knee_fs, rna_knee_params_df, 
-    sample_var = sample_var, bender_priors_df = NULL)))
+    sample_var = sample_var, bender_priors_df = NULL,
+    n_slots = min(n_per_plot, sample_n))))
   cat('\n\n')
 }
 ```
 
-
-### Dotplot with diagnotic ratios
+### Dotplot with diagnostic ratios
 
 Both the slope ratio and the expected cells to empty droplets ratio are displayed in a dot plot, where each dot represents a sample.
 Outliers are labeled with their corresponding `r sample_var` values.
@@ -160,6 +159,25 @@ Outliers are labeled with their corresponding `r sample_var` values.
 print(plot_amb_params_dotplot(rna_knee_params_df, sample_var = sample_var, scales = 'free'))
 ```
 
+### Pairwise coordinates of curve transition points {.tabset}
+
+Each panel below compares the two coordinates of the knee or shin points (library size or barcode rank) across all samples in the project (each dot is a sample).
+The faint grey ellipses outline where most samples cluster (they are left out when there are too few samples, or the samples are too similar, to draw one meaningfully).
+Any outlier samples should ideally be inspected in the barcode-rank curve.
+
+
+```{r landmark_custom_runs, include = FALSE}
+custom_mapping_runs = get_mapping_custom_runs("${custom_sample_params_f}", sample_var = sample_var)
+```
+
+```{r knee_shin_coordinates_pairwise, fig.height = 8.2, fig.width = 8, results = 'asis'}
+cat('#### Knees\n\n')
+print(plot_knee_coordinates_pairwise(rna_knee_params_df, sample_var = sample_var,
+  landmark = 'knee', custom_runs = custom_mapping_runs))
+cat('\n\n#### Shins\n\n')
+print(plot_knee_coordinates_pairwise(rna_knee_params_df, sample_var = sample_var,
+  landmark = 'shin', custom_runs = custom_mapping_runs))
+```
 
 ## Library sizes and splice read proportions: comparison between cells and empty droplets across samples
 

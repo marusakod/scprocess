@@ -7,23 +7,68 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "profile":          { "type": "string" },
+        "profile_template": { "type": "string", "pattern": "^[^/\\\\]+$" },
+        "profile_name":     { "type": "string", "pattern": "^[^/\\\\]+$" },
         "local_cores":      { "type": "integer", "exclusiveMinimum": 0},
         "your_name":        { "type": "string" },
         "affiliation":      { "type": "string" },
         "int_use_gpu":      { "type": "boolean", "default": true }
       },
       "oneOf": [
-        { "required": ["profile"] },
-        { "required": ["local_cores"] }
+        {
+          "required": ["profile_template"],
+          "not": { "required": ["local_cores"] }
+        },
+        {
+          "required": ["local_cores"],
+          "not": {
+            "anyOf": [
+              { "required": ["profile_template"] },
+              { "required": ["profile_name"] }
+            ]
+          }
+        }
       ]
     },
     "arvados": {
       "type": "object",
-      "required": ["arv_instance"],
+      "required": ["arv_instance", "arv_host"],
       "additionalProperties": false,
       "properties": {
-        "arv_instance":    { "type": "string", "default": "" }
+        "arv_instance":    { "type": "string", "minLength": 1 },
+        "arv_host":        { "type": "string", "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$" }
+      }
+    },
+    "probe_sets": {
+      "type": "object",
+      "properties": {
+        "tenx": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string", "enum": ["human_v1", "mouse_v1", "human_v2", "mouse_v2"] }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "xgboost": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [{"required": ["config"]}, {"required": ["src_dir", "name"]}],
+        "properties": {
+          "name": {"type": "string"},
+          "src_dir": {"type": "string"},
+          "xgboost_tag": {"type": "string"},
+          "config":    { "type": "string" },
+          "zoom_name": { "type": "string" }
+        }
       }
     },
     "ref_txomes": {

@@ -17,6 +17,26 @@ import numba
 import warnings
 
 
+def _indices_in_requested_feature_order(features, requested_features):
+  """Return row indices ordered exactly like the output feature labels."""
+  features = np.asarray(features, dtype=str)
+  requested_features = np.asarray(requested_features, dtype=str)
+  if np.unique(features).size != features.size:
+    raise ValueError("input matrix contains duplicate feature names")
+  if np.unique(requested_features).size != requested_features.size:
+    raise ValueError("requested HVGs contain duplicate feature names")
+  feature_to_index = {feature: index for index, feature in enumerate(features)}
+  missing = [feature for feature in requested_features if feature not in feature_to_index]
+  if missing:
+    preview = ", ".join(missing[:20])
+    raise ValueError(f"{len(missing)} requested HVGs are absent from the input matrix: {preview}")
+  return np.fromiter(
+    (feature_to_index[feature] for feature in requested_features),
+    dtype=np.int64,
+    count=requested_features.size,
+  )
+
+
 def sum_SUA(sua_mat, row_names):
   # define some objects
   row_names = row_names.astype(str)
@@ -586,18 +606,40 @@ def _process_multiple_groups(stats_df, group_var, exclude_gs, n_hvgs):
 
 
 # main function to calculate highly variable genes
-def calculate_hvgs(std_var_stats_f, hvg_f, empty_gs_f, hvg_method, batch_var, n_hvgs, exclude_ambient=True, exc_gs_f=None):
-  # get empty genes to exclude
+def calculate_hvgs(std_var_stats_f, hvg_f, hvg_method, batch_var, n_hvgs, gene_info_f, empty_gs_f=None,
+  exclude_ambient=True, exc_gs_f=None, keep_ambient_gs_f=None):
+
+  sym_to_id = {}
+
+  # get empty genes to exclude, minus any explicitly kept despite being ambient
   empty_gs  = []
-  if exclude_ambient:
+  if exclude_ambient and empty_gs_f is not None:
     empty_df  = pl.read_csv(empty_gs_f)
     empty_gs  = empty_df.filter( pl.col("is_ambient") == True )["gene_id"].to_list()
+    if keep_ambient_gs_f is not None:
+      keep_df  = pl.read_csv(keep_ambient_gs_f)
+      keep_col = keep_df.columns[0]
+      if keep_col == "symbol":
+        if not sym_to_id:
+          gtf_df = pl.read_csv(gene_info_f, separator = "\t")
+          sym_to_id.update(zip(gtf_df["symbol"], gtf_df["gene_id"]))
+        keep_gs = {sym_to_id[v] for v in keep_df[keep_col]}
+      else:
+        keep_gs = set(keep_df[keep_col])
+      empty_gs = [g for g in empty_gs if g not in keep_gs]
 
   # get genes to exclude
   file_gs   = []
   if exc_gs_f is not None:
-    exc_gs_df = pl.read_csv(exc_gs_f)
-    file_gs   = exc_gs_df.to_series(0).to_list()
+    exc_df  = pl.read_csv(exc_gs_f)
+    exc_col = exc_df.columns[0]
+    if exc_col == "symbol":
+      if not sym_to_id:
+        gtf_df = pl.read_csv(gene_info_f, separator = "\t")
+        sym_to_id.update(zip(gtf_df["symbol"], gtf_df["gene_id"]))
+      file_gs = [sym_to_id[v] for v in exc_df[exc_col]]
+    else:
+      file_gs = exc_df[exc_col].to_list()
 
   # combine these two
   exc_gs    = list(set(empty_gs) | set(file_gs))
@@ -642,7 +684,7 @@ def _process_single_hvg_file(f, b, p, bad_batches, hvg_ensembl):
   sample_csr, features, barcodes = read_full_csr(f)
 
   features    = np.array(features, dtype=str)
-  hvg_indices = [i for i, feature in enumerate(features) if feature in hvg_ensembl]
+  hvg_indices = _indices_in_requested_feature_order(features, hvg_ensembl)
   csr_chunk   = sample_csr[hvg_indices, :]
 
   barcodes    = barcodes.astype('<U21')
@@ -662,7 +704,7 @@ def create_hvg_matrix(qc_smpl_stats_f, hvg_paths_f, hvg_f, out_h5_f, demux_type,
   hvg_paths_df  = pl.read_csv(hvg_paths_f)
   chunked_fs    = hvg_paths_df['chunked_f'].to_list()
   batches       = hvg_paths_df[ batch_var ].to_list()
-  if demux_type == "none": 
+  if demux_type in ("none", "flex", "ocm"):
     pools         = batches
   else:
     pools         = hvg_paths_df['pool_id'].to_list()
@@ -753,8 +795,7 @@ def _process_single_doublet_run(run, hvg_paths_df, dbl_df, hvg_ensembl, RUN_VAR)
   csc, uniq_features = sum_SUA(sua_csc_dbl, features)
 
   # get indices of highly variable genes
-  features    = features.astype('<U21')
-  hvg_indices = [i for i, feature in enumerate(uniq_features) if feature in hvg_ensembl]
+  hvg_indices = _indices_in_requested_feature_order(uniq_features, hvg_ensembl)
   csc         = csc[hvg_indices, :]
 
   return csc, filt_bcs
@@ -769,7 +810,7 @@ def create_doublets_matrix(hvg_paths_f, hvg_f, qc_f, qc_smpl_stats_f, out_h5_f, 
   qc_df     = pl.read_csv(qc_f, ignore_errors = True)
 
   # subset to doublets
-  if demux_type == "none":
+  if demux_type in ("none", "flex", "ocm"):
     dbl_df    = qc_df.filter( pl.col("scdbl_class") == "doublet" )
   else:
     if batch_var == "sample_id":
@@ -883,15 +924,17 @@ if __name__ == "__main__":
   parser_chunkSssc.add_argument("-n", "--ncores", type=int, required=False, default = 8)
 
   
-  # parser for calculate_hvgs(std_var_stats_f, hvg_f, empty_gs_fs, hvg_method, n_hvgs, exclude_empty=True
+  # parser for calculate_hvgs
   parser_getHvgs = subparsers.add_parser('calculate_hvgs')
   parser_getHvgs.add_argument("std_var_stats_f", type=str)
   parser_getHvgs.add_argument("hvg_f", type=str)
-  parser_getHvgs.add_argument("empty_gs_f", type=str)
   parser_getHvgs.add_argument("hvg_method", type=str)
   parser_getHvgs.add_argument("batch_var", type=str)
   parser_getHvgs.add_argument("n_hvgs", type=int)
+  parser_getHvgs.add_argument("--gene_info_f", type=str, required=True)
+  parser_getHvgs.add_argument("--empty_gs_f", type=str, default=None)
   parser_getHvgs.add_argument("--exc_gs_f", type=str, default=None)
+  parser_getHvgs.add_argument("--keep_ambient_gs_f", type=str, default=None)
   parser_getHvgs.add_argument("-e", "--noambient", action='store_true')
 
 
@@ -949,8 +992,9 @@ if __name__ == "__main__":
     )
   elif args.function_name == 'calculate_hvgs':
     calculate_hvgs(
-      args.std_var_stats_f, args.hvg_f, args.empty_gs_f, args.hvg_method, args.batch_var, 
-      args.n_hvgs, args.noambient, args.exc_gs_f
+      args.std_var_stats_f, args.hvg_f, args.hvg_method, args.batch_var, args.n_hvgs,
+      args.gene_info_f, empty_gs_f = args.empty_gs_f, exclude_ambient = args.noambient,
+      exc_gs_f = args.exc_gs_f, keep_ambient_gs_f = args.keep_ambient_gs_f
     )
   elif args.function_name == 'create_hvg_matrix':
     create_hvg_matrix(

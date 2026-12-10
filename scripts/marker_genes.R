@@ -5,210 +5,9 @@ suppressPackageStartupMessages({
   library("DESeq2")
   library("scater")
   library("BiocParallel")
-  library("zellkonverter")
   RhpcBLASctl::omp_set_num_threads(1L)
 })
 
-
-calculate_marker_genes <- function(integration_f, h5ads_yaml_f, batch_var, pb_f, mkrs_f, pb_hvgs_f,
-  do_gsea, gtf_dt_f, gsea_dir, sel_res, min_cl_size, min_cells, zoom = FALSE, n_cores = 4) {
-  # define some variables
-  zoom        = as.logical(zoom)
-  
-  # check some inputs
-  assert_that(
-    is.character(h5ads_yaml_f),
-    is.character(sel_res),
-    is.character(pb_f),
-    is.character(mkrs_f),
-    is.character(pb_hvgs_f),
-    is.character(gtf_dt_f)
-  )
-  assert_that(
-    file.exists(h5ads_yaml_f),
-    file.exists(gtf_dt_f)
-  )
-  assert_that(
-    is.numeric(min_cl_size),
-    is.numeric(min_cells),
-    is.numeric(n_cores)
-  )
-  setDTthreads(n_cores)
-
-  # load gene biotypes
-  message("calculating marker genes")
-  message("  loading gene biotypes")
-  biotypes_dt = load_gene_biotypes(gtf_dt_f)
-
-  # make_pb_object
-  message("  making pseudobulk object")
-  pb          = make_pseudobulk_object(pb_f, integration_f, h5ads_yaml_f, sel_res, batch_var,
-    min_cl_size = min_cl_size, agg_fn = "sum", zoom = zoom, n_cores = n_cores)
-
-  # calc cpms
-  message("  calculating logCPMs")
-  cpms_dt     = pb %>%
-    make_logcpms_all("sample_id", lib_size_method = "edger",
-      min_cells = min_cells, n_cores = n_cores) %>%
-    merge(biotypes_dt[, .(gene_id, gene_type)], by = "gene_id")
-  rm(pb); gc()
-
-  # calc hvgs
-  message("  calculating highly variable genes")
-  calc_hvgs_pseudobulk(pb_hvgs_f, cpms_dt, "sample_id", n_cores = n_cores)
-
-  # calculate markers
-  message("  calculating markers")
-  mkrs_dt     = calc_find_markers_pseudobulk(mkrs_f, cpms_dt, biotypes_dt, "sample_id",
-    n_cores = n_cores)
-
-  message("done!")
-}
-
-make_pseudobulk_object <- function(pb_f, integration_f, h5ads_yaml_f, sel_res, batch_var,
-  min_cl_size = 1e2, agg_fn = c("sum", "prop.detected"), zoom = FALSE, n_cores = 8) {
-  # check inputs
-  agg_fn      = match.arg(agg_fn)
-
-  # load up clusters
-  message('    loading integration output')
-  int_dt      = fread(integration_f) %>%
-    .[ sample_id != "" ] %>% .[, sample_id := sample_id %>% fct_drop ]
-  if (!zoom) {
-    # exclude doublets
-    int_dt      = int_dt %>% .[ (is_dbl == FALSE) & (in_dbl_cl == FALSE) ]
-  }
-
-  # exclude tiny clusters
-  message('    excluding tiny clusters')  
-  cl_var      = paste0("RNA_snn_res.", sel_res)
-  assert_that( cl_var %in% names(int_dt))
-  cl_ns       = int_dt[[ cl_var ]] %>% table
-  keep_cls    = names(cl_ns)[ cl_ns >= min_cl_size ]
-  int_dt      = int_dt[ get(cl_var) %in% keep_cls ]
-
-  # make pseudobulks for selected clusters for each sample
-  message('    making pseudobulk counts for individual samples')
-  batches      = int_dt[[ batch_var ]] %>% unique() %>% as.character
-  h5ad_paths   = yaml::read_yaml(h5ads_yaml_f)
-  assert_that( all(batches %in% names(h5ad_paths)) )
-
-  # make pbs for each batch
-  bpparam     = MulticoreParam(workers = n_cores, tasks = length(batches))  
-  if (zoom) {
-      pb_ls       = bplapply(batches, FUN = .make_one_zoom_pseudobulk, BPPARAM = bpparam, 
-      h5ad_paths = h5ad_paths, int_dt = int_dt, batch_var = batch_var, cl_var = cl_var,
-      keep_cls = keep_cls, agg_fn = agg_fn)
-  } else {
-    pb_ls       = bplapply(batches, FUN = .make_one_pseudobulk, BPPARAM = bpparam, 
-      h5ad_paths = h5ad_paths, batch_var = batch_var, cl_var = cl_var, keep_cls = keep_cls,
-      agg_fn = agg_fn)
-  }
-  
-  # merge together
-  message('    merging pseudobulk counts')
-  assay_ls    = lapply(keep_cls, function(cl) {
-    assays      = lapply(pb_ls, function(pb) assay(pb, cl))
-    assay_mat   = Reduce(cbind, assays)  
-    return(assay_mat)
-    }) %>% setNames(keep_cls)
-
-  # get n cells
-  n_cells_ls  = sapply(pb_ls, function(pb) int_colData(pb)$n_cells)
-  
-  # make nice
-  pb          = SingleCellExperiment(assays = assay_ls)
-  pb@metadata$agg_pars = list(
-    assay = "counts", 
-    by    = c("cluster", "sample_id"),
-    fun   = 'sum'
-  )
-  int_colData(pb)$n_cells = n_cells_ls
-  rowData(pb) = rowData(pb_ls[[1]])
-  
-  # save results
-  message('   saving outputs')
-  saveRDS(pb, file = pb_f, compress = FALSE)
-
-  return(pb)
-}
-
-.make_one_pseudobulk <- function(sel_b, h5ad_paths, batch_var, cl_var, keep_cls, agg_fn) {
-  message(sel_b)
-  h5ad_f     = h5ad_paths[[sel_b]]
-  tmp_sce    = readH5AD(h5ad_f)
-  
-  # add clusters to sce
-  colData(tmp_sce)[["cluster"]] = colData(tmp_sce)[[cl_var]] 
-
-  # filter sce
-  keep_idx  = (colData(tmp_sce)$cluster %in% keep_cls) & (colData(tmp_sce)$sample_id != "")
-  tmp_sce   = tmp_sce[,  keep_idx]
-  colData(tmp_sce)[["sample_id"]] = colData(tmp_sce)[["sample_id"]] %>% fct_drop
-
-  # make pb
-  pb        = aggregateData_datatable(tmp_sce, by_vars = c("cluster", "sample_id"), 
-    fun = agg_fn, all_cls = keep_cls)
-  
-  # make sure all assays are in the object, if not, add columns with zeros
-  missing_assays = setdiff(keep_cls, assayNames(pb))  
-  if ( length(missing_assays) > 0 ) {
-    message('  adding assays with zero counts')
-    for(assay in missing_assays){
-      missing_counts  = Matrix(0, nrow = nrow(pb), ncol = 1, sparse = FALSE, 
-        dimnames = list(rownames(pb), sel_b))
-      assay(pb, assay) = missing_counts
-    }
-  }
-  
-  message('done!')
-  return(pb)
-}
-
-.make_one_zoom_pseudobulk <- function(sel_b, h5ad_paths, int_dt, batch_var, cl_var, keep_cls, agg_fn) {
-  message(sel_b)
-  h5ad_f      = h5ad_paths[[sel_b]]
-  tmp_sce     = readH5AD(h5ad_f)
-  smpl_int_dt = copy(int_dt) %>% .[ get(batch_var) == sel_b ] %>% setkey(cell_id)
-  assert_that(all(smpl_int_dt$cell_id %in% colnames(tmp_sce)))
-  
-  # add clusters to sce
-  colData(tmp_sce)[["cluster"]] = smpl_int_dt[colnames(tmp_sce)] %>% .[[cl_var]]
-
-  # filter sce
-  keep_idx  = (colData(tmp_sce)$cluster %in% keep_cls) & (colData(tmp_sce)$sample_id != "")
-  tmp_sce   = tmp_sce[,  keep_idx]
-  colData(tmp_sce)[["sample_id"]] = colData(tmp_sce)[["sample_id"]] %>% fct_drop
-
-  # remove umap and clustering cols from before and add new ones
-  rm_cols     = c('UMAP1', 'UMAP2', str_subset(names(colData(tmp_sce)), "RNA_snn_res"))
-  new_coldata = colData(tmp_sce) %>% as.data.table %>%
-    .[ , (rm_cols) := NULL] %>%
-    as.data.frame() %>%
-    set_rownames(.$cell_id)
-  colData(tmp_sce) = DataFrame(new_coldata)
-  
-  # reorder cells in sce
-  tmp_sce     = tmp_sce[, smpl_int_dt$cell_id]
-  
-  # add clusters to sce
-  pb          = aggregateData_datatable(tmp_sce, by_vars = c("cluster", "sample_id"), 
-    fun = agg_fn, all_cls = keep_cls)
-  
-  # make sure all assays are in the object, if not, add columns with zeros
-  missing_assays = setdiff(keep_cls, assayNames(pb))  
-  if ( length(missing_assays) > 0 ) {
-    message('  adding assays with zero counts')
-    for(assay in missing_assays){
-      missing_counts  = Matrix(0, nrow = nrow(pb), ncol = 1, sparse = FALSE, 
-        dimnames = list(rownames(pb), sel_b))
-      assay(pb, assay) = missing_counts
-    }
-  }
-  
-  message('done!')
-  return(pb)
-}
 
 aggregateData_datatable <- function(sce, by_vars = c("cluster", "sample_id"),
   fun = c("sum", "mean", "median", "prop.detected", "num.detected"), all_cls) {
@@ -317,15 +116,10 @@ aggregateData_datatable <- function(sce, by_vars = c("cluster", "sample_id"),
 }
 
 make_logcpms_all <- function(pb, batch_var, lib_size_method = c("edger", "raw", "pearson",
-  "vst", "rlog"), exc_regex = NULL, min_cells = 10, n_cores = 4) {  
+  "vst", "rlog"), exc_regex = NULL, min_cells = 10, n_cores = 4) {
   # check inputs
   lib_size_method   = match.arg(lib_size_method)
-
-  # set up cluster
   cl_ls       = assayNames(pb)
-  bpparam     = MulticoreParam(workers = n_cores, tasks = length(cl_ls))
-  register(bpparam)
-  on.exit(bpstop(bpparam))
 
   # exclude genes if requested
   if (!is.null(exc_regex)) {
@@ -335,19 +129,23 @@ make_logcpms_all <- function(pb, batch_var, lib_size_method = c("edger", "raw", 
     pb          = pb[ !exc_idx, ]
   }
 
-  # calculate logcpms
-  logcpms_all = bplapply(cl_ls, function(sel_cl) {
+  # pre-extract per-cluster data to avoid forking the full SCE
+  n_cells_mat = muscat_n_cells(pb)
+  assay_ls    = lapply(cl_ls, function(cl) assay(pb, cl)) %>% setNames(cl_ls)
+  ncells_ls   = lapply(cl_ls, function(cl) n_cells_mat[cl, ]) %>% setNames(cl_ls)
+
+  # calculate logcpms (parallel over lightweight per-cluster matrices)
+  logcpms_all = parallel::mclapply(cl_ls, function(sel_cl) {
     message(sel_cl, " ", appendLF = FALSE)
-    # message(sel_cl)
-    tmp_dt    = .get_logcpm_dt_one_cl(pb, batch_var, cl = sel_cl,
-      min_cells = min_cells, lib_size_method = lib_size_method)
+    tmp_dt    = .get_logcpm_dt_one_cl_light(assay_ls[[sel_cl]], ncells_ls[[sel_cl]],
+      batch_var, min_cells = min_cells, lib_size_method = lib_size_method)
     if (!is.null(tmp_dt))
       tmp_dt   = tmp_dt[, cluster := sel_cl ]
     return(tmp_dt)
-  }, BPPARAM = bpparam) %>% rbindlist
+  }, mc.cores = n_cores) %>% rbindlist
 
   # add # cells
-  ncells_dt   = muscat_n_cells(pb) %>%
+  ncells_dt   = n_cells_mat %>%
     as.data.table %>% set_colnames(c("cluster", batch_var, "n_cells"))
   logcpms_all = merge( logcpms_all, ncells_dt, by = c("cluster", batch_var) )
   assert_that( nrow(logcpms_all) > 0 )
@@ -356,13 +154,12 @@ make_logcpms_all <- function(pb, batch_var, lib_size_method = c("edger", "raw", 
 }
 
 make_logcpms_all_rmd <- function(pb, batch_var, lib_size_method = c("edger", "raw", "pearson",
-  "vst", "rlog"), exc_regex = NULL, min_cells = 10, n_cores = 4) {  
+  "vst", "rlog"), exc_regex = NULL, min_cells = 10, n_cores = 4) {
   # check inputs
   lib_size_method   = match.arg(lib_size_method)
-  
-  # set up cluster
+
   cl_ls       = assayNames(pb)
- 
+
   # exclude genes if requested
   if (!is.null(exc_regex)) {
     exc_idx     = rownames(pb) %>% str_detect(exc_regex)
@@ -370,40 +167,48 @@ make_logcpms_all_rmd <- function(pb, batch_var, lib_size_method = c("edger", "ra
     sprintf("    excluding %d genes: %s", sum(exc_idx), exc_gs_str) %>% message
     pb          = pb[ !exc_idx, ]
   }
-  
+
+  if (!is.null(int_colData(pb)$n_cells)) {
+    n_cells_mat = muscat_n_cells(pb)
+  } else {
+    n_cells_mat = reducedDim(pb) %>% t() %>% as.table()
+  }
+
+  # pre-extract per-cluster data so pb can be gc'd
+  assay_ls    = lapply(cl_ls, function(cl) assay(pb, cl)) %>% setNames(cl_ls)
+  ncells_ls   = lapply(cl_ls, function(cl) n_cells_mat[cl, ]) %>% setNames(cl_ls)
+  rm(pb); gc()
+
   # calculate logcpms
   logcpms_all = lapply(cl_ls, function(sel_cl) {
     message(sel_cl, " ", appendLF = FALSE)
-    # message(sel_cl)
-    tmp_dt    = .get_logcpm_dt_one_cl(pb, batch_var, cl = sel_cl,
-      min_cells = min_cells, lib_size_method = lib_size_method)
+    tmp_dt    = .get_logcpm_dt_one_cl_light(assay_ls[[sel_cl]], ncells_ls[[sel_cl]],
+      batch_var, min_cells = min_cells, lib_size_method = lib_size_method)
     if (!is.null(tmp_dt))
       tmp_dt   = tmp_dt[, cluster := sel_cl ]
     return(tmp_dt)
   }) %>% rbindlist
-  
+
   # add # cells
-  ncells_dt   = muscat_n_cells(pb) %>%
+  ncells_dt   = n_cells_mat %>%
     as.data.table %>% set_colnames(c("cluster", batch_var, "n_cells"))
   logcpms_all = merge( logcpms_all, ncells_dt, by = c("cluster", batch_var) )
   assert_that( nrow(logcpms_all) > 0 )
-  
+
   return(logcpms_all)
 }
 
-.get_logcpm_dt_one_cl <- function(pb, batch_var, cl, min_cells = 10, pseudo_count = 10,
-  lib_size_method = c("raw", "edger", "pearson", "vst", "rlog")) {
+.get_logcpm_dt_one_cl_light <- function(x, n_cells_vec, batch_var, min_cells = 10,
+  pseudo_count = 10, lib_size_method = c("raw", "edger", "pearson", "vst", "rlog")) {
 
-  # check inputs
   lib_size_method   = match.arg(lib_size_method)
 
-  # extract raw counts for non-tiny samples
-  use_idx     = muscat_n_cells(pb)[cl, ] >= min_cells
+  use_idx     = n_cells_vec >= min_cells
   if (sum(use_idx) == 0) {
-    message("no samples with sufficient cells for ", cl, "; skipping")
+    message("no samples with sufficient cells; skipping")
     return(NULL)
   }
-  x           = assay(pb[, use_idx], cl)
+  x           = x[, use_idx, drop = FALSE]
 
   # exclude tiny samples
   ls          = colSums(x)
@@ -412,7 +217,6 @@ make_logcpms_all_rmd <- function(pb, batch_var, lib_size_method = c("edger", "ra
 
   # do DESeq2 options
   if (lib_size_method %in% c("rlog", "vst")) {
-    # do DESeq2
     dds   = DESeq2::DESeqDataSetFromMatrix(countData = x,
       colData = data.frame(dummy = rep(1, ncol(x))), design = ~ 1)
     if (lib_size_method == "vst") {
@@ -420,32 +224,25 @@ make_logcpms_all_rmd <- function(pb, batch_var, lib_size_method = c("edger", "ra
     } else if (lib_size_method == "rlog") {
       mat   = assay(DESeq2::rlog(dds, blind = TRUE))
     }
-
-    # convert this to output data.table
     logcpm_dt   = mat %>%
       as.data.table(keep.rownames = "gene_id") %>%
       melt.data.table(id = "gene_id", value.name = "logcpm", variable.name = batch_var)
-
     return(logcpm_dt)
   }
 
   # calculate library sizes
   if (lib_size_method %in% c("edger")) {
-    # make DGE object, get library sizes
     suppressMessages({
       dge_obj     = DGEList(x, remove.zeros = TRUE) %>% normLibSizes
     })
     lib_sizes   = getNormLibSizes(dge_obj)
   } else if (lib_size_method == "raw") {
-    # just take raw column totals
     lib_sizes   = colSums(x)
   }
 
-  # calc library sizes
-  libsizes_dt = data.table( batch_var = colnames(x), lib_size = lib_sizes ) %>% 
+  libsizes_dt = data.table( batch_var = colnames(x), lib_size = lib_sizes ) %>%
     setnames("batch_var", batch_var)
 
-  # calculate logcpms
   logcpm_dt   = as.matrix(x) %>%
     as.data.table(keep.rownames = "gene_id") %>%
     melt.data.table(id = "gene_id", value.name = "count", variable.name = batch_var) %>%
@@ -453,7 +250,7 @@ make_logcpms_all_rmd <- function(pb, batch_var, lib_size_method = c("edger", "ra
     .[, logcpm  := log(count / lib_size * 1e6 + pseudo_count) ] %>%
     .[, symbol  := str_extract(gene_id, "^[^_]+") ]
 
-    return(logcpm_dt)
+  return(logcpm_dt)
 }
 
 make_props_dt <- function(pb_prop, batch_var, exc_regex = NULL, min_cells = 10, n_cores = 4) {
@@ -499,39 +296,28 @@ make_props_dt <- function(pb_prop, batch_var, exc_regex = NULL, min_cells = 10, 
   return(props_dt)
 }
 
-calc_hvgs_pseudobulk <- function(pb_hvgs_f, cpms_dt, batch_var, n_cores = 8) {
+calc_hvgs_pseudobulk <- function(pb_hvgs_f, cpms_dt, batch_var, n_cores = 8,
+  min_hvg_cells = 2L) {
   # remove outliers
   message('calculating highly variable genes')
   cl_ls     = cpms_dt$cluster %>% unique
-  # message('  start cluster')
-  # bpparam   = MulticoreParam(workers = n_cores, tasks = length(cl_ls))
-  # register(bpparam)
-  # on.exit(bpstop(bpparam))
 
-  # message('  remove outlier samples')
-  # x_ls      = cl_ls %>% bplapply(function(cl) {
-  #   # make matrix
-  #   this_x    = cpms_dt[ cluster == cl ] %>%
-  #     .[, col_lab := sprintf("%s-%s", cluster, get(batch_var)) ] %>%
-  #     dcast.data.table( gene_id ~ col_lab, value.var = 'count' ) %>%
-  #     as.matrix(rownames = 'gene_id')
-
-  #   # remove samples with outlier library sizes
-  #   ls_dt     = cpms_dt[ cluster == cl ] %>% 
-  #     .[, c("cluster", batch_var, "lib_size"), with = FALSE ] %>%
-  #     unique %>% .[, col_lab := sprintf("%s-%s", cluster, get(batch_var)) ] %>%
-  #     .[ order(col_lab) ]
-  #   ls        = ls_dt$lib_size
-  #   ol        = scater::isOutlier(ls, log = TRUE, type = "lower", nmads = 3)
-  #   this_x    = this_x[, !ol, drop = FALSE]
-
-  #   return(this_x)
-  # }, BPPARAM = bpparam) %>% setNames(cl_ls)
-
+  # One-cell pseudobulks are too sparse to contribute a stable HVG estimate.
+  # Filter only the local VST input; marker testing still receives all cpms_dt rows.
+  pb_cols       = c('cluster', batch_var)
+  n_pb_all      = uniqueN(cpms_dt, by = pb_cols)
+  vst_dt        = cpms_dt[n_cells >= min_hvg_cells]
+  n_pb_vst      = uniqueN(vst_dt, by = pb_cols)
+  n_pb_excluded = n_pb_all - n_pb_vst
+  message(sprintf(
+    '  excluded %d of %d pseudobulks with fewer than %d cells from HVG calculation',
+    n_pb_excluded, n_pb_all, min_hvg_cells))
+  assert_that(n_pb_vst >= 2)
+  
   # make big matrix
   message('  make big matrix')
   # bulk_mat  = do.call(cbind, x_ls)
-  bulk_mat  = cpms_dt %>%
+  bulk_mat  = vst_dt %>%
     .[, col_lab := sprintf("%s-%s", cluster, get(batch_var)) ] %>%
     dcast.data.table( gene_id ~ col_lab, value.var = 'count' ) %>%
     as.matrix(rownames = 'gene_id')
@@ -541,6 +327,27 @@ calc_hvgs_pseudobulk <- function(pb_hvgs_f, cpms_dt, batch_var, n_cores = 8) {
     dds       = DESeqDataSetFromMatrix(countData = bulk_mat,
       colData = data.frame(dummy = rep(1, ncol(bulk_mat))), design = ~ 1)
   })
+
+  # Preserve the standard DESeq2 estimator when possible. Sparse pseudobulk
+  # matrices can lack a gene that is nonzero in every column; in that specific
+  # case, estimate geometric means from positive counts instead.
+  sf_fit = tryCatch({
+    list(
+      dds = suppressMessages(estimateSizeFactors(dds)),
+      method = 'ratio'
+    )
+  }, error = function(cond) {
+    zero_pattern = grepl(
+      'every gene contains at least one zero', conditionMessage(cond), fixed = TRUE)
+    if (!zero_pattern) stop(cond)
+    list(
+      dds = suppressMessages(estimateSizeFactors(dds, type = 'poscounts')),
+      method = 'poscounts'
+    )
+  })
+  dds = sf_fit$dds
+  message('  DESeq2 size-factor method: ', sf_fit$method)
+
   # sometimes it doesn't work
   vst_obj     = tryCatch({
     vst(dds, blind = TRUE)
@@ -561,189 +368,6 @@ calc_hvgs_pseudobulk <- function(pb_hvgs_f, cpms_dt, batch_var, n_cores = 8) {
   message('done!')
 
   return(hvgs_dt)
-}
-
-calc_find_markers_pseudobulk <- function(mkrs_pb_f, logcpms_all, rows_dt, batch_var,
-  method = c("edger", "voom"), n_cores = n_cores) {
-  method    = match.arg(method)
-
-  cl_ls     = logcpms_all$cluster %>% unique
-  message('  start cluster')
-  bpparam   = MulticoreParam(workers = n_cores, tasks = length(cl_ls))
-  register(bpparam)
-  on.exit(bpstop(bpparam))
-  message('  get matrix for each cluster')
-  x_ls      = cl_ls %>% lapply(function(cl) {
-    # make matrix
-    this_x    = logcpms_all[ cluster == cl ] %>%
-      .[, col_lab := sprintf("%s-%s", cluster, get(batch_var)) ] %>%
-      dcast.data.table( gene_id ~ col_lab, value.var = 'count' ) %>%
-      as.matrix(rownames = 'gene_id')
-
-    # # remove samples with outlier library sizes
-    # ls_dt     = logcpms_all[ cluster == cl ] %>% 
-    #   .[, c("cluster", batch_var, "lib_size"), with = FALSE ] %>%
-    #   unique %>% .[, col_lab := sprintf("%s-%s", cluster, get(batch_var)) ] %>%
-    #   .[ order(col_lab) ]
-    # ls        = ls_dt$lib_size
-    # ol        = scater::isOutlier(ls, log = TRUE, type = "lower", nmads = 3)
-    # this_x    = this_x[, !ol, drop = FALSE]
-
-    return(this_x)
-  }) %>% setNames(cl_ls)
-
-  message('  make big matrix')
-  x_full    = do.call(cbind, x_ls)
-
-  # make big matrix
-  message('  make big DGE object')
-  dge_all   = DGEList(x_full, remove.zeros = TRUE)
-
-  # make design matrix
-  message('  set up design')
-  col_ns    = colnames(dge_all)
-  des_all   = data.table(
-    cluster   = str_extract(col_ns, "^[^-]+"),
-    batch_var = str_extract(col_ns, "[^-]+$")
-  )
-
-  # filter out tiny genes
-  message('  filter genes and estimate library sizes')
-  mm_all    = model.matrix( ~ cluster, data = des_all )
-  keep_gs   = filterByExpr(dge_all, group = des_all$cluster, min.count = 1)
-  dge       = dge_all[ keep_gs, ]
-
-  # calculate library sizes
-  dge_all   = normLibSizes(dge_all, method = "TMMwsp")
-
-  # run DE
-  if (method == "edger") {
-    # calculate dispersion
-    message("  estimating dispersion without design matrix")
-    dge       = estimateDisp(dge)
-
-    # fit model to each cluster
-    message('  run edgeR on each cluster')
-    message('    ', appendLF = FALSE)
-    # mkrs_pb_dt  = cl_ls %>% bplapply( function(sel_cl) {
-    mkrs_pb_dt  = cl_ls %>% lapply( function(sel_cl) {
-      message(sel_cl, " ", appendLF = FALSE)
-      # make design matrix for this celltype
-      this_d    = copy(des_all) %>% .[, is_cluster := cluster == sel_cl ] %>%
-        model.matrix( ~ is_cluster, data = . )
-
-      # fit for this celltype
-      fit       = glmQLFit(dge, design = this_d)
-      fit       = glmTreat(fit, coef = "is_clusterTRUE")
-      tmp_dt    = topTags(fit, n = Inf, sort.by = "none") %>%
-        as.data.frame %>% as.data.table(keep.rownames = 'gene_id') %>%
-        .[, cluster := sel_cl ]
-
-      return(tmp_dt)
-    }) %>% rbindlist
-    message()
-    # }, BPPARAM = bpparam) %>% rbindlist
-    # bpstop(bpparam)
-  } else if (method == "voom") {
-    # estimate replicate correlations
-    do_rnd    = FALSE
-    if (do_rnd) {
-      message('  calculate intra-sample dependencies')
-      corfit    = duplicateCorrelation(voom(dge_all, mm_all),
-        mm_all, block = des_all$sample_id)
-    }
-
-    # fit model to each cluster
-    message('  run voom on each cluster')
-    mkrs_pb_dt  = cl_ls %>% bplapply( function(sel_cl) {
-      # make design matrix for this celltype
-      mm_cl       = copy(des_all) %>% .[, is_cluster := cluster == sel_cl ] %>%
-        model.matrix( ~ is_cluster, data = . )
-
-      # # remove tiny genes
-      # dge_cl      = dge[ filterByExpr(dge, mm_cl), ]
-
-      if (do_rnd) {
-        voom_obj  = voom(dge, mm_cl,
-          block = des_all$sample_id, correlation = corfit$consensus.correlation)
-        fit       = lmFit(voom_obj, mm_cl,
-          block = des_all$sample_id, correlation = corfit$consensus.correlation)
-      } else {
-        # run voom
-        voom_obj  = voom(dge, mm_cl, plot = FALSE, save.plot = TRUE)
-        fit       = lmFit(voom_obj, mm_cl)
-      }
-
-      # fit for this celltype
-      suppressMessages({
-        # tmp_dt    = eBayes(fit) %>% topTable(n = Inf, sort.by = "none") %>%
-        tmp_dt    = treat(fit) %>% topTable(n = Inf, sort.by = "none") %>%
-          as.data.frame %>% as.data.table(keep.rownames = 'gene_id') %>%
-          .[, cluster := sel_cl ]
-      })
-
-      return(tmp_dt)
-    }, BPPARAM = bpparam) %>% rbindlist
-
-    # edit names
-    mkrs_pb_dt  = mkrs_pb_dt %>%
-      .[, .(gene_id, cluster, logFC, logCPM = AveExpr,
-        PValue = P.Value, FDR = adj.P.Val, t)]
-  }
-
-  # calculate logcpms
-  message('  calculate mean expression in all clusters')
-  cpms_ok   = cl_ls %>% bplapply(function(cl) {
-    ok_ls     = x_ls[[ cl ]] %>% colnames %>% str_extract("(?<=-).+")
-    cpms_ok   = logcpms_all[ (cluster == cl) & (get(batch_var) %in% ok_ls) ]
-    return(cpms_ok)
-    }, BPPARAM = bpparam) %>% rbindlist
-  cpm_means = cpms_ok[, .(mean_logcpm = mean(logcpm), n_batches = .N),
-    by = .(cluster, gene_id)]
-
-  # calculate relative cpms
-  message('  calculate means in selected and other clusters')
-  rel_cpms  = cl_ls %>% bplapply(function(cl) {
-    # make matrix
-    cpms_sel    = cpm_means[ cluster == cl ] %>%
-      .[, .(logcpm = mean_logcpm, cluster, gene_id)]
-    cpms_other  = cpm_means[ cluster != cl ] %>%
-      .[, .(logcpm = sum(n_batches * mean_logcpm) / sum(n_batches)), by = gene_id ]
-
-    # join together
-    rel_sel     = merge(cpms_sel, cpms_other, by = "gene_id",
-      suffixes = c(".sel", ".other"))
-
-    return(rel_sel)
-  }, BPPARAM = bpparam) %>% rbindlist
-
-  message('  adding no. samples with zero counts')
-  zeros_dt    = cl_ls %>% bplapply(function(cl) {
-    # make matrix
-    this_x    = x_ls[[ cl ]]
-    tmp_dt    = data.table(
-      cluster   = cl,
-      gene_id   = rownames(this_x),
-      n_zero    = rowSums(this_x == 0),
-      n_cl      = ncol(this_x)
-    )
-
-    return(tmp_dt)
-  }, BPPARAM = bpparam) %>% rbindlist
-  mkrs_pb_dt  = merge(mkrs_pb_dt, zeros_dt, by = c("cluster", "gene_id"))
-
-  message('  adding logcpm data')
-  mkrs_pb_dt  = merge(mkrs_pb_dt, rel_cpms, by = c("cluster", "gene_id")) %>%
-    .[ order(cluster, PValue) ]
-
-  message('  adding row data from sce')
-  mkrs_pb_dt  = merge(mkrs_pb_dt, rows_dt, by = 'gene_id') %>%
-    .[ order(cluster, PValue) ]
-
-  # save results
-  fwrite(mkrs_pb_dt, file = mkrs_pb_f)
-
-  return(mkrs_pb_dt)
 }
 
 get_top_markers <- function(input_mkrs, fdr_cut = 0.01, n_top = 10, max_zero_p = 0.5) {
@@ -873,14 +497,18 @@ plot_selected_genes <- function(sel_dt, cpms_dt, cl_order = NULL, pseudo_count =
   ncol = 2, nrow = NULL) {
   # check cl_order ok
   if (!is.null(cl_order)) {
-    assert_that( all(sort(unique(cpms_dt$cluster)) == sort(cl_order)) )
+    assert_that( all(unique(cpms_dt$cluster) %in% cl_order) )
   }
   # infer number of rows
   if (is.null(nrow)) {
     nrow    = max(5, ceiling( nrow(sel_dt) / 2 ))
   }
   # which genes?
-  if ("vst_var" %in% colnames(sel_dt)) {
+  if ("logcpm_var" %in% colnames(sel_dt)) {
+    sel_mkrs  = copy(sel_dt) %>%
+      .[, symbol_lab := sprintf("%s (variance = %.2f)", symbol, logcpm_var) %>% fct_inorder ] %>%
+      .[, .(gene_id, symbol_lab) ]
+  } else if ("vst_var" %in% colnames(sel_dt)) {
     sel_mkrs  = copy(sel_dt) %>%
       .[, symbol_lab := sprintf("%s (variance = %.2f)", symbol, vst_var) %>% fct_inorder ] %>%
       .[, .(gene_id, symbol_lab) ]
@@ -928,7 +556,7 @@ plot_top_marker_genes <- function(sel_cl, top_mkrs_dt, logcpms_all,
   cl_order = NULL, pseudo_count = 10) {
   # check cl_order ok
   if (!is.null(cl_order)) {
-    assert_that( all(sort(unique(cpms_dt$cluster)) == sort(cl_order)) )
+    assert_that( all(unique(logcpms_all$cluster) %in% cl_order) )
   }
 
   # which genes?
@@ -1004,6 +632,7 @@ plot_clusters_by_metadata <- function(meta_dt, clusts_dt, meta_vars = NULL,
     this_var  = meta_vars[[ ii ]]
     # plot quasirandom dots facetted by meta_var
     plot_dt   = melt_dt %>% .[ meta_var == this_var ]
+    plot_dt[, meta_val := factor(meta_val)]
     g = ggplot(plot_dt) +
       aes( x = cluster, y = 100 * prop, fill = meta_val ) +
       geom_col( colour = 'black' ) +
@@ -1091,265 +720,6 @@ plot_marker_dotplot_pb <- function(cpms_dt, props_dt, markers_dt,
   return(g)
 }
 
-calc_confuse_dt <- function(cl1_dt, cl2_dt, cl1, cl2) {
-  assert_that( cl1 %in% names(cl1_dt) )
-  assert_that( cl2 %in% names(cl2_dt) )
-  assert_that( !is.null(levels(cl1_dt[[ cl1 ]])) )
-  assert_that( !is.null(levels(cl2_dt[[ cl2 ]])) )
-  assert_that( cl2 %in% names(cl2_dt) )
-  assert_that(
-    "cell_id" %in% names(cl1_dt),
-    "cell_id" %in% names(cl2_dt)
-  )
-
-  confuse_dt = merge(
-    cl1_dt[, .(cell_id, cl1 = get(cl1)) ],
-    cl2_dt[, .(cell_id, cl2 = get(cl2)) ],
-    by = "cell_id") %>%
-    .[, .N, by = .(cl1, cl2) ]
-  match_dt    = expand.grid(
-    cl1  = unique(confuse_dt$cl1),
-    cl2  = unique(confuse_dt$cl2)
-    )
-  confuse_dt  = confuse_dt %>%
-    merge( match_dt, by = c("cl1", "cl2"), all = TRUE ) %>%
-    .[ is.na(N), N := 0 ] %>%
-    .[, N0        := N + 0.1 ] %>%
-    .[, log_N     := log(N0) ] %>%
-    .[, p_cl1     := N / sum(N), by = cl1 ] %>%
-    .[, log_p_cl1 := (N0 / sum(N0)) %>% log, by = cl1 ] %>%
-    .[, p_cl2     := N / sum(N), by = cl2 ] %>%
-    .[, log_p_cl2 := (N0 / sum(N0)) %>% log, by = cl2 ]
-
-  # # sort factor levels
-  # lvls_cl1    = confuse_dt$cl1 %>% levels %>% sort
-  # confuse_dt  = confuse_dt[, cl1 := factor(cl1, levels = lvls_cl1)]
-  # lvls_cl2    = confuse_dt$cl2 %>% levels %>% sort
-  # confuse_dt  = confuse_dt[, cl2 := factor(cl2, levels = lvls_cl2)]
-
-  return(confuse_dt)
-}
-
-plot_cluster_comparison_heatmap <- function(confuse_dt, cl1_lab, cl2_lab,
-  plot_var = c("log_p_cl1", "p_cl1", "log_p_cl2", "p_cl2", "N", "log_N"),
-  do_sort = c("no", "hclust", "seriate"), order_cl1 = NULL, order_cl2 = NULL,
-  lbl_threshold = 0.05) {
-  # check inputs
-  plot_var    = match.arg(plot_var)
-  if (!is.null(order_cl1))
-    assert_that( all(unique(confuse_dt$cl1) %in% order_cl1) )
-  if (!is.null(order_cl2))
-    assert_that( all(unique(confuse_dt$cl2) %in% order_cl2) )
-
-  # don't make any changes!
-  copy_dt     = copy(confuse_dt)
-  if (!is.null(order_cl1))
-    copy_dt     = copy_dt[, cl1 := factor(cl1, levels = order_cl1)]
-  if (!is.null(order_cl2))
-    copy_dt     = copy_dt[, cl2 := factor(cl2, levels = order_cl2)]
-
-  # decide what to plot
-  if (plot_var == "N") {
-    data_wide   = dcast(copy_dt, cl1 ~ cl2, value.var = "N", fill = 0)
-    value_name  = "no. cells"
-
-    # define colours
-    max_val     = copy_dt$N %>% max
-    chunk_opts  = c(5e2, 1e3, 5e3, 1e4)
-    best_chunk  = ((max_val / 10) / chunk_opts) %>% `<`(1) %>% which %>% min %>% chunk_opts[ . ]
-    n_brks      = seq(0, ceiling(max_val / best_chunk) * best_chunk, by = best_chunk)
-    n_labs      = n_brks
-    mat_cols  = cols_fn(seq(min(n_brks), max(n_brks), best_chunk),
-      res = best_chunk, pal = "viridis", pal_dir = 1, range = "natural")
-    lgd       = list(title = "no. cells\nin sample",
-      at = n_brks, labels = n_labs)
-
-  } else if (plot_var == "log_N") {
-    data_wide   = dcast(copy_dt, cl1 ~ cl2, value.var = "log_N")
-
-    # define log breaks
-    log_brks  = c(0, 3, 10, 30, 1e2, 3e2, 1e3, 3e3, 1e4, 3e4, 1e5, 3e5) %>%
-      `+`(1) %>% log
-    log_labs  = c("0", "3", "10", "30", "100", "300",
-      "1k", "3k", "10k", "30k", "100k", "300k")
-    assert_that( length(log_brks) == length(log_labs) )
-
-    # truncate to observed range
-    max_val   = copy_dt$log_N %>% max
-    assert_that( max_val <= max(log_brks) )
-    max_brk   = (log_brks <= max_val) %>% which %>% max
-    log_brks  = log_brks[seq.int(max_brk)]
-    log_labs  = log_labs[seq.int(max_brk)]
-
-    # get colours
-    res       = 0.1
-    mat_cols  = cols_fn(seq(min(log_brks), max_val, res),
-      res = res, pal = "viridis", pal_dir = 1, range = "natural")
-    lgd       = list(title = "no. cells",
-      at = log_brks, labels = log_labs)
-
-  } else if (plot_var == "p_cl1") {
-    data_wide   = dcast(copy_dt, cl1 ~ cl2, value.var = "p_cl1")
-
-    # define percentage breaks
-    pct_brks  = seq(0, 1, 0.2)
-    pct_labs  = sprintf("%.0f%%", 100 * pct_brks)
-    res       = 0.1
-    mat_cols  = cols_fn(seq(min(pct_brks), max(pct_brks), res),
-      res = res, pal = "viridis", pal_dir = 1, range = "natural")
-    lgd       = list(title = "cluster\nproportion\n(rows sum to 1)",
-      at = pct_brks, labels = pct_labs)
-
-  } else if (plot_var == "log_p_cl1") {
-    data_wide   = dcast(copy_dt, cl1 ~ cl2, value.var = "log_p_cl1")
-
-    # define colours
-    pct_brks  = c(0.001, 0.002, 0.004, 0.01, 0.02, 0.04, 0.1, 0.2, 0.4, 1) %>% log
-    pct_labs  = c("0.1%", "0.2%", "0.4%", "1%", "2%", "4%", "10%", "20%", "40%", "100%")
-    res       = 0.1
-    mat_cols  = cols_fn(seq(min(pct_brks), max(pct_brks), res),
-      res = res, pal = "viridis", pal_dir = 1, range = "natural")
-    lgd       = list(title = "cluster\nproportion\n(rows sum to 1)",
-      at = pct_brks, labels = pct_labs)
-
-  } else if (plot_var == "p_cl2") {
-    data_wide   = dcast(copy_dt, cl1 ~ cl2, value.var = "p_cl2")
-
-    # define percentage breaks
-    pct_brks  = seq(0, 1, 0.2)
-    pct_labs  = sprintf("%.0f%%", 100 * pct_brks)
-    res       = 0.1
-    mat_cols  = cols_fn(seq(min(pct_brks), max(pct_brks), res),
-      res = res, pal = "viridis", pal_dir = 1, range = "natural")
-    lgd       = list(title = "original\nproportion\n(cols sum to 1)",
-      at = pct_brks, labels = pct_labs)
-
-  } else if (plot_var == "log_p_cl2") {
-    data_wide   = dcast( copy_dt, cl1 ~ cl2, value.var = "log_p_cl2" )
-
-    # define colours
-    pct_brks  = c(0.001, 0.002, 0.004, 0.01, 0.02, 0.04, 0.1, 0.2, 0.4, 1) %>% log
-    pct_labs  = c("0.1%", "0.2%", "0.4%", "1%", "2%", "4%", "10%", "20%", "40%", "100%")
-    res       = 0.1
-    mat_cols  = cols_fn(seq(min(pct_brks), max(pct_brks), res),
-      res = res, pal = "viridis", pal_dir = 1, range = "natural")
-    lgd       = list(title = "original\nproportion\n(cols sum to 1)",
-      at = pct_brks, labels = pct_labs)
-
-  }
-
-  # add text annotations
-  if ( plot_var %in% c("p_cl1", "log_p_cl1", "p_cl2", "log_p_cl2")) {
-    sel_cl    = str_extract(plot_var, "cl[0-9]")
-    # define annotations
-    txt_mat   = dcast( copy_dt, cl1 ~ cl2, value.var = paste0("p_", sel_cl) ) %>%
-      as.matrix(rownames = "cl1")
-    .lbl_fn <- function(j, i, x, y, width, height, fill) {
-      val     = txt_mat[i, j]
-      if (val < lbl_threshold) {
-        s       = ""
-      } else {
-        # n_dec   = ifelse( log10(val) > 1, 0, 1)
-        # s       = paste0("%.", n_dec, "f%%") %>% sprintf(val)
-        s       = sprintf("%.0f%%", 100 * val)
-      }
-      return(grid.text(s, x, y, gp = gpar(fontsize = 8)))
-    }
-
-  } else if ( plot_var %in% c("N", "log_N")) {
-    # define annotations
-    txt_mat   = dcast( copy_dt, cl1 ~ cl2, value.var = "N" ) %>%
-      as.matrix(rownames = "cl1")
-    .lbl_fn <- function(j, i, x, y, width, height, fill)
-      grid.text(sprintf("%s", signif(txt_mat[i, j], 2)),
-        x, y, gp = gpar(fontsize = 8))
-  }
-
-  # turn into matrix
-  data_mat    = data_wide %>% as.matrix( rownames = "cl1" )
-
-  # make data for annotations
-  rows_dt     = copy_dt[, .(total_cl1 = sum(N)), by = cl1 ] %>%
-    .[, log_total_cl1 := log(total_cl1) ] %>%
-    setkey("cl1") %>% .[ rownames(data_mat) ]
-  cols_dt     = copy_dt[, .(total_cl2 = sum(N)), by = cl2 ] %>%
-    .[, log_total_cl2 := log(total_cl2) ] %>%
-    setkey("cl2") %>% .[ colnames(data_mat) ]
-  assert_that(
-    nrow(data_mat) == nrow(rows_dt),
-    ncol(data_mat) == nrow(cols_dt)
-    )
-
-  # do annotations
-  # if (plot_var == "log_N") {
-    log_brks  = c(0, 1, 10, 1e2, 1e3, 1e4, 1e5) %>%
-      `+`(1) %>% log
-    log_labs  = c("0", "1", "10", "100", "1k", "10k", "100k")
-    res       = 0.1
-    log_cols  = cols_fn(seq(min(log_brks), max(log_brks), res),
-      res = res, pal = "magma", pal_dir = 1, range = "natural")
-
-    # label with broad types
-    row_annots  = rowAnnotation(
-      `cl1 total`  = rows_dt$log_total_cl1,
-      col = list(`cl1 total` = log_cols),
-      annotation_name_side = "top",
-      annotation_legend_param = list(
-        `cl1 total` = list(at = log_brks, labels = log_labs)
-        )
-      )
-    col_annots  = HeatmapAnnotation(
-      `cl2 total`  = cols_dt$log_total_cl2,
-      col = list(`cl2 total` = log_cols),
-      annotation_name_side = "right",
-      annotation_legend_param = list(
-        `cl2 total` = list(at = log_brks, labels = log_labs)
-        )
-      )
-
-  if (do_sort == "no") {
-    rows_flag   = FALSE
-    cols_flag   = FALSE
-    row_order   = NULL
-    col_order   = NULL
-
-  } else if (do_sort == "hclust") {
-    # define vars
-    rows_flag   = TRUE
-    cols_flag   = TRUE
-    row_order   = NULL
-    col_order   = NULL
-
-  } else if (do_sort == "seriate") {
-    # do seriate
-    data_min    = data_mat %>% as.vector %>% min(na.rm = TRUE)
-    data_mat[is.na(data_mat)] = data_mat
-    seriate_obj = seriate(data_mat - data_min, method = "BEA")
-
-    # define vars
-    rows_flag   = FALSE
-    cols_flag   = FALSE
-    row_order   = get_order(seriate_obj, 1)
-    col_order   = get_order(seriate_obj, 2)
-  }
-
-  # heatmap
-  hm_obj      = Heatmap(
-    matrix = data_mat, col = mat_cols,
-    cell_fun = .lbl_fn,
-    cluster_rows = rows_flag, cluster_columns = cols_flag,
-    row_order = row_order, column_order = col_order,
-    # row_names_gp = gpar(fontsize  =  8), column_names_gp = gpar(fontsize  =  8),
-    row_title = cl1_lab, column_title = cl2_lab,
-    left_annotation = row_annots, top_annotation = col_annots,
-    heatmap_legend_param = lgd,
-    row_names_side = "left", column_names_side = "top",
-    na_col = "grey"
-    )
-
-  return(hm_obj)
-}
-
 plot_metadata_over_umap <- function(meta_dt, int_dt, meta_var) {
   assert_that( meta_var %in% colnames(meta_dt) )
 
@@ -1374,7 +744,7 @@ plot_clusters_annotated_by_densities = function(int_dt, v, plot_ratio = sqrt(2))
 
   # define rows and cols
   n_vals    = unique(int_dt[[v]]) %>% length
-  n_rows    = sqrt(n_vals / plot_ratio) %>% floor
+  n_rows    = max(1L, floor(sqrt(n_vals / plot_ratio)))
   n_cols    = ceiling(n_vals / n_rows)
 
   # do plot
@@ -1469,8 +839,11 @@ process_custom_markers <- function(custom_f, biotypes_dt, hvgs_dt, marker_calcs_
    
   # add gene_id
   if (!('gene_id' %in% names(cust_mkrs_dt))) {
+    variability_col = intersect(c("logcpm_var", "vst_var"), names(hvgs_dt))[1]
+    assert_that(!is.na(variability_col),
+      msg = "HVG table must contain 'logcpm_var' or 'vst_var'")
     gene_lu = hvgs_dt[ symbol %in% cust_mkrs_dt$symbol ] %>% 
-      .[, .SD[ which.max(vst_var) ], by = symbol ] %>% 
+      .[, .SD[ which.max(get(variability_col)) ], by = symbol ] %>%
       .[, .(symbol, gene_id) ]
     cust_mkrs_dt = cust_mkrs_dt %>% merge(gene_lu, by = "symbol")
   }

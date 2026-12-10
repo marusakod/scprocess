@@ -60,15 +60,19 @@ To download input files for {{sc}} run the following lines:
 
 ```bash
 # download all raw sequencing files into data/fastqs
-curl -s https://api.github.com/repos/marusakod/scprocessData/releases/tags/v0.1.0 \
-| grep -o "https://.*GSM.*\.tar\.gz" \
-| wget -c --show-progress -P data/fastqs -i -
+for file in \
+  GSM8612257_SRR31256781_raw_data.tar.gz \
+  GSM8612258_SRR31256780_raw_data.tar.gz \
+  GSM8612262_SRR31256771_raw_data.tar.gz \
+  GSM8612261_SRR31256774_raw_data.tar.gz; do
+  wget -c --show-progress -P data/fastqs "https://zenodo.org/records/24904868/files/$file"
+done
 
 # extract raw sequencing files
 for file in data/fastqs/GSM*.tar.gz; do tar -xzvf "$file" -C data/fastqs && rm "$file"; done
 
 # download sample metadata into data/metadata
-wget -P data/metadata https://github.com/marusakod/scprocessData/releases/download/v0.1.0/test_project_metadata.csv
+wget -P data/metadata https://zenodo.org/records/24904868/files/test_project_metadata.csv
 ```
 
 With `ls data/fastqs` you should be able to see the following files:
@@ -104,13 +108,14 @@ The configuration file template `config-test_project.yaml` was created in the `t
 
 ```yaml
 project:
-  proj_dir: /projects/site/pred/neurogenomics/users/kodermam/test_project
+  proj_dir: /absolute/path/to/test_project
   fastq_dir: data/fastqs
   full_tag: test_project
   short_tag:
   your_name:
   affiliation:
   sample_metadata: data/metadata/
+  tenx_assay_type: poly_a
   ref_txome:
   date_stamp: "2026-01-01"
 qc:
@@ -118,7 +123,10 @@ qc:
   qc_max_splice: 0.75
 ```
 
-In addition to setting values for the required parameters, we will include the optional `metadata_vars` and `mkr_custom_genesets` parameters. The `metadata_vars` parameter allows us to specify additional metadata variables for visualization, while the `mkr_custom_genesets` parameter enables us to provide a file containing a list of marker genes associated with different cell types expected in our dataset. In this case, we only need to specify the name of the marker gene file, as the corresponding file `mouse_brain.csv` already exists in the `$SCPROCESS_DATA_DIR/marker_genes` directory.
+In addition to setting values for the required parameters, we will include the optional `metadata_vars`, `mkr_custom_genesets`and `labeller` parameters:
+* `metadata_vars` parameter allows us to specify additional metadata variables for visualization.
+* `mkr_custom_genesets` parameter enables us to provide a file containing a list of marker genes associated with different cell types expected in our dataset. In this case, we only need to specify the name of the marker gene file, as the corresponding file `mouse_brain.csv` already exists in the `$SCPROCESS_DATA_DIR/marker_genes` directory.
+* {{sc}} supports cell type annotation using various pretrained models. In this tutorial we will use the mouse whole brain classifier provided by CellTypist [@Xu2023-al],[@Dominguez_Conde2022_kd]. For this we need to set the value of the `labeller` parameter to `celltypist` and provide the name of the `model` we want to use.
 
 Note that `proj_dir` requires an absolute path, whereas `fastq_dir` and `sample_metadata` can use relative paths, since the raw data and sample metadata are stored within the project directory:
 
@@ -131,6 +139,7 @@ project:
   your_name: Testy McUser
   affiliation: Unemployed
   sample_metadata: data/metadata/test_project_metadata.csv
+  tenx_assay_type: poly_a
   ref_txome: mouse_2024
   date_stamp: "2026-01-01"
   metadata_vars: [group]
@@ -140,6 +149,9 @@ qc:
 marker_genes:
   mkr_custom_genesets:
     - name: mouse_brain
+label_celltypes:
+ - labeller: celltypist
+  model: Mouse_Whole_Brain
 ```
 
 ### Running {{sc}}
@@ -152,108 +164,17 @@ scprocess run config-test_project.yaml
 
 Consider adding a `-n` or `--dry-run` flag to this command to verify the setup and get a list of all tasks {{sc}} will perform (see the [Usage](usage.md#4-run-the-analysis) section for more details).
 
-??? note "{{sc}} dry run output for the tutorial dataset"
-
-    If `--dry-run` flag is used with the {{scrun}} command you will see a detailed list of all steps that will be executed. This is the summary: 
-
-    ```bash 
-    Job stats:
-    job                                      count
-    -------------------------------------  -------
-    all                                          1
-    calculate_ambient_genes                      1
-    check_qc_quality                             1
-    collect_chemistry_stats                      1
-    create_doublets_hvg_matrix                   1
-    create_hvg_matrix                            1
-    get_ambient_run_statistics                   1
-    get_barcode_qc_metrics                       4
-    get_highly_variable_genes                    1
-    get_qc_sample_statistics                     1
-    get_stats_for_std_variance_for_sample        4
-    make_clean_h5ad_paths_yaml                   1
-    make_clean_h5ads                             4
-    make_empty_pb_input_df                       1
-    make_hvg_df                                  1
-    make_one_pb_cells                            4
-    make_one_pb_empty                            4
-    make_qc_thresholds_csv                       1
-    make_runs_to_batches_df                      1
-    make_tmp_csr_matrix                          1
-    make_tmp_pb_cells_df                         1
-    merge_pb_cells                               1
-    merge_pb_empty                               1
-    merge_qc                                     1
-    merge_rowdata                                1
-    merge_sample_std_var_stats                   1
-    render_html_ambient                          1
-    render_html_hvgs                             1
-    render_html_integration                      1
-    render_html_mapping                          1
-    render_html_marker_genes                     1
-    render_html_qc                               1
-    run_decontx                                  4
-    run_fgsea                                    1
-    run_integration                              1
-    run_mapping                                  4
-    run_marker_genes                             1
-    run_qc_one_run                               4
-    save_alevin_to_h5                            4
-    total                                       66
-
-    Reasons:
-        (check individual jobs above for details)
-        input files updated by another job:
-            all, calculate_ambient_genes, check_qc_quality, collect_chemistry_stats, create_doublets_hvg_matrix, create_hvg_matrix, get_ambient_run_statistics, get_barcode_qc_metrics, get_highly_variable_genes, get_qc_sample_statistics, get_stats_for_std_variance_for_sample, make_clean_h5ad_paths_yaml, make_clean_h5ads, make_empty_pb_input_df, make_hvg_df, make_one_pb_cells, make_one_pb_empty, make_tmp_csr_matrix, make_tmp_pb_cells_df, merge_pb_cells, merge_pb_empty, merge_qc, merge_rowdata, merge_sample_std_var_stats, render_html_ambient, render_html_hvgs, render_html_integration, render_html_mapping, render_html_marker_genes, render_html_qc, run_decontx, run_fgsea, run_integration, run_marker_genes, run_qc_one_run, save_alevin_to_h5
-        output files have to be generated:
-            calculate_ambient_genes, check_qc_quality, collect_chemistry_stats, create_doublets_hvg_matrix, create_hvg_matrix, get_ambient_run_statistics, get_barcode_qc_metrics, get_highly_variable_genes, get_qc_sample_statistics, get_stats_for_std_variance_for_sample, make_clean_h5ad_paths_yaml, make_clean_h5ads, make_empty_pb_input_df, make_hvg_df, make_one_pb_cells, make_one_pb_empty, make_qc_thresholds_csv, make_runs_to_batches_df, make_tmp_csr_matrix, make_tmp_pb_cells_df, merge_pb_cells, merge_pb_empty, merge_qc, merge_rowdata, merge_sample_std_var_stats, render_html_ambient, render_html_hvgs, render_html_integration, render_html_mapping, render_html_marker_genes, render_html_qc, run_decontx, run_fgsea, run_integration, run_mapping, run_marker_genes, run_qc_one_run, save_alevin_to_h5
-    This was a dry-run (flag -n). The order of jobs does not reflect the order of execution.
-    ```
-
-### Labelling cell types
-
-??? warning "Tutorial results may vary from your {{sc}} outputs"
-    
-    Modifying the default `mouse_2024` reference transcriptome settings in `scprocess_setup.yaml` may cause your {{sc}} outputs to differ slightly from the results in this tutorial. Furthermore, if `int_use_gpu` is `false` or a GPU is unavailable, Scanpy will be used for integration instead of RAPIDS-singlecell, which was used for generate results shown on this page.
-
-{{sc}} supports cell type annotation using various pretrained models. In this tutorial we will use the mouse whole brain classifier provided by CellTypist [@Xu2023-al],[@Dominguez_Conde2022_kd]. To specify the annotation model, add the highlighed lines to your configuration file:
-
-```yaml hl_lines="18 19 20"
-project:
-  proj_dir: /absolute/path/to/test_project # replace with correct absolute path 
-  fastq_dir: data/fastqs
-  full_tag: test_project
-  short_tag: test
-  your_name: Testy McUser
-  affiliation: Unemployed
-  sample_metadata: data/metadata/test_project_metadata.csv
-  ref_txome: mouse_2024
-  date_stamp: "2026-01-01"
-  metadata_vars: [group]
-qc:
-  qc_max_mito: 0.1
-  qc_max_splice: 0.75
-marker_genes:
-  mkr_custom_genesets:
-    - name: mouse_brain
-label_celltypes:
-  - labeller: celltypist
-    model: Mouse_Whole_Brain
-```
-
-Cell type annotation can now be initiated using the following command:
-
-```bash
-scprocess run config-test_project.yaml -r label_celltypes
-```
-
 ### Zooming in 
 
-After label asignment, we can subcluster cell populations of interest using {{sc}}. To identify those populations we can inspect the `test_label_celltypes.html` report which should be located in the `public` directory.
+The zoom module in {{sc}} allows subclustering of cell populations of interest. To identify those populations we can inspect the `test_label_celltypes.html` report which should be located in the `public` directory.
 
 The report includes a UMAP plot displaying the predicted cell type annotations:
 
 ![labels_umap](assets/images/tutorial1_labels_umap.png)
+
+??? warning "Tutorial results may vary from your {{sc}} outputs"
+    
+    Modifying the default `mouse_2024` reference transcriptome settings in `scprocess_setup.yaml` may cause your {{sc}} outputs to differ slightly from the results in this tutorial. Furthermore, if `int_use_gpu` is `false` or a GPU is unavailable, Scanpy will be used for integration instead of RAPIDS-singlecell, which was used for generate results shown on this page.
 
 In this example, we will subcluster the populations labelled "327 Oligo NN" (oligodendrocytes) and "326 OPC NN" (oligodendrocyte precursor cells). 
 
@@ -276,20 +197,27 @@ In this example, we will subcluster the populations labelled "327 Oligo NN" (oli
     
     Link the subclustering YAML to your main project configuration file (`config-test_project.yaml`) by adding it to the `zoom` section:
 
-    ```yaml hl_lines="15 16"
+    ```yaml hl_lines="22 23"
     project:
       proj_dir: /absolute/path/to/test_project # replace with correct absolute path 
       fastq_dir: data/fastqs
       full_tag: test_project
       short_tag: test
-      your_name: Test McUser
+      your_name: Testy McUser
       affiliation: Unemployed
       sample_metadata: data/metadata/test_project_metadata.csv
+      tenx_assay_type: poly_a
       ref_txome: mouse_2024
       date_stamp: "2026-01-01"
       metadata_vars: [group]
+    qc:
+      qc_max_mito: 0.1
+      qc_max_splice: 0.75
+    marker_genes:
+      mkr_custom_genesets:
+        - name: mouse_brain
     label_celltypes:
-      - labeller: "celltypist"
+      - labeller: celltypist
         model: Mouse_Whole_Brain
     zoom:
       - zoom_params_test_project-oligos_opcs.yaml
@@ -331,7 +259,7 @@ First we will create a new project directory where all outputs of {{sc}} will be
 # - multiplexing section
 scprocess newproj test_multiplexed_project  -s -c sc multiplex
 
-# change your working directory to test_project
+# change your working directory to test_multiplexed_project
 cd test_multiplexed_project
 ```
 
@@ -352,9 +280,13 @@ To download input files for {{sc}} run the following lines:
 
 ```bash
 # download all raw sequencing files into data/fastqs
-curl -s https://api.github.com/repos/marusakod/scprocessData/releases/tags/v0.1.0 \
-| grep -o "https://.*run.*\.tar\.gz" \
-| wget -c --show-progress -P data/fastqs -i -
+for file in \
+  run1_rna_raw_data.tar.gz \
+  run2_rna_raw_data.tar.gz \
+  run1_hto_raw_data.tar.gz \
+  run2_hto_raw_data.tar.gz; do
+  wget -c --show-progress -P data/fastqs "https://zenodo.org/records/24904868/files/$file"
+done
 
 # extract gene expression sequening files
 for file in data/fastqs/run*_rna*.tar.gz; do tar -xzvf "$file" -C data/fastqs/rna && rm "$file"; done
@@ -363,10 +295,10 @@ for file in data/fastqs/run*_rna*.tar.gz; do tar -xzvf "$file" -C data/fastqs/rn
 for file in data/fastqs/run*_hto*.tar.gz; do tar -xzvf "$file" -C data/fastqs/hto && rm "$file"; done
 
 # download sample metadata into data/metadata
-wget -P data/metadata https://github.com/marusakod/scprocessData/releases/download/v0.1.0/multiplexed_test_project_metadata.csv
+wget -P data/metadata https://zenodo.org/records/24904868/files/multiplexed_test_project_metadata.csv
 
 # dowload feature reference file into data/metadata
-wget -P data/metadata https://github.com/marusakod/scprocessData/releases/download/v0.1.0/multiplexed_test_project_feature_ref.csv
+wget -P data/metadata https://zenodo.org/records/24904868/files/multiplexed_test_project_feature_ref.csv
 ```
 
 With `ls data/fastqs/rna` you should be able to see the following files:
@@ -437,6 +369,7 @@ project:
   your_name:
   affiliation:
   sample_metadata: data/metadata/
+  tenx_assay_type: poly_a
   ref_txome:
   date_stamp: "2026-01-01"
 multiplexing:
@@ -450,7 +383,7 @@ qc:
 
 In addition to setting the parameters already present in the template configuration file, we must also define additional parameters specific to the multiplexed nature of the dataset. These key parameters are highlighted below:
 
-```yaml hl_lines="3 11 12 13 14"
+```yaml hl_lines="3 12 13 14 15"
 project:
   proj_dir: /absolute/path/to/test_multiplexed_project
   fastq_dir: data/fastqs/rna 
@@ -459,6 +392,7 @@ project:
   your_name: Testy McUser
   affiliation: Unemployed
   sample_metadata: data/metadata/multiplexed_test_project_metadata.csv
+  tenx_assay_type: poly_a
   ref_txome: mouse_2024
   date_stamp: "2026-01-01"
 multiplexing:
@@ -485,6 +419,165 @@ scprocess run config-test_multiplexed_project.yaml
 
 All reports generated by {{sc}} for this tutorial are available at https://marusakod.github.io/scprocess_test_multiplexed_project/. 
 
+## Tutorial 3: Analysis of Flex data
+
+This tutorial demonstrates how to process 10x Chromium fixed RNA profiling (Flex) data using {{sc}}. The dataset consists of four mouse cell lines pooled into a single multiplexed Flex library.
+
+This tutorial requires the `mouse_v1` probe set index. If it is not already listed in your `scprocess_setup.yaml`, add the following entry:
+
+```yaml
+probe_sets:
+  tenx:
+  - name: mouse_v1
+```
+
+Then rerun {{scsetup}} to download and build the index:
+
+```bash
+scprocess setup
+```
+
+??? Info "More about the tutorial dataset"
+
+    This tutorial uses the ["40k Mixture of Mouse Cell Lines dataset"](https://www.10xgenomics.com/datasets/40k-mixture-of-mouse-cell-lines-multiplexed-samples-4-probe-barcodes-1-standard) from 10x Genomics. Four mouse cell lines (A20, NIH 3T3, Neuro-2a and EL4) were profiled together in a single Flex library. Each cell line was labelled with a distinct probe barcode (BC001–BC004) prior to pooling.
+
+    To generate smaller files via downsampling, we first download the BAM and the raw count HDF5 file for each of the four samples from the [10x Genomics website](https://www.10xgenomics.com/datasets/40k-mixture-of-mouse-cell-lines-multiplexed-samples-4-probe-barcodes-1-standard). For each sample independently, barcodes were
+    selected by retaining 40% of barcodes called as cells, 40% of barcodes in the empty plateau, and 30% of the remaining barcodes; any barcode
+    with fewer than 10 UMIs was discarded, as were all reads flagged as PCR duplicates. The four filtered BAMs were then merged and converted back to FASTQ format,
+    resulting in the dataset used for this tutorial.
+
+### Creating a new project directory and preparing input data
+
+Create a new project directory using the `flex` and `multiplex` flags to generate a configuration template pre-populated with Flex-specific fields:
+
+```bash
+# -c sc sets QC thresholds for single cell data
+# flex sets tenx_assay_type: flex and probe_set instead of ref_txome
+# multiplex adds the multiplexing section with demux_type: flex
+scprocess newproj flex_project -s -c sc flex multiplex
+
+cd flex_project
+```
+
+Next, download the raw FASTQ files:
+
+!!! warning "File size"
+
+    The size of FASTQ files approximately 23 GB. Download may take a while.
+
+```bash
+# dowload FASTQ files
+for url in https://zenodo.org/records/20162591/files/4plex_mouse_cell_lines_multiplex_S1_L00{1..4}.tar; do
+    {
+        file=$(basename "$url")
+        echo "Downloading $file..."
+        wget -q --show-progress -P data/fastqs "$url"
+        
+        echo "Extracting $file..."
+        tar -xf "data/fastqs/$file" -C data/fastqs
+        
+        rm "data/fastqs/$file"
+        echo "Finished $file"
+    } &
+done
+wait
+
+# download sample metadata
+wget -P data/metadata https://zenodo.org/records/20162591/files/flex_test_project_metadata.csv
+```
+
+With `ls data/fastqs` you should be able to see the following files:
+
+```bash
+4plex_mouse_cell_lines_multiplex_S1_L001_R1_001.fastq.gz  4plex_mouse_cell_lines_multiplex_S1_L002_R2_002.fastq.gz
+4plex_mouse_cell_lines_multiplex_S1_L001_R1_002.fastq.gz  4plex_mouse_cell_lines_multiplex_S1_L003_R1_001.fastq.gz
+4plex_mouse_cell_lines_multiplex_S1_L001_R1_003.fastq.gz  4plex_mouse_cell_lines_multiplex_S1_L003_R1_002.fastq.gz
+4plex_mouse_cell_lines_multiplex_S1_L001_R2_001.fastq.gz  4plex_mouse_cell_lines_multiplex_S1_L003_R2_001.fastq.gz
+4plex_mouse_cell_lines_multiplex_S1_L001_R2_002.fastq.gz  4plex_mouse_cell_lines_multiplex_S1_L003_R2_002.fastq.gz
+4plex_mouse_cell_lines_multiplex_S1_L001_R2_003.fastq.gz  4plex_mouse_cell_lines_multiplex_S1_L004_R1_001.fastq.gz
+4plex_mouse_cell_lines_multiplex_S1_L002_R1_001.fastq.gz  4plex_mouse_cell_lines_multiplex_S1_L004_R1_002.fastq.gz
+4plex_mouse_cell_lines_multiplex_S1_L002_R1_002.fastq.gz  4plex_mouse_cell_lines_multiplex_S1_L004_R2_001.fastq.gz
+4plex_mouse_cell_lines_multiplex_S1_L002_R2_001.fastq.gz  4plex_mouse_cell_lines_multiplex_S1_L004_R2_002.fastq.gz
+```
+
+To inspect the contents of the `flex_test_project_metadata.csv` file, you can use the following command:
+
+```bash
+cat data/metadata/flex_test_project_metadata.csv | column -s, -t
+```
+
+This is what the output should look like:
+
+```bash
+pool_id                           sample_id     probe_id
+4plex_mouse_cell_lines_multiplex  A20_BC1       BC001
+4plex_mouse_cell_lines_multiplex  3T3_BC2       BC002
+4plex_mouse_cell_lines_multiplex  Neuro-2a_BC3  BC003
+4plex_mouse_cell_lines_multiplex  EL4_BC4       BC004
+```
+
+Note that the first column of the sample metadata file (`pool_id`) contains values that can be matched to FASTQ files i.e. `4plex_mouse_cell_lines_multiplex*`. The metadata file requires two additional columns:
+
+* `sample_id`: lists all samples corresponding to a single pool.
+* `probe_id`: lists the lables of probe barcode IDs used for each sample.
+
+### Creating a configuration file
+
+The `newproj` command created a template at `config-flex_project.yaml`:
+
+```yaml
+project:
+  proj_dir: /absolute/path/to/test_project # replace with correct absolute path 
+  fastq_dir: data/fastqs
+  full_tag: flex_project
+  short_tag:
+  your_name: 
+  affiliation: 
+  sample_metadata: data/metadata
+  tenx_assay_type: flex
+  probe_set:
+  date_stamp: "2026-01-01"
+multiplexing:
+  demux_type: flex
+qc:
+  qc_max_mito: 0.1
+  qc_min_splice: 0.05
+  qc_max_splice: 0.25
+```
+
+In addition to parameters common to both 10x assay types we have to set Flex-specific paramaters highlighted below:
+
+```yaml hl_lines="9 10 13"
+project:
+  proj_dir: /absolute/path/to/test_project # replace with correct absolute path 
+  fastq_dir: data/fastqs
+  full_tag: flex_project
+  short_tag: flex
+  your_name: Testy McUser
+  affiliation: Unemployed
+  sample_metadata: data/metadata/flex_test_project_metadata.csv
+  tenx_assay_type: flex
+  probe_set: mouse_v1
+  date_stamp: "2026-01-01"
+multiplexing:
+  demux_type: flex
+qc:
+  qc_max_mito: 0.1
+  qc_min_splice: 0.05
+  qc_max_splice: 0.25
+```
+
+### Running {{sc}}
+
+We are now ready to run {{scrun}} using:
+
+```bash
+scprocess run config-flex_project.yaml
+```
+
+### Inspecting reports
+
+All reports generated by {{sc}} for this tutorial are available at https://marusakod.github.io/scprocess_flex_project/
 
 
 

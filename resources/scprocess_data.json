@@ -1,0 +1,30 @@
+{
+  "name": "scprocess_data",
+  "version": "v1",
+  "files": [
+    "gmt_pathways/c2.all.v2023.1.Hs.symbols.gmt",
+    "gmt_pathways/c1.all.v2023.1.Hs.symbols.gmt",
+    "gmt_pathways/c3.mir.v2023.1.Hs.symbols.gmt",
+    "gmt_pathways/c2.cp.v2023.1.Hs.symbols.gmt",
+    "gmt_pathways/c8.all.v2023.1.Hs.symbols.gmt",
+    "gmt_pathways/m5.go.mf.v2023.1.Mm.symbols.gmt",
+    "gmt_pathways/m2.cp.biocarta.v2023.1.Mm.symbols.gmt",
+    "gmt_pathways/c5.hpo.v2023.1.Hs.symbols.gmt",
+    "gmt_pathways/mh.all.v2023.1.Mm.symbols.gmt",
+    "gmt_pathways/h.all.v2023.1.Hs.symbols.gmt",
+    "gmt_pathways/m5.go.bp.v2023.1.Mm.symbols.gmt",
+    "gmt_pathways/m2.cp.v2023.1.Mm.symbols.gmt",
+    "gmt_pathways/c5.go.bp.v2023.1.Hs.symbols.gmt",
+    "gmt_pathways/c3.tft.v2023.1.Hs.symbols.gmt",
+    "gmt_pathways/c2.cp.kegg.v2023.1.Hs.symbols.gmt",
+    "gmt_pathways/c5.go.cc.v2023.1.Hs.symbols.gmt",
+    "gmt_pathways/m5.go.cc.v2023.1.Mm.symbols.gmt",
+    "gmt_pathways/c5.go.mf.v2023.1.Hs.symbols.gmt",
+    "gmt_pathways/c2.cp.biocarta.v2023.1.Hs.symbols.gmt",
+    "gmt_pathways/c7.immunesigdb.v2023.1.Hs.symbols.gmt",
+    "marker_genes/mouse_brain.csv",
+    "marker_genes/human_brain.csv"
+  ],
+  "url": "https://zenodo.org/records/24904868/files/scprocess_data_archive.tar.gz",
+  "record_doi": "10.5281/zenodo.24904868"
+}

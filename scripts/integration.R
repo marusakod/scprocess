@@ -13,9 +13,63 @@ suppressPackageStartupMessages({
   library('uwot')
   library('future')
   library('ggplot.multistats')
-  library('zellkonverter')
+  library('anndataR')
 })
 
+
+
+# PAGA connections weaker than this are not drawn, so that the main connections stand out
+PAGA_MIN_CONNECTIVITY = 0.05
+
+# PAGA graph for one clustering, e.g. res_col 'RNA_snn_res.0.5': each cluster at its PAGA layout
+# position, coloured as in plot_umap_cluster and sized by sqrt(number of cells); edge width shows
+# PAGA connectivity
+plot_paga_graph <- function(nodes_dt, edges_dt, res_col) {
+  # clusters, with colours in sorted cluster order as in plot_umap_cluster
+  nodes_dt  = nodes_dt[ cluster_res == res_col ] %>% .[, cluster := factor(cluster) ]
+  cl_cols   = rep(nice_cols, times = 10)[ seq_along(levels(nodes_dt$cluster)) ] %>%
+    setNames(levels(nodes_dt$cluster))
+
+  # edges, with the positions of both clusters
+  pos_dt    = nodes_dt[, .(cluster = as.character(cluster), paga_x, paga_y) ]
+  edges_dt  = edges_dt[ (cluster_res == res_col) & (connectivity >= PAGA_MIN_CONNECTIVITY) ] %>%
+    .[, `:=`(cluster_1 = as.character(cluster_1), cluster_2 = as.character(cluster_2)) ] %>%
+    merge(pos_dt[, .(cluster_1 = cluster, x1 = paga_x, y1 = paga_y) ], by = 'cluster_1') %>%
+    merge(pos_dt[, .(cluster_2 = cluster, x2 = paga_x, y2 = paga_y) ], by = 'cluster_2')
+
+  # node size from zero, with legend breaks on a geometric scale, e.g. 100, 300, 1k, 3k, 10k
+  size_breaks = .geometric_breaks(max(nodes_dt$n_cells))
+
+  ggplot() +
+    geom_segment(data = edges_dt, aes(x = x1, y = y1, xend = x2, yend = y2,
+      linewidth = connectivity), colour = 'grey50', lineend = 'round') +
+    geom_point(data = nodes_dt, aes(x = paga_x, y = paga_y, size = sqrt(n_cells), fill = cluster),
+      shape = 21, colour = 'grey20') +
+    geom_text(data = nodes_dt, aes(x = paga_x, y = paga_y, label = cluster), size = 3) +
+    scale_linewidth_continuous(range = c(0.3, 3), limits = c(PAGA_MIN_CONNECTIVITY, 1),
+      breaks = pretty_breaks(), name = 'connectivity') +
+    scale_size_continuous(range = c(0, 15), limits = c(0, NA), breaks = sqrt(size_breaks),
+      labels = .short_count_labels(size_breaks), name = 'no. cells') +
+    scale_fill_manual(values = cl_cols, guide = 'none') +
+    coord_equal(clip = 'off') +
+    theme_void() +
+    theme(plot.margin = margin(10, 10, 10, 10)) +
+    labs(title = sprintf('res = %s', sub('RNA_snn_res.', '', res_col, fixed = TRUE)))
+}
+
+
+# up to five values of the sequence 1, 3, 10, 30, ... that do not exceed max_value,
+# e.g. 14000 -> 100, 300, 1000, 3000, 10000
+.geometric_breaks <- function(max_value) {
+  breaks = as.vector(outer(c(1, 3), 10^(0:8)))
+  breaks[ breaks <= max_value ] %>% tail(5)
+}
+
+# counts written briefly, e.g. 300 -> '300', 3000 -> '3k', 2e6 -> '2M'
+.short_count_labels <- function(counts) {
+  ifelse(counts >= 1e6, paste0(counts / 1e6, 'M'),
+    ifelse(counts >= 1e3, paste0(counts / 1e3, 'k'), as.character(counts)))
+}
 
 
 plot_umap_density <- function(input_dt) {
@@ -208,6 +262,12 @@ plot_cluster_qc_distns <- function(qc_melt, clust_dt, name, min_cl_size = 1e2) {
 
   # join
   plot_dt   = merge(qc_melt, clust_dt, by = 'cell_id')
+  # Transform individual scores for plotting; exact endpoints have infinite logits.
+  score_rows = which(plot_dt$qc_full == 'doublet score')
+  scores = plot_dt$qc_val[score_rows]
+  scores[scores == 0] = 1e-12
+  scores[scores == 1] = 1 - 1e-12
+  set(plot_dt, i = score_rows, j = 'qc_val', value = qlogis(scores))
 
   # define colours
   cl_cols     = seq_along( levels(plot_dt$cluster) ) %>%
@@ -225,6 +285,9 @@ plot_cluster_qc_distns <- function(qc_melt, clust_dt, name, min_cl_size = 1e2) {
   splice_brks = seq(0.1, 0.9, 0.1) %>% qlogis
   splice_labs = (100*seq(0.1, 0.9, 0.1)) %>% as.integer %>% sprintf("%d%%", .)
 
+  score_ticks = c(1e-9, 1e-6, 0.001, 0.01, 0.1, 0.5, 0.9, 0.99, 0.999)
+  score_labels = c('1e-9', '1e-6', '0.001', '0.01', '0.1', '0.5', '0.9', '0.99', '0.999')
+
   # plot
   g = ggplot(plot_dt) + aes( x = cluster, y = qc_val, fill = cluster ) +
     geom_violin(kernel = 'rectangular', adjust = 0.5, scale = 'width', width = 0.8, colour = NA) +
@@ -239,7 +302,9 @@ plot_cluster_qc_distns <- function(qc_melt, clust_dt, name, min_cl_size = 1e2) {
         qc_full == "mito pct."        ~
           scale_y_continuous(breaks = logit_brks, labels = logit_labs),
         qc_full == "spliced pct."     ~
-          scale_y_continuous(breaks = logit_brks, labels = logit_labs)
+          scale_y_continuous(breaks = logit_brks, labels = logit_labs),
+        qc_full == "doublet score" ~
+          scale_y_continuous(breaks = qlogis(score_ticks), labels = score_labels)
         )
       ) +
     theme_bw() +
@@ -336,10 +401,73 @@ plot_marker_dotplot <- function(exp_dt, clust_dt, name, markers_dt, min_cl_size 
 }
 
 make_clean_sce_from_h5ad <- function(sel_batch, adata_f, sce_f){
-  sce = readH5AD(adata_f)
+  sce = read_h5ad(adata_f, as = 'SingleCellExperiment')
   # rename X assay to counts
   assayNames(sce)[assayNames(sce) == "X"] = "counts"
   
   message('saving sce object for ', sel_batch)
   saveRDS(sce, file=sce_f, compress = FALSE)
+}
+read_doublet_cluster_threshold <- function(integration_dt) {
+  # Reports use the cutoff recorded during processing, never today's config.
+  keys = c('threshold', 'method')
+  values = lapply(keys, function(key) {
+    column = if (key == 'threshold') 'dbl_threshold' else paste0('dbl_threshold_', key)
+    if (!column %in% names(integration_dt))
+      stop('Threshold metadata lacks ', column, '; rerun integration before rendering.')
+    value = unique(na.omit(integration_dt[[column]]))
+    if (length(value) != 1L) stop('Missing or inconsistent threshold metadata: ', column)
+    value[[1L]]
+  })
+  names(values) = keys
+  if (!is.finite(values$threshold) || values$threshold < 0 || values$threshold > 1)
+    stop('Invalid recorded doublet-cluster threshold')
+  if (!values$method %in% c('adaptive', 'manual'))
+    stop('Unsupported recorded doublet threshold method: ', values$method)
+  if (values$method == 'adaptive') {
+    mixture_keys = c('n_low', 'n_high', 'n_equal_50', 'median_logit_low', 'median_logit_high',
+      'scaled_mad_logit_low', 'scaled_mad_logit_high', 'weight_low', 'weight_high')
+    for (key in mixture_keys) {
+      column = paste0('dbl_threshold_', key)
+      if (!column %in% names(integration_dt)) stop('Threshold metadata lacks ', column)
+      value = unique(na.omit(integration_dt[[column]]))
+      if (length(value) != 1L) stop('Missing or inconsistent threshold metadata: ', column)
+      values[[key]] = value[[1L]]
+    }
+  }
+  values
+}
+
+
+# Presentation helpers for join.Rmd.template; source utils.R first.
+prepare_join_label_comparison <- function(predictions, integration, column_var,
+                                          min_cl2_p = 0.05) {
+  stopifnot(all(c('cell_id', 'predicted_label_naive') %in% names(predictions)),
+            all(c('cell_id', column_var) %in% names(integration)),
+            !anyDuplicated(predictions$cell_id), !anyDuplicated(integration$cell_id))
+  labels <- predictions[, .(cell_id, label = as.character(predicted_label_naive))]
+  columns <- integration[, .(cell_id, comparison = as.character(get(column_var)))]
+  labelled <- merge(labels, columns, by = 'cell_id')
+  labelled <- labelled[!is.na(label) & nzchar(label) &
+                         !is.na(comparison) & nzchar(comparison)]
+  if (!nrow(labelled)) stop('No matched naive labels for ', column_var)
+  labelled[, label := factor(label)]
+  labelled[, comparison := factor(comparison)]
+  confuse <- calc_confuse_dt(labelled, labelled, 'label', 'comparison',
+                            min_cl2_p = min_cl2_p, other_cl1_label = 'Other')
+  # Selection uses raw column fractions, never log-color pseudocounts.
+  stopifnot(sum(confuse$N) == nrow(labelled),
+            all(abs(confuse[, sum(p_cl2), by = cl2]$V1 - 1) < 1e-8),
+            all(abs(confuse[, sum(p_cl1), by = cl1]$V1 - 1) < 1e-8),
+            all(confuse[as.character(cl1) != 'Other', max(p_cl2), by = cl1]$V1 >= min_cl2_p))
+  confuse
+}
+
+plot_join_label_comparison <- function(confuse, model, column_title,
+                                       normalization = c('column', 'row'),
+                                       lbl_threshold = 0.05) {
+  normalization <- match.arg(normalization)
+  plot_cluster_comparison_heatmap(confuse, paste(model, 'naive labels'), column_title,
+    plot_var = if (normalization == 'column') 'log_p_cl2' else 'log_p_cl1',
+    do_sort = 'hclust', lbl_threshold = lbl_threshold)
 }

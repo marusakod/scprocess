@@ -1,0 +1,109 @@
+---
+title: "Cell-cycle diagnostics"
+author:
+- name: ${your_name}
+  affiliation:
+  - ${affiliation}
+date: '`r format(as.Date("${date_stamp}"), "%B %d, %Y")`'
+output:
+  rmdformats::downcute:
+    highlight: textmate
+    code_folding: hide
+    toc_depth: 3
+    css: custom.css
+---
+
+```{r setup_knitr, include=FALSE}
+library('BiocStyle')
+knitr::opts_chunk$set(autodep=TRUE, cache=TRUE, cache.lazy=FALSE, dev='png',
+fig.path = "figure/${short_tag}_cell_cycle.Rmd/", message=FALSE, warning=FALSE)
+knitr::opts_knit$set(root.dir='..', base.dir='../public/', base.url='')
+```
+
+```{r setup_helpers, cache=FALSE, include=FALSE}
+source('code/utils.R')
+source('code/cell_cycle.R')
+setDTthreads(${threads})
+```
+
+```{r load_inputs, include=FALSE}
+report_data = load_cell_cycle_report_data(
+  scores_f = "${scores_f}", origin_f = "${origin_f}",
+  sensitivity_f = "${sensitivity_f}", diagnostics_f = "${diagnostics_f}",
+  ellipse_f = "${ellipse_f}", coldata_f = "${coldata_f}",
+  marker_expression_f = "${marker_expression_f}", species = "${species}")
+```
+
+
+`tricycle` infers cell cycle position by projecting each cell's gene expression into a 2D reference embedding by using pre-calculated PCA loadings. When cycling cells are present, this results in a continuous "loop" of cells around an origin. The origin can be specified manually or estimated from the data. Cell-cycle position is then calculated with reference to the origin, giving `tricycle_theta` which takes values $[0, 2\pi)$ in radians (i.e. 0 to 360 degrees).
+
+## Expression around theta
+
+For known cell cycle markers, expression is averaged across cells in angular bins around the origin. The right panel shows these averaged expressions as a function of theta. The lines are circular LOESS smooths of bin means, weighted by their cell counts. Colours group the canonical markers by their expected cell-cycle phase; CDKN1A (gene encoding p21 which acts as inhibitor of cyclin-dependent kinase complexes stopping cell cycle progression at the G1/S and G2/M transitions) is shown neutrally as a checkpoint diagnostic.
+
+The left panel provides the corresponding tricycle projection coloured by theta. Grey radial lines mark tricycle's approximate phase boundaries: G1/G0 wraps from $1.75\pi$ through zero to $0.25\pi$, G1/S spans $0.25\pi$-$0.5\pi$, S spans $0.5\pi$-$\pi$, and G2/M spans $\pi$-$1.75\pi$. The grey vertical lines mark the same boundaries on the expression plot (right panel).
+
+```{r expression_curves, fig.height=6, fig.width=14}
+plot_cell_cycle_expression(report_data)
+```
+
+## Pooled projection and estimated origin
+
+${origin_method_txt}
+
+${origin_panels_txt}
+
+```{r pooled_projection, fig.height=5.5, fig.width=11}
+plot_cell_cycle_pooled_projection(report_data)
+```
+
+## Marker expression over the projection
+
+The expression of each canonical cycling gene is shown relative to its own 98th percentile among expressing cells (colours are only comparable within a gene, not between genes). The facet title reports the number of cells with expression above zero.
+
+```{r spatial_expression, fig.height=8, fig.width=10}
+plot_cell_cycle_spatial_expression(report_data)
+```
+
+## Sample-level diagnostics {.tabset}
+
+Each tab shows one sample. The left panel shows the tricycle projection for only the cells in that sample; point size reflects the same density-based weighting used to estimate the origin, so sparser (more likely cycling) cells are drawn larger, while cells in the dense non-cycling blob are drawn smaller. The right panel shows the density distribution of theta that can help estimate where in the cell cycle most of the cells in a sample fall.
+
+```{r sample_diagnostics, fig.height=5, fig.width=10, results='asis'}
+render_cell_cycle_sample_diagnostics(report_data)
+```
+
+## Approximate phase percentages by sample {.tabset}
+
+For each sample, the table and plots show the percentage of cells in each actively cycling phase (G1/S, S, G2/M); G1/G0 is excluded since it otherwise dominates the rest.
+
+```{r setup_phase_plot_size, include = FALSE}
+phase_summary  = make_cell_cycle_phase_summary(report_data)
+bar_h          = 0.4
+max_phase_h    = 12
+phase_h        = min((phase_summary$n_samples + 1) * bar_h, max_phase_h)
+```
+
+```{r phase_table}
+knitr::kable(phase_summary$table, digits = 1,
+  caption = 'Approximate non-G1/G0 phase percentages')
+```
+
+```{r phase_proportions, fig.height=phase_h, fig.width=6, results='asis'}
+cat("### Absolute\n\n")
+print(phase_summary$plot)
+cat("\n\n### Percent\n\n")
+print(phase_summary$plot_relative)
+cat("\n\n")
+```
+
+
+## R session info
+
+Details of the R package versions used are given below.
+
+<details>
+```{r session_info, include=TRUE, echo=TRUE, results="markup"}
+devtools::session_info()
+```
+</details>
