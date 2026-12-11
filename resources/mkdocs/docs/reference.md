@@ -647,7 +647,7 @@ sample_id:
     + `decontx_cluster`: runs `DecontX` with a cluster-based background model.
     + `cellbender`: uses [CellBender](https://cellbender.readthedocs.io) for ambient RNA removal.
     + `none`: skips ambient RNA removal;
-* `cell_calling`: method for cell calling when `ambient_method` is `none`, `decontx_background`, or `decontx_cluster`. Options are `barcodeRanks` and `emptyDrops`.
+* `cell_calling`: method for cell calling when `ambient_method` is `none`, `decontx_background`, or `decontx_cluster`. Options are `barcodeRanks`, `emptyDrops` and `emptyDropsCellRanger`.
 * `cb_version`: CellBender version to use with `ambient_method: cellbender`; Options are `v0.4.0` (default), `v0.3.2`, `v0.3.0` and `v0.2.0`.
 * `cb_max_prop_kept`: maximum proportion of droplets, relative to `--total-droplets-included`, that `cellbender` can call as cells — samples are excluded if `cellbender` calls more than this proportion of `--total-droplets-included` droplets as cells. Applicable only if `ambient_method` is `cellbender`. For more information about the `--total-droplets-included` parameter see [Cellbender documentation](https://cellbender.readthedocs.io/en/latest/reference/index.html).
 * `cb_learning_rate`: sets the `--learning-rate` `CellBender` parameter to the specified value; applicable only if `ambient_method` is `cellbender`. For more information about this parameter see [Cellbender documentation](https://cellbender.readthedocs.io/en/latest/reference/index.html).
