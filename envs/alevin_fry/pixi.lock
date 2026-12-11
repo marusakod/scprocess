@@ -13,13 +13,13 @@ environments:
     - url: https://conda.anaconda.org/bioconda/
     packages:
       linux-64:
-      - conda: https://conda.anaconda.org/bioconda/linux-64/alevin-fry-0.13.0-hd612981_0.conda
+      - conda: https://conda.anaconda.org/bioconda/linux-64/alevin-fry-0.19.0-hd612981_0.conda
       - conda: https://conda.anaconda.org/bioconda/linux-64/libgff-2.0.1-hf426362_0.conda
       - conda: https://conda.anaconda.org/bioconda/linux-64/ncls-0.0.70-py312h0fa9677_0.tar.bz2
-      - conda: https://conda.anaconda.org/bioconda/linux-64/piscem-0.18.0-h79c2db1_0.conda
+      - conda: https://conda.anaconda.org/bioconda/linux-64/piscem-0.25.0-h79c2db1_0.conda
       - conda: https://conda.anaconda.org/bioconda/linux-64/salmon-1.10.3-h45fbf2d_5.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/linux-64/seqkit-2.12.0-he881be0_1.conda
-      - conda: https://conda.anaconda.org/bioconda/linux-64/simpleaf-0.23.2-hd612981_0.conda
+      - conda: https://conda.anaconda.org/bioconda/linux-64/simpleaf-0.25.0-hd612981_0.conda
       - conda: https://conda.anaconda.org/bioconda/linux-64/sorted_nearest-0.0.41-py312h0fa9677_0.conda
       - conda: https://conda.anaconda.org/bioconda/linux-64/staden_io_lib-1.15.1-hfc9290b_0.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/noarch/arvados-python-client-3.2.0-pyh7e72e81_0.conda
@@ -135,9 +135,9 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/urllib3-2.8.0-pyh5ded981_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
 packages:
-- conda: https://conda.anaconda.org/bioconda/linux-64/alevin-fry-0.13.0-hd612981_0.conda
-  sha256: 69c06cfd94ff7958f8f2922e173c721a5715fdcbf123cb6281b94bc89f4ac067
-  md5: d0cb080f78aa9b3c7495ad31f7b8fbf4
+- conda: https://conda.anaconda.org/bioconda/linux-64/alevin-fry-0.19.0-hd612981_0.conda
+  sha256: 5197476848f8635eaea98156469d835c74fc4e3a0d6d0b7396d23cd6378f9a62
+  md5: e690598f366bf151b068aac57ccbf5d5
   depends:
   - libgcc >=14
   - libstdcxx >=14
@@ -146,9 +146,9 @@ packages:
   license: BSD 3-Clause
   run_exports:
     weak:
-    - alevin-fry >=0.13.0,<0.14.0a0
-  size: 1713552
-  timestamp: 1774081353159
+    - alevin-fry >=0.19.0,<0.20.0a0
+  size: 2470897
+  timestamp: 1792953419474
 - conda: https://conda.anaconda.org/bioconda/linux-64/libgff-2.0.1-hf426362_0.conda
   sha256: 414da40e33d2ef72d15e0822463cdb80a3bc316dc7b91d714f96fe52b4b6766b
   md5: 0e0ffd056acf907939e7113a1c275a89
@@ -179,22 +179,22 @@ packages:
     - ncls >=0.0.70,<0.0.71.0a0
   size: 718598
   timestamp: 1751920556733
-- conda: https://conda.anaconda.org/bioconda/linux-64/piscem-0.18.0-h79c2db1_0.conda
-  sha256: 0a9e87a3a14f7ae68769fe89716849e67d5dc29d71c40f8b8cfb839d6dbf5cee
-  md5: 21c95fc2a9ade314a57fc0c1652f661a
+- conda: https://conda.anaconda.org/bioconda/linux-64/piscem-0.25.0-h79c2db1_0.conda
+  sha256: e61dee2a73fddb5215e0f3937d07ac86ed6688d8a98e26153624b3ec6c62fd31
+  md5: dc3fc8f028bc88fff8940fdb19c4e2a1
   depends:
   - bzip2 >=1.0.8,<2.0a0
   - libgcc >=14
-  - libjemalloc >=5.3.0
+  - libjemalloc >=5.4.0
   - libstdcxx >=14
   constrains:
   - __glibc >=2.17
   license: BSD 3-Clause
   run_exports:
     weak:
-    - piscem >=0.18.0,<0.19.0a0
-  size: 3282218
-  timestamp: 1774074547071
+    - piscem >=0.25.0,<0.26.0a0
+  size: 5330328
+  timestamp: 1793465247132
 - conda: https://conda.anaconda.org/bioconda/linux-64/salmon-1.10.3-h45fbf2d_5.tar.bz2
   sha256: 9e552c6a89c25fe7e41b087991ebd70db6fb4257cb1094886685b51d5f126029
   md5: 52f7704f674d74f8995968b8464d0b48
@@ -232,23 +232,23 @@ packages:
     - seqkit >=2.12.0,<3.0a0
   size: 6833789
   timestamp: 1766200236530
-- conda: https://conda.anaconda.org/bioconda/linux-64/simpleaf-0.23.2-hd612981_0.conda
-  sha256: 5ab54bffd1730909af9c3cd2835a64fc485ded15a52d1b2239835be840139d0b
-  md5: 5414bbdedcbc450acf64cfb6ce0fac31
+- conda: https://conda.anaconda.org/bioconda/linux-64/simpleaf-0.25.0-hd612981_0.conda
+  sha256: 861fd6f3f3934ce6e738c263f45ddafe2e5d4c26dd756aec9b865df8e4e2ccb1
+  md5: 3e7272b60c9dad0ae1b82518587439d1
   depends:
-  - alevin-fry >=0.13.0
+  - alevin-fry >=0.15.0
   - libgcc >=14
   - libstdcxx >=14
-  - piscem >=0.18.0
+  - piscem >=0.20.0
   constrains:
   - __glibc >=2.17
   license: BSD-3-Clause
   license_family: BSD
   run_exports:
     weak:
-    - simpleaf >=0.23.2,<0.24.0a0
-  size: 13513250
-  timestamp: 1774290274927
+    - simpleaf >=0.25.0,<0.26.0a0
+  size: 13461181
+  timestamp: 1779244690919
 - conda: https://conda.anaconda.org/bioconda/linux-64/sorted_nearest-0.0.41-py312h0fa9677_0.conda
   sha256: 84492caf99f695bbea0cd64b9304da5e83a46ee761ff598ee5ec382ed10269e6
   md5: e0653f7f952e1db2012579836087ab6e

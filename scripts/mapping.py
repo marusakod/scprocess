@@ -53,6 +53,7 @@ def map_fastqs_to_counts(run, af_dir, demux_type, what, af_home_dir, where,
   # set up simpleaf
   os.environ["ALEVIN_FRY_HOME"] = af_home_dir
   subprocess.run(["simpleaf", "set-paths"])
+  subprocess.run(["simpleaf", "chemistry", "refresh"])
 
   # resolve FASTQ paths (download from Arvados if needed)
   R1_fs, R2_fs, on_arvados, tmp_dir = _resolve_fastq_paths(
@@ -261,6 +262,7 @@ def map_flex_fastqs_to_counts(run, af_dir, af_home_dir, where,
   # set up simpleaf
   os.environ["ALEVIN_FRY_HOME"] = af_home_dir
   subprocess.run(["simpleaf", "set-paths"])
+  subprocess.run(["simpleaf", "chemistry", "refresh"])
 
   # if arvados, download to temp files
   on_arvados  = not os.path.exists(where)
@@ -281,21 +283,21 @@ def map_flex_fastqs_to_counts(run, af_dir, af_home_dir, where,
 
   # run simpleaf multiplex-quant
   simpleaf_cmd = [
-    "simpleaf", "multiplex-quant", 
-    "--reads1", ",".join(R1_fs), 
+    "simpleaf", "multiplex-quant",
+    "--reads1", ",".join(R1_fs),
     "--reads2", ",".join(R2_fs),
-    "--threads", f"{threads}", 
+    "--threads", f"{threads}",
     "--index", index_dir,
     "--probe-set", probset_f,
-    "--chemistry", af_chemistry,
     "--cell-bc-list", whitelist_f,
     "--sample-bc-list", probe_bc_f,
-    "--usa", 
+    "--usa",
     "--expected-ori", "fw",
     "--min-reads", "1",
     "--output", out_dir
   ]
 
+  simpleaf_cmd.extend(["--chemistry", af_chemistry])
   if geometry:
     simpleaf_cmd.extend(["--geometry", geometry])
 
