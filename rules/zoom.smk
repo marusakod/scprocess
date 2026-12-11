@@ -64,6 +64,8 @@ FULL_TAG        = config['project']['full_tag']
 SHORT_TAG       = config['project']['short_tag']
 DATE_STAMP      = config['project']['date_stamp']
 GENOME_REF      = config['project'].get('probe_set', config['project'].get('ref_txome', ''))
+# 'human' / 'mouse' if GSEA gene sets are available for this reference, otherwise ''
+GSEA_ORGANISM   = get_gsea_organism(GENOME_REF, scdata_dir)
 
 # specify locations
 benchmark_dir = f"{PROJ_DIR}/.resources"
@@ -101,7 +103,7 @@ zoom_mkr_report_outs = [
       '%s/%s/fgsea_%s_%s_%s_go_bp_%s.csv.gz' % (zoom_dir, zoom_name, FULL_TAG, zoom_name, mkr_sel_res, DATE_STAMP),
       '%s/%s/fgsea_%s_%s_%s_go_cc_%s.csv.gz' % (zoom_dir, zoom_name, FULL_TAG, zoom_name, mkr_sel_res, DATE_STAMP),
       '%s/%s/fgsea_%s_%s_%s_go_mf_%s.csv.gz' % (zoom_dir, zoom_name, FULL_TAG, zoom_name, mkr_sel_res, DATE_STAMP)
-      ] if do_gsea and (GENOME_REF in ['human_2024', 'human_2020', 'mouse_2024', 'mouse_2020', 'human_v1', 'mouse_v1', 'human_v2', 'mouse_v2'])
+      ] if do_gsea and GSEA_ORGANISM
         else []
       )
   )
@@ -1224,7 +1226,7 @@ rule zoom_run_fgsea:
     fgsea_go_cc_f = f'{zoom_dir}/{{zoom_name}}/fgsea_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_go_cc_{DATE_STAMP}.csv.gz',
     fgsea_go_mf_f = f'{zoom_dir}/{{zoom_name}}/fgsea_{FULL_TAG}_{{zoom_name}}_{{mkr_sel_res}}_go_mf_{DATE_STAMP}.csv.gz'
   params:
-    genome_ref           = GENOME_REF,
+    genome_ref           = GSEA_ORGANISM,
     mkr_gsea_dir         = config['marker_genes']['mkr_gsea_dir'],
     zoom_mkr_min_cpm_go  = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['marker_genes']['mkr_min_cpm_go'],
     zoom_mkr_max_zero_p  = lambda wildcards: ZOOM_PARAMS[wildcards.zoom_name]['marker_genes']['mkr_max_zero_p'],
@@ -1695,7 +1697,7 @@ rule render_html_zoom_train_xgboost:
 # render_html_zoom
 rule render_html_zoom:
   input:
-    unpack(lambda wildcards: get_zoom_conditional_fgsea_files(GENOME_REF, zoom_dir,
+    unpack(lambda wildcards: get_zoom_conditional_fgsea_files(GSEA_ORGANISM, zoom_dir,
         FULL_TAG, DATE_STAMP, ZOOM_PARAMS[wildcards.zoom_name]['marker_genes']['mkr_do_gsea'])),
     rmd_template_f        = str(scprocess_dir / "resources/rmd_templates/zoom.Rmd.template"),
     r_utils_f             = f'{code_dir}/utils.R',

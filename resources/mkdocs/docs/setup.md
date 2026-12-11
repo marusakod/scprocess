@@ -104,6 +104,21 @@ If you plan to use `CellBender` for ambient RNA correction, you will also need A
       - name: mouse_v1
     ```
 
+    If your study uses a custom panel (for example a standard 10x panel extended with transgene, splice junction or reporter probes), add it under `custom` instead, pointing at the 10x-format probe set CSV supplied with your panel:
+
+    ```yaml
+    probe_sets:
+      tenx:
+      - name: mouse_v2
+      custom:
+      - name: mouse_v2_custom
+        probe_csv: /path/to/custom_probe_set.csv
+        chemistry: flexv2
+        annotation: mouse_2024
+    ```
+
+    Unlike the `tenx` entries, custom panels are not downloaded and their name carries no information, so `chemistry` and `annotation` must be given explicitly (see the [Reference](reference.md#setup-probe_sets) section). Then set `probe_set: mouse_v2_custom` in your project config.
+
 4. Finish setting up the {{sc}} data directory:
 
     To download all required data and index reference transcriptomes use the {{scsetup}} command. The first time you run {{scsetup}} you need to specify a `-c`/`--rangerurl` flag and provide a valid download link for Cellranger (v9.0.0 or higher) available on the [10x Genomics Cell Ranger download & installation page](https://www.10xgenomics.com/support/software/cell-ranger/downloads/previous-versions) : 

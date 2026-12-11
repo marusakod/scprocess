@@ -40,6 +40,9 @@ rules:
   estimate_tricycle_reference_ellipse:
     memory: 8
     time: 30
+  extract_pool_sample_h5:
+    memory: 16
+    time: 60
   filter_qc_one_run:
     memory: 2
     time: 5

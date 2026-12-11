@@ -145,19 +145,69 @@ else:
       """
 
 
-# --- Per-sample h5 extraction (shared across all assay types) ---
+# --- Per-sample extraction from a pooled quant (flex and OCM) ---
+
+# a flex or OCM pool is quantified in one go, so its count matrix covers every
+# sample in the pool. These matrices routinely exceed the 2^31 - 1 nonzeros that R's
+# Matrix package can index, which makes fishpond::loadFry unable to read them at
+# all, so split each sample out in python before any R code touches the counts.
+POOL_IS_PRESPLIT = IS_FLEX_MUXED or IS_OCM
+
+if POOL_IS_PRESPLIT:
+  rule extract_pool_sample_h5:
+    input:
+      fry_dir       = lambda wildcards: f'{af_dir}/{lib_pool_dir}af_{RUNS_TO_LIBS[wildcards.run]}/{af_rna_dir}af_quant/'
+    output:
+      af_h5_f       = f'{af_dir}/af_{{run}}/{af_rna_dir}af_counts_mat.h5'
+    params:
+      probe_id      = lambda wildcards: RUN_PARAMS[wildcards.run]["mapping"].get("probe_id"),
+      ocm_id        = lambda wildcards: RUN_PARAMS[wildcards.run]["mapping"].get("ocm_id"),
+      ocm_overhang_f = config['multiplexing'].get('ocm_overhang_f', '')
+    threads: 1
+    retries: config['resources']['retries']
+    resources:
+      mem_mb  = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'extract_pool_sample_h5', 'memory', attempt, wildcards.run),
+      runtime = lambda wildcards, attempt, input: get_resources(RESOURCE_PARAMS, rules, input, 'extract_pool_sample_h5', 'time', attempt, wildcards.run)
+    benchmark:
+      f'{benchmark_dir}/mapping/extract_pool_sample_h5_{{run}}_{DATE_STAMP}.benchmark.txt'
+    log:
+      f'{logs_dir}/mapping/extract_pool_sample_h5_{{run}}_{DATE_STAMP}.log'
+    conda:
+      '../envs/hvgs/hvgs.yaml'
+    shell: """
+      exec &>> {log}
+
+      OPT_ARGS=()
+      if [[ "{params.probe_id}" != "" && "{params.probe_id}" != "None" ]]; then
+        OPT_ARGS+=(--probe_id "{params.probe_id}")
+      fi
+      if [[ "{params.ocm_id}" != "" && "{params.ocm_id}" != "None" ]]; then
+        OPT_ARGS+=(--ocm_id "{params.ocm_id}" --ocm_overhang_f "{params.ocm_overhang_f}")
+      fi
+
+      python3 {scprocess_dir}/scripts/split_pool.py extract_pool_sample_to_h5 \
+        "{input.fry_dir}" "{output.af_h5_f}" "${{OPT_ARGS[@]}}"
+      """
+
+
+# --- Per-sample knee and ambient parameters (shared across all assay types) ---
 
 rule save_alevin_to_h5:
   input:
-    fry_dir       = lambda wildcards: f'{af_dir}/{lib_pool_dir}af_{RUNS_TO_LIBS[wildcards.run]}/{af_rna_dir}af_quant/'
+    # for flex and OCM the counts come from extract_pool_sample_h5, for everything
+    # else this rule reads the run's own alevin-fry output and writes the h5 itself
+    **({'af_h5_f': f'{af_dir}/af_{{run}}/{af_rna_dir}af_counts_mat.h5'}
+       if POOL_IS_PRESPLIT else
+       {'fry_dir': lambda wildcards: f'{af_dir}/{lib_pool_dir}af_{RUNS_TO_LIBS[wildcards.run]}/{af_rna_dir}af_quant/'})
   output:
-    af_h5_f     = f'{af_dir}/af_{{run}}/{af_rna_dir}af_counts_mat.h5',
+    **({} if POOL_IS_PRESPLIT else
+       {'af_h5_f': f'{af_dir}/af_{{run}}/{af_rna_dir}af_counts_mat.h5'}),
     amb_yaml_f  = f'{af_dir}/af_{{run}}/{af_rna_dir}ambient_params_{{run}}_{DATE_STAMP}.yaml',
     knee_data_f = f'{af_dir}/af_{{run}}/{af_rna_dir}knee_plot_data_{{run}}_{DATE_STAMP}.csv.gz'
   params:
-    probe_id      = lambda wildcards: RUN_PARAMS[wildcards.run]["mapping"].get("probe_id"),
-    ocm_id        = lambda wildcards: RUN_PARAMS[wildcards.run]["mapping"].get("ocm_id"),
-    ocm_overhang_f = config['multiplexing'].get('ocm_overhang_f', ''),
+    pool_presplit = str(POOL_IS_PRESPLIT),
+    af_h5_f       = f'{af_dir}/af_{{run}}/{af_rna_dir}af_counts_mat.h5',
+    fry_dir       = lambda wildcards: f'{af_dir}/{lib_pool_dir}af_{RUNS_TO_LIBS[wildcards.run]}/{af_rna_dir}af_quant/',
     knee1         = lambda wildcards: RUN_PARAMS[wildcards.run]["mapping"]["knee1"],
     shin1         = lambda wildcards: RUN_PARAMS[wildcards.run]["mapping"]["shin1"],
     knee2         = lambda wildcards: RUN_PARAMS[wildcards.run]["mapping"]["knee2"],
@@ -182,11 +232,9 @@ rule save_alevin_to_h5:
     Rscript --vanilla -e "source('{scprocess_dir}/scripts/mapping.R');
       save_alevin_h5_ambient_params(
         run           = '{wildcards.run}',
-        fry_dir       = '{input.fry_dir}',
-        probe_id      = '{params.probe_id}',
-        ocm_id        = '{params.ocm_id}',
-        ocm_overhang_f = '{params.ocm_overhang_f}',
-        h5_f          = '{output.af_h5_f}',
+        fry_dir       = '{params.fry_dir}',
+        pool_presplit = '{params.pool_presplit}',
+        h5_f          = '{params.af_h5_f}',
         cb_yaml_f     = '{output.amb_yaml_f}',
         knee_data_f   = '{output.knee_data_f}',
         run_var       = '{RUN_VAR}',

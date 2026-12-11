@@ -20,10 +20,6 @@ _is_join = 'join' in config
 _join_zoom_name = config.pop('join_zoom_name', None)
 JOIN_ZOOM_PARAMS = {}
 
-# references that support GSEA (ref_txome for poly-A, probe_set for Flex)
-_GSEA_REFS = {'human_2024', 'human_2020', 'mouse_2024', 'mouse_2020',
-  'human_v1', 'human_v2', 'mouse_v1', 'mouse_v2'}
-
 if _is_join:
   # --- validate and unpack join config ---
   if _join_zoom_name is not None:
@@ -62,7 +58,7 @@ if _is_join:
   ZOOMS       = []
 
   def _gsea_supported():
-    return GENOME_REF in _GSEA_REFS
+    return bool(get_gsea_organism(GENOME_REF, scdata_dir))
 
 else:
   # --- validate and unpack normal project config ---
@@ -91,7 +87,7 @@ else:
   ZOOMS       = list(ZOOM_PARAMS.keys())
 
   def _gsea_supported():
-    return GENOME_REF in _GSEA_REFS
+    return bool(get_gsea_organism(GENOME_REF, scdata_dir))
 
 def _main_has_gsea():
   return config.get('marker_genes', {}).get('mkr_do_gsea', True) and _gsea_supported()

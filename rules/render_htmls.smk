@@ -1,8 +1,6 @@
 
 def get_conditional_fgsea_files(genome_ref, do_gsea):
-  valid_refs = ['human_2024', 'human_2020', 'mouse_2024', 'mouse_2020',
-                'human_v1', 'mouse_v1', 'human_v2', 'mouse_v2']
-  if (genome_ref in valid_refs) & do_gsea:
+  if get_gsea_organism(genome_ref, scdata_dir) and do_gsea:
     return {
       'fgsea_go_bp_f': f'{mkr_dir}/fgsea_{FULL_TAG}_{ config['marker_genes']['mkr_sel_res'] }_go_bp_{DATE_STAMP}.csv.gz',
       'fgsea_go_cc_f': f'{mkr_dir}/fgsea_{FULL_TAG}_{ config['marker_genes']['mkr_sel_res'] }_go_cc_{DATE_STAMP}.csv.gz',

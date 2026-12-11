@@ -175,6 +175,12 @@ rule set_up_one_probe_set_index:
   output:
     [ f'{SCDATA_DIR}/alevin_fry_home/probe_sets/{{probe_set}}/{file}' for file in PROBE_SET_INDEX_FS],
     f'{SCDATA_DIR}/alevin_fry_home/probe_sets/{{probe_set}}/{{probe_set}}_index_params.yaml'
+  params:
+    probe_csv   = lambda wildcards: PROBE_SET_LS[ wildcards.probe_set ].get('probe_csv', None),
+    mito_str    = lambda wildcards: PROBE_SET_LS[ wildcards.probe_set ].get('mito_str', []),
+    chemistry   = lambda wildcards: PROBE_SET_LS[ wildcards.probe_set ].get('chemistry', 'flexv2'),
+    annotation  = lambda wildcards: PROBE_SET_LS[ wildcards.probe_set ].get('annotation', []),
+    is_tenx     = lambda wildcards: PROBE_SET_LS[ wildcards.probe_set ].get('is_tenx', False)
   conda:
     '../envs/alevin_fry/alevin_fry.yaml'
   resources:
@@ -185,7 +191,8 @@ rule set_up_one_probe_set_index:
   shell: """
     exec &>> {log}
 
-    python3 {scprocess_dir}/scripts/setup.py set_up_probe_set_index {SCDATA_DIR} {wildcards.probe_set} {threads}
+    python3 {scprocess_dir}/scripts/setup.py set_up_probe_set_index {SCDATA_DIR} {wildcards.probe_set} \
+      {params.probe_csv} {params.mito_str} {params.chemistry} {params.annotation} {params.is_tenx} {threads}
     """
 
 

@@ -44,11 +44,20 @@ URLS_ZEN_IDXS = {
 
 TENX_PROBE_SET_NAMES = ['human_v1', 'mouse_v1', 'human_v2', 'mouse_v2']
 
-URLS_PROBE_GTF_TXTS = {
-  'human_v1': "https://zenodo.org/records/24904868/files/human_2024_rrna_genes_gtf.txt.gz",
-  'human_v2': "https://zenodo.org/records/24904868/files/human_2024_rrna_genes_gtf.txt.gz",
-  'mouse_v1': "https://zenodo.org/records/24904868/files/mouse_2024_rrna_genes_gtf.txt.gz",
-  'mouse_v2': "https://zenodo.org/records/24904868/files/mouse_2024_rrna_genes_gtf.txt.gz"
+# annotation source (a key of URLS_GTF_TXTS) that gene_type / coordinates are taken from
+TENX_PROBE_SET_ANNOTS = {
+  'human_v1': "human_2024",
+  'human_v2': "human_2024",
+  'mouse_v1': "mouse_2024",
+  'mouse_v2': "mouse_2024"
+}
+
+# flex chemistry each 10x probe set was designed for
+TENX_PROBE_SET_CHEMS = {
+  'human_v1': "flexv1",
+  'mouse_v1': "flexv1",
+  'human_v2': "flexv2",
+  'mouse_v2': "flexv2"
 }
 
 TENX_PROBE_SET_MITOS = {
@@ -57,6 +66,17 @@ TENX_PROBE_SET_MITOS = {
   'mouse_v1': "^mt-",
   'mouse_v2': "^mt-"
 }
+
+# placeholder annotation for probes that have no entry in the reference GTF
+CUSTOM_PROBE_GENE_TYPE  = "custom_probe"
+CUSTOM_PROBE_CHROMOSOME = "custom"
+UNKNOWN_GENE_TYPE       = "unknown"
+UNKNOWN_CHROMOSOME      = "unknown"
+
+# gene ids containing this came from an Ensembl annotation rather than a custom probe.
+# unanchored, because 10x prefixes retired genes with DEPRECATED_
+ENSEMBL_GENE_RE = re.compile(r'ENS[A-Z]*G\d+')
+
 URLS_10X_PROBE_SETS = {
   'human_v1': "https://cf.10xgenomics.com/supp/cell-exp/probeset/Chromium_Human_Transcriptome_Probe_Set_v1.1.0_GRCh38-2024-A.csv",
   'mouse_v1': "https://cf.10xgenomics.com/supp/cell-exp/probeset/Chromium_Mouse_Transcriptome_Probe_Set_v1.1.1_GRCm39-2024-A.csv",
@@ -410,6 +430,11 @@ def get_probe_set_parameters(config):
     for spec_tenx in tenx_ls:
       SETUP_LS.append(_get_probe_set_parameters_tenx(spec_tenx))
 
+  if 'custom' in probe_sets:
+    custom_ls = probe_sets['custom']
+    for spec_custom in custom_ls:
+      SETUP_LS.append(_get_probe_set_parameters_custom(spec_custom))
+
   # check no duplicate names
   setup_names = [s['name'] for s in SETUP_LS]
   if not len(setup_names) == len(set(setup_names)):
@@ -425,10 +450,32 @@ def _get_probe_set_parameters_tenx(spec_tenx):
     raise ValueError(f"Probe set name '{spec_tenx['name']}' is not valid. "
       f"Choose from: {TENX_PROBE_SET_NAMES}")
 
+  spec_tenx['probe_csv']    = None
   spec_tenx['mito_str']     = TENX_PROBE_SET_MITOS[spec_tenx['name']]
+  spec_tenx['chemistry']    = TENX_PROBE_SET_CHEMS[spec_tenx['name']]
+  spec_tenx['annotation']   = TENX_PROBE_SET_ANNOTS[spec_tenx['name']]
+  spec_tenx['is_tenx']      = True
   spec_tenx['is_probe_set'] = True
 
   return spec_tenx
+
+
+def _get_probe_set_parameters_custom(spec_custom):
+  # custom probe sets are supplied as a local 10x-format probe set CSV rather than
+  # downloaded, so there is no name to infer chemistry / annotation from
+  if not os.path.isfile(spec_custom['probe_csv']):
+    raise FileNotFoundError(f"probe_csv {spec_custom['probe_csv']} specified in configfile doesn't exist")
+  if spec_custom['annotation'] not in URLS_GTF_TXTS:
+    raise ValueError(f"annotation '{spec_custom['annotation']}' is not valid. "
+      f"Choose from: {list(URLS_GTF_TXTS)}")
+
+  # mito string can be derived from the annotation if not given
+  if not "mito_str" in spec_custom:
+    spec_custom['mito_str']   = TENX_MITOS[spec_custom['annotation']]
+  spec_custom['is_tenx']      = False
+  spec_custom['is_probe_set'] = True
+
+  return spec_custom
 
 
 def _safe_boolean(val):
@@ -484,16 +531,23 @@ def set_up_txome_index(scdata_dir, txome_name, fasta_f, gtf_f, index_dir, mito_s
   return 
 
 
-def set_up_probe_set_index(scdata_dir, probe_set_name, n_cores):
-  # download probe set CSV
+def set_up_probe_set_index(scdata_dir, probe_set_name, src_probe_csv, mito_str, chemistry,
+    annotation, is_tenx, n_cores):
+  # get probe set CSV: 10x panels are downloaded, custom ones are copied in from disk
   probe_csv_dir = os.path.join(scdata_dir, 'probe_sets', probe_set_name)
   os.makedirs(probe_csv_dir, exist_ok=True)
 
-  probe_csv_url = URLS_10X_PROBE_SETS[probe_set_name]
   probe_csv_f   = os.path.join(probe_csv_dir, f'{probe_set_name}_probe_set.csv')
 
-  print(f'Downloading probe set CSV for {probe_set_name}')
-  subprocess.run(['wget', '-O', probe_csv_f, probe_csv_url], check=True)
+  if is_tenx:
+    probe_csv_url = URLS_10X_PROBE_SETS[probe_set_name]
+    print(f'Downloading probe set CSV for {probe_set_name}')
+    subprocess.run(['wget', '-O', probe_csv_f, probe_csv_url], check=True)
+  else:
+    if not os.path.isfile(src_probe_csv):
+      raise FileNotFoundError(f"probe set CSV '{src_probe_csv}' doesn't exist")
+    print(f'Copying custom probe set CSV for {probe_set_name} from {src_probe_csv}')
+    shutil.copyfile(src_probe_csv, probe_csv_f)
 
   # build alevin index from probe set
   idx_dir = os.path.join(scdata_dir, 'alevin_fry_home', 'probe_sets', probe_set_name)
@@ -503,12 +557,12 @@ def set_up_probe_set_index(scdata_dir, probe_set_name, n_cores):
 
   # create gene info file
   gene_info_f = os.path.join(probe_csv_dir, f'{probe_set_name}_gene_info.txt.gz')
-  _make_probe_set_gene_info_file(probe_set_name, probe_csv_f, gene_info_f)
+  _make_probe_set_gene_info_file(probe_set_name, probe_csv_f, gene_info_f, annotation)
 
   # save yaml with parameters
-  mito_str  = TENX_PROBE_SET_MITOS[probe_set_name]
   yaml_f    = os.path.join(idx_dir, f'{probe_set_name}_index_params.yaml')
-  _make_probe_set_index_params_yaml(yaml_f, probe_set_name, probe_csv_f, idx_dir, mito_str, gene_info_f)
+  _make_probe_set_index_params_yaml(yaml_f, probe_set_name, probe_csv_f, idx_dir, mito_str,
+    gene_info_f, chemistry, annotation, is_tenx)
 
   print(f'Completed making probe set index for {probe_set_name} in {scdata_dir}.')
 
@@ -553,7 +607,8 @@ def _build_index_from_probe_set(probe_set_name, probe_csv_f, idx_dir, n_cores):
   return
 
 
-def _make_probe_set_index_params_yaml(yaml_f, probe_set_name, probe_csv_f, idx_dir, mito_str, gene_info_f):
+def _make_probe_set_index_params_yaml(yaml_f, probe_set_name, probe_csv_f, idx_dir, mito_str,
+    gene_info_f, chemistry, annotation, is_tenx):
   param_ls = {
     "reference":    probe_set_name,
     "probe_csv_f":  probe_csv_f,
@@ -561,10 +616,12 @@ def _make_probe_set_index_params_yaml(yaml_f, probe_set_name, probe_csv_f, idx_d
     "gtf_f":        None,
     "gene_info_f":  gene_info_f,
     "mito_str":     mito_str,
+    "chemistry":    chemistry,
+    "annotation":   annotation,
     "has_decoy":    False,
     "has_rrna":     False,
     "is_prebuilt":  False,
-    "is_tenx":      True,
+    "is_tenx":      is_tenx,
     "is_probe_set": True
   }
   with open(yaml_f, 'w') as f:
@@ -573,7 +630,7 @@ def _make_probe_set_index_params_yaml(yaml_f, probe_set_name, probe_csv_f, idx_d
   return
 
 
-def _make_probe_set_gene_info_file(probe_set_name, probe_csv_f, gene_info_f):
+def _make_probe_set_gene_info_file(probe_set_name, probe_csv_f, gene_info_f, annotation):
   print(f'Creating gene info file for probe set {probe_set_name}')
 
   # read probe csv (skip comment lines), get one row per unique gene
@@ -581,7 +638,7 @@ def _make_probe_set_gene_info_file(probe_set_name, probe_csv_f, gene_info_f):
   gene_df  = probe_df.select(['gene_id', 'gene_name']).unique()
 
   # genet gene annotations and chromosome info from the relevant gtf txt file
-  gtf_txt_url = URLS_PROBE_GTF_TXTS[probe_set_name]
+  gtf_txt_url = URLS_GTF_TXTS[annotation]
   print(f'Reading gene annotation from {gtf_txt_url}')
   gtf_txt_df  = pl.read_csv(gtf_txt_url, separator='\t')
 
@@ -594,11 +651,52 @@ def _make_probe_set_gene_info_file(probe_set_name, probe_csv_f, gene_info_f):
       how='left'
     )
     .rename({'gene_id': 'ensembl_id', 'gene_name': 'symbol'})
+  )
+
+  # custom panels can contain probes for transgenes, splice junctions and tags that have no
+  # entry in the reference GTF. downstream code requires every probed feature to be present
+  # with non-null annotation, so fill the gaps: features whose id contains no Ensembl gene id
+  # are flagged as custom probes (making them filterable as a biotype), the rest as unknown.
+  # note that 10x panels contain retired genes named DEPRECATED_<ensembl_id>; those are Ensembl
+  # genes that have dropped out of the GTF, not custom probes.
+  is_custom     = ~pl.col('ensembl_id').str.contains(ENSEMBL_GENE_RE.pattern)
+  is_unmatched  = pl.col('gene_type').is_null()
+  n_custom      = gene_info_df.filter(is_unmatched & is_custom).height
+  n_unknown     = gene_info_df.filter(is_unmatched & ~is_custom).height
+  if n_custom > 0:
+    print(f'  annotating {n_custom} features not in the GTF as "{CUSTOM_PROBE_GENE_TYPE}"')
+  if n_unknown > 0:
+    print(f'  annotating {n_unknown} Ensembl genes not in the GTF as "{UNKNOWN_GENE_TYPE}"')
+
+  gene_info_df = (
+    gene_info_df
+    .with_columns([
+      pl.when(is_unmatched)
+        .then(pl.when(is_custom).then(pl.lit(CUSTOM_PROBE_GENE_TYPE)).otherwise(pl.lit(UNKNOWN_GENE_TYPE)))
+        .otherwise(pl.col('gene_type')).alias('gene_type'),
+      pl.when(is_unmatched)
+        .then(pl.when(is_custom).then(pl.lit(CUSTOM_PROBE_CHROMOSOME)).otherwise(pl.lit(UNKNOWN_CHROMOSOME)))
+        .otherwise(pl.col('chromosome')).alias('chromosome'),
+      pl.col('start').fill_null(0),
+      pl.col('end').fill_null(0),
+      pl.col('strand').fill_null('+'),
+      pl.col('width').fill_null(0)
+    ])
+    # custom features are named with gene_name == gene_id; don't duplicate that into gene_id.
+    # Ensembl genes keep symbol_ensembl_id even when unnamed, so 10x panels are unaffected
     .with_columns(
-      (pl.col('symbol') + '_' + pl.col('ensembl_id')).alias('gene_id')
+      pl.when(is_custom & (pl.col('symbol') == pl.col('ensembl_id')))
+        .then(pl.col('symbol'))
+        .otherwise(pl.col('symbol') + '_' + pl.col('ensembl_id')).alias('gene_id')
     )
     .select(['gene_id', 'ensembl_id', 'symbol', 'gene_type', 'chromosome', 'start', 'end', 'strand', 'width'])
   )
+
+  # downstream code (.get_gene_annots) asserts that gene_id is unique
+  if gene_info_df['gene_id'].n_unique() < gene_info_df.height:
+    dups = (gene_info_df.group_by('gene_id').len()
+      .filter(pl.col('len') > 1)['gene_id'].to_list())
+    raise ValueError(f"duplicated gene_id values in probe set {probe_set_name}: {', '.join(dups[:10])}")
 
   # save
   buf = gene_info_df.write_csv(separator='\t').encode()
@@ -1101,11 +1199,15 @@ def save_index_params_csv(csv_f, yaml_fs):
     with open(yaml_f) as f:
       yaml_ls = yaml.load(f, Loader=yaml.FullLoader)
       ref_type = "probe_set" if yaml_ls.get('is_probe_set', False) else "ref_txome"
+      # ref_txomes are their own annotation source; probe sets record which one they used
+      ref_name = yaml_ls.get('reference') or yaml_ls.get('ref_txome')
       df_data.append({
-        "reference":      yaml_ls.get('reference') or yaml_ls.get('ref_txome'),
+        "reference":      ref_name,
         "reference_type": ref_type,
         "mito_str":       yaml_ls.get('mito_str'),
-        "gene_info_f":    yaml_ls.get('gene_info_f') or yaml_ls.get('gtf_txt_f')
+        "gene_info_f":    yaml_ls.get('gene_info_f') or yaml_ls.get('gtf_txt_f'),
+        "chemistry":      yaml_ls.get('chemistry') or "",
+        "annotation":     yaml_ls.get('annotation') or (ref_name if ref_type == "ref_txome" else "")
       })
 
   # create DataFrame, save
@@ -1156,6 +1258,14 @@ if __name__ == "__main__":
   get_ps      = subparsers.add_parser('set_up_probe_set_index')
   get_ps.add_argument('scdata_dir', type = str)
   get_ps.add_argument('probe_set_name', type = str, help = 'probe set name (e.g. human_v1)')
+  get_ps.add_argument('probe_csv', type = str,
+    help = 'path to a local 10x-format probe set CSV, or "None" for 10x probe sets (downloaded)')
+  get_ps.add_argument('mito_str', type = str, help = 'regex matching mitochondrial gene symbols')
+  get_ps.add_argument('chemistry', type = str, help = 'flex chemistry the probe set is used with')
+  get_ps.add_argument('annotation', type = str,
+    help = 'reference transcriptome to take gene annotation from (e.g. mouse_2024)')
+  get_ps.add_argument('is_tenx', type = str,
+    help = 'bool value defining whether this is a predesigned 10x probe set')
   get_ps.add_argument('cores', type = int)
 
   # parser for add_xgboost_classifier
@@ -1185,7 +1295,8 @@ if __name__ == "__main__":
   elif args.function_name == 'save_index_params_csv':
     save_index_params_csv(args.csv_f, args.yaml_fs)
   elif args.function_name == 'set_up_probe_set_index':
-    set_up_probe_set_index(args.scdata_dir, args.probe_set_name, args.cores)
+    set_up_probe_set_index(args.scdata_dir, args.probe_set_name, args.probe_csv, args.mito_str,
+      args.chemistry, args.annotation, _safe_boolean(args.is_tenx), args.cores)
   elif args.function_name == 'add_xgboost_classifier':
     add_xgboost_classifier(args.scdata_dir, args.name, args.ref_tag, args.src_dir,
       _safe_boolean(args.is_prebuilt))
