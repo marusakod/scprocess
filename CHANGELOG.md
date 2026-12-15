@@ -45,6 +45,13 @@
 
 ### Fixes
 
+- The cell-type labelling section of join and joined-zoom reports now matches
+  the project report. "Raw labels versus clusters" compares each labeller's
+  labels with the high-resolution clustering they were aggregated over
+  (`hi_res_cl`), not the `mkr_sel_res` clustering, and the tab is headed
+  "Clusters". The aggregated-predictions UMAP names the clusters on the plot
+  instead of showing a legend. Only report text and plots change.
+
 - The classifier report of a join or zoom failed to render, because its rule did
   not pass the split and sampling settings that the report text now describes
   (`test_group_var`, `test_groups`, `validation_group_var`,
