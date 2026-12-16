@@ -950,8 +950,14 @@ def _metadata_level_as_text(value):
 def _check_metadata_palette_values(shiny_cfg, config, metadata_vars, valid_palette_names):
   meta_df = _load_sample_metadata(config)
 
+  # a metadata_combns pair [a, b] adds the columns 'a.b' and 'b.a', which can have palettes
+  combn_vars = [
+    '.'.join(ordered)
+    for pair in shiny_cfg.get('metadata_combns') or []
+    for ordered in (pair, pair[::-1])]
+
   for var, spec in shiny_cfg['metadata_palettes'].items():
-    if metadata_vars and var not in metadata_vars:
+    if metadata_vars and var not in metadata_vars and var not in combn_vars:
       warnings.warn(
         f"shiny.metadata_palettes key '{var}' is not in metadata_vars; it will be ignored")
     if isinstance(spec, str):

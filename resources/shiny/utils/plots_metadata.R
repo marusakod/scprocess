@@ -89,22 +89,38 @@ make_composition_dt <- function(meta_dt, sample_col = 'sample_id', zero_const = 
 
 # Composition dotplot: one dot per sample, with median + 5th–95th percentile
 # segment per cluster, faceted by facet_by.
+# y_scale: what the y-axis shows ('log' = log10 percent of sample, with the
+#   pseudocount-adjusted proportions floored at the lowest break; 'natural' =
+#   linear percent of sample; 'clr' = centred log-ratio abundance, in log10 units).
+# free_y: if TRUE each facet has its own y-axis, otherwise all facets share one.
 plot_metadata_dotplot <- function(props_dt, leg_title, x_var, facet_by, col_var, col_pal,
-                                  order = FALSE, n_cols = 2) {
+                                  order = FALSE, n_cols = 2,
+                                  y_scale = c('log', 'natural', 'clr'), free_y = TRUE) {
+  y_scale = match.arg(y_scale)
+  min_y   = min(PCT_BRKS)
+
+  # value shown on the y-axis for each sample and cluster
+  props_dt = copy(props_dt)
+  props_dt[, y_val := switch(y_scale,
+    log     = pmax(log10_sample, min_y),
+    natural = prop0 * 100,
+    clr     = clr)]
+
   stats_dt = props_dt %>%
     .[, .(
-      med_log10_sample = median(log10_sample, na.rm = TRUE),
-      q05_log10_sample = quantile(log10_sample, 0.05, na.rm = TRUE),
-      q95_log10_sample = quantile(log10_sample, 0.95, na.rm = TRUE)
+      med_y = median(y_val, na.rm = TRUE),
+      q05_y = quantile(y_val, 0.05, na.rm = TRUE),
+      q95_y = quantile(y_val, 0.95, na.rm = TRUE)
     ),
     by = c(x_var, facet_by, 'cluster')]
 
   dot_size  = 6
   base_size = 20
 
+  # x-axis order follows the median of the plotted scale
   if (order) {
     means = stats_dt %>%
-      .[, .(mean = mean(med_log10_sample)), by = x_var] %>%
+      .[, .(mean = mean(med_y)), by = x_var] %>%
       tibble::deframe() %>%
       sort(decreasing = TRUE)
     ord = names(means)
@@ -112,14 +128,14 @@ plot_metadata_dotplot <- function(props_dt, leg_title, x_var, facet_by, col_var,
     ord = levels(stats_dt[[x_var]])
   }
 
-  min_y = min(PCT_BRKS)
+  y_title = if (y_scale == 'clr') "CLR abundance (log10)" else "pct. of sample"
 
-  ggplot() +
+  g = ggplot() +
     geom_quasirandom(
       data = props_dt[ sample(.N, .N) ],
       aes(x     = forcats::fct_relevel(get(x_var), ord),
           group = forcats::fct_relevel(get(x_var), ord),
-          y     = log10_sample %>% pmax(min_y),
+          y     = y_val,
           fill  = get(col_var)),
       shape = 21, size = dot_size
     ) +
@@ -127,21 +143,20 @@ plot_metadata_dotplot <- function(props_dt, leg_title, x_var, facet_by, col_var,
       data = stats_dt,
       aes(x    = forcats::fct_relevel(get(x_var), ord),
           xend = forcats::fct_relevel(get(x_var), ord),
-          y    = q05_log10_sample %>% pmax(min_y),
-          yend = q95_log10_sample %>% pmax(min_y)),
+          y    = q05_y,
+          yend = q95_y),
       linewidth = 1, colour = "black"
     ) +
     geom_point(
       data = stats_dt,
       aes(x = forcats::fct_relevel(get(x_var), ord),
-          y = med_log10_sample %>% pmax(min_y)),
+          y = med_y),
       colour = "black", size = 10
     ) +
     scale_x_discrete(breaks = ord) +
-    scale_y_continuous(breaks = PCT_BRKS, labels = PCT_LABS) +
     scale_fill_manual(values = col_pal,
       guide = guide_legend(override.aes = list(size = 5, alpha = 1), ncol = 1)) +
-    facet_wrap(~ get(facet_by), scales = "free_y", ncol = n_cols) +
+    facet_wrap(~ get(facet_by), scales = if (free_y) "free_y" else "fixed", ncol = n_cols) +
     theme_classic(base_size = base_size) +
     theme(
       axis.text.x    = element_text(angle = -45, hjust = 0, vjust = 0.5),
@@ -154,7 +169,18 @@ plot_metadata_dotplot <- function(props_dt, leg_title, x_var, facet_by, col_var,
       legend.position  = 'right',
       legend.direction = 'vertical'
     ) +
-    labs(y = "pct. of sample", x = NULL, fill = leg_title)
+    labs(y = y_title, x = NULL, fill = leg_title)
+
+  # y-axis breaks: the log scale uses fixed percentage breaks; the others use pretty breaks
+  if (y_scale == 'log') {
+    g = g + scale_y_continuous(breaks = PCT_BRKS, labels = PCT_LABS)
+  } else if (y_scale == 'natural') {
+    g = g + scale_y_continuous(breaks = pretty_breaks()) + expand_limits(y = 0)
+  } else {
+    g = g + scale_y_continuous(breaks = pretty_breaks())
+  }
+
+  g
 }
 
 # Faceted density (bin2d) UMAP plots, one panel per level of meta_var.

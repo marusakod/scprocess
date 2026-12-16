@@ -20,6 +20,38 @@ add_metadata_combns <- function(meta_dt, vars, vars_lvls) {
   return(meta_dt)
 }
 
+# Colours for a combined variable (a metadata_combns column such as 'tissue.treatment').
+# yaml_pals: yaml_data$metadata$palettes, which may have an entry named like the
+#   combined column; its colours are matched to its values, or to combn_lvls when
+#   values is not given (the same spec as for a single variable).
+# combn_lvls: levels of the combined column, in plotting order.
+# Returns a colour vector named by combn_lvls. Without an entry, the colours are
+# taken in order from nice_cols (repeated if there are more levels than colours).
+get_combn_palette <- function(yaml_pals, combn_var, combn_lvls, nice_cols) {
+  spec = yaml_pals[[ combn_var ]]
+  if (is.null(spec)) {
+    return( rep_len(nice_cols, length(combn_lvls)) %>% setNames(combn_lvls) )
+  }
+
+  spec_lvls = if (!is.null(spec$values)) unlist(spec$values) else combn_lvls
+  assert_that( all(combn_lvls %in% spec_lvls),
+    msg = paste0("metadata_palettes$", combn_var, "$values does not cover all levels: ",
+                 paste(setdiff(combn_lvls, spec_lvls), collapse = ", ")) )
+
+  spec_cols = if (!is.null(spec$colours)) {
+    unlist(spec$colours)
+  } else if (!is.null(spec$palette)) {
+    resolve_palette(spec$palette, length(spec_lvls))
+  } else {
+    rep_len(nice_cols, length(spec_lvls))
+  }
+  assert_that( length(spec_cols) == length(spec_lvls),
+    msg = paste0("metadata_palettes$", combn_var, ": length(colours) must equal number of levels (",
+                 length(spec_lvls), ")") )
+
+  spec_cols %>% setNames(spec_lvls) %>% .[ combn_lvls ]
+}
+
 # Bin a continuous column into a categorical factor and append it to meta_dt.
 add_metadata_var_cont <- function(meta_dt, var, breaks, labels = NULL) {
   assert_that( var %in% colnames(meta_dt) )

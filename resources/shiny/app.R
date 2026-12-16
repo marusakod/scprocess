@@ -134,8 +134,8 @@ if (!is.null(metadata_combns)) {
 
     new_lvls  = lapply(combn_vars, function(v) sample_meta[[v]] %>% levels) %>%
       setNames(combn_vars)
-    new_pals  = lapply(new_lvls, function(l)
-      rep(nice_cols, times = 20)[ seq_along(l) ] %>% setNames(l)) %>%
+    new_pals  = lapply(combn_vars, function(v)
+      get_combn_palette(yaml_data$metadata$palettes, v, new_lvls[[v]], nice_cols)) %>%
       setNames(combn_vars)
     vars_lvls = c(vars_lvls, new_lvls)
     vars_pals = c(vars_pals, new_pals)
@@ -258,6 +258,11 @@ body <- dashboardBody(
     .btn-primary:hover,
     .btn-primary:focus,
     .btn-primary:active                  { background-color: #543988 !important; border-color: #543988 !important; }
+    /* shinyWidgets buttons (actionBttn, downloadBttn) */
+    .bttn-material-flat.bttn-primary     { background-color: #724DB8 !important; color: #ffffff !important; }
+    .bttn-material-flat.bttn-primary:hover,
+    .bttn-material-flat.bttn-primary:focus,
+    .bttn-material-flat.bttn-primary:active { background-color: #543988 !important; color: #ffffff !important; }
   ")),
   tags$script(HTML("
     var openTab = function(tabName) {

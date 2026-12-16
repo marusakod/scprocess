@@ -6,6 +6,15 @@ prevalenceUI <- function(id) {
     fluidRow(
       column(width = 2,
         box(width = 0, title = NULL, headerBorder = FALSE,
+          # the dotplot is only redrawn on request, so its button sits at the top
+          conditionalPanel(sprintf("input['%s'] == 2", ns("meta_which_plot")),
+            div(style = "text-align:center; margin-bottom: 10px",
+                actionBttn(ns("meta_update_plot"), "Update plot", icon("redo"),
+                           size = "sm", style = "material-flat", block = FALSE, color = "primary")),
+            bsPopover(ns("meta_update_plot"), title = "Update plot", placement = "bottom",
+                      options = list(container = "body"),
+                      content = "This will generate a new plot with selected clusters")
+          ),
           awesomeRadio(
             inputId  = ns("meta_which_plot"),
             label    = div(style = "font-size: 14px", "Composition plot"),
@@ -32,18 +41,17 @@ prevalenceUI <- function(id) {
               numericInput(inputId = ns('meta_comp_ncols'),
                            label = div(style = "font-size: 14px", "Number of columns"),
                            value = 2, min = 1, max = 8, step = 1, width = '150px'),
+              radioButtons(inputId = ns("meta_comp_y_scale"),
+                           label = div(style = "font-size: 14px", "y-axis scale"),
+                           choices = c("Log %" = "log", "Natural %" = "natural", "CLR" = "clr"),
+                           selected = "log", inline = TRUE),
+              prettySwitch(inputId = ns("meta_comp_free_y"),
+                           label = "Make y-axes variable across panels", value = TRUE),
               prettySwitch(inputId = ns("meta_comp_order"),
                            label = "Order by mean proportion", value = FALSE),
               p(strong("Subset data on...")),
               uiOutput(ns("meta_comp_subset_picker"))
-            ),
-            tags$br(),
-            div(style = "text-align:center",
-                actionBttn(ns("meta_update_plot"), "Update plot", icon("redo"),
-                           size = "sm", style = "material-flat", block = FALSE, color = "primary")),
-            bsPopover(ns("meta_update_plot"), title = "Update plot", placement = "bottom",
-                      options = list(container = "body"),
-                      content = "This will generate a new plot with selected clusters")
+            )
           ),
 
           # --- Density controls ---
@@ -179,7 +187,9 @@ prevalenceServer <- function(id, shared) {
             col_var   = comp_col_var,
             col_pal   = shared$vars_pals[[ comp_col_var ]],
             order     = input$meta_comp_order,
-            n_cols    = input$meta_comp_ncols
+            n_cols    = input$meta_comp_ncols,
+            y_scale   = input$meta_comp_y_scale,
+            free_y    = isTRUE(input$meta_comp_free_y)
           )
 
           g

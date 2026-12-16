@@ -781,6 +781,8 @@ sample_id:
     - an explicit colour list (array)
     - an object with optional `palette`, `colours`, and `values` keys (the `values` list controls level ordering; defaults to frequency order)
 
+    A pair in `metadata_combns` adds two combined variables, named with a dot (`[tissue, treatment]` gives `tissue.treatment` and `treatment.tissue`), whose levels are the values joined by a space (e.g. `spleen NT`). Each can have its own `metadata_palettes` entry, with `colours` matched to `values` (or to all combined levels in plotting order if `values` is not given). Without an entry, the combined variable takes colours in order from `nice_cols`.
+
 ??? info "Supported colour palettes"
 
     The following palette names are accepted anywhere a `cluster_palette` or `metadata_palettes` entry expects a name:

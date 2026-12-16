@@ -40,3 +40,18 @@ def test_palette_values_missing_a_numeric_level_are_rejected(tmp_path):
     with pytest.raises(ValueError, match="10.5"):
         _check_metadata_palette_values(
             {"metadata_palettes": palettes}, _config(tmp_path), ["tam_weeks"], set())
+
+
+def test_palettes_for_combined_variables_are_not_ignored(tmp_path, recwarn):
+    shiny_cfg = {
+        "metadata_combns": [["sex", "plate_pn"]],
+        "metadata_palettes": {
+            "sex.plate_pn": {"colours": ["#E41A1C"]},
+            "plate_pn.sex": {"colours": ["#377EB8"]},
+            "sex.tam_weeks": {"colours": ["#4DAF4A"]}}}
+
+    _check_metadata_palette_values(shiny_cfg, _config(tmp_path), ["tam_weeks", "plate_pn", "sex"], set())
+
+    # only the pair that is not in metadata_combns is reported as ignored
+    ignored = [str(w.message) for w in recwarn.list if "will be ignored" in str(w.message)]
+    assert len(ignored) == 1 and "sex.tam_weeks" in ignored[0]

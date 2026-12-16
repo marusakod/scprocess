@@ -4,6 +4,25 @@
 
 ### Features
 
+- In the Shiny app's Explore prevalence tab the "Update plot" button is at the
+  top of the sidebar, shown for the dotplot, which is the plot that uses it.
+  Buttons made by shinyWidgets (`actionBttn`, `downloadBttn`) use the app's
+  purple instead of the package's default blue.
+
+- The composition dotplot in the Shiny app's Explore prevalence tab has a
+  "y-axis scale" choice under the advanced plotting options: log percent (the
+  previous view and the default), natural percent, or CLR abundance. A new
+  switch makes the y-axes shared across panels instead of variable. The
+  "Order by mean proportion" switch follows the chosen scale. Default plots
+  are unchanged.
+
+- The Shiny app accepts colours for the combined variables made by
+  `shiny.metadata_combns`. Add a `metadata_palettes` entry named after the
+  combined column (`[tissue, treatment]` gives `tissue.treatment` and
+  `treatment.tissue`), with `colours` and `values` as for other variables and
+  levels written as the two values joined by a space. Without an entry, the
+  colours still come from `nice_cols`.
+
 - The classifier training report has an introduction, describes what each plot
   shows and how to read it, names the config parameters that change each
   result, and ends with the R session information, as the other reports do. The
