@@ -1222,4 +1222,13 @@ Additional parameters include:
     * `mins_join_zoom_rank_and_select_highly_variable_genes`: maximum runtime required (in minutes) for rule `join_zoom_rank_and_select_highly_variable_genes`.
 
 
+## {{scstatus}} { #scprocess-status }
+
+**Description**: Report per-stage completion status for {{scrun}}.
+
+**Parameters**:
+
+* `configfile` (positional): path to a {{scrun}} configuration YAML file.
+* `-r`/`--rule` (optional): restrict the check to a specific rule/stage, using the same options as {{scrun}}'s `-r`/`--rule`. Default: `all`.
+* `-o`/`--output` (optional): directory to write `status_summary.tsv` into. Resolved relative to the project directory unless given as an absolute path. Default: `.log`.
 
