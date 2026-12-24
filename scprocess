@@ -642,9 +642,23 @@ def _get_stage_for_file(filename, proj_dir, short_tag):
   return None
 
 
+def _format_status_table(rows, aligned):
+  header   = ("project_id", "stage", "status")
+  all_rows = [header] + rows
+  if not aligned:
+    return "\n".join("\t".join(r) for r in all_rows)
+
+  widths = [max(len(r[i]) for r in all_rows) for i in range(len(header))]
+  return "\n".join(
+    "  ".join(cell.ljust(w) for cell, w in zip(r, widths)) for r in all_rows)
+
+
 # scprocess status
-def get_status(configfile, snakefile, rule, sc_dir, zoom_name=None):
-  """Report per-stage completeness as long-format TSV (project_id, stage, status)"""
+def get_status(configfile, snakefile, rule, sc_dir, zoom_name=None, output_dir=".log"):
+  """Report per-stage completeness as long-format (project_id, stage, status) rows:
+  printed (aligned on a terminal, plain TSV otherwise) and written as TSV to
+  <output_dir>/status_summary.tsv (output_dir resolved relative to the project
+  directory unless given as an absolute path)."""
   config, config_path, proj_dir, scdata_dir, setup_cfg, extraargs, BATCHES = \
     _prepare_snakemake_run(configfile, rule, [], zoom_name)
 
@@ -677,10 +691,21 @@ def get_status(configfile, snakefile, rule, sc_dir, zoom_name=None):
       continue
     stage_oks.setdefault(stage, []).append(status == "ok")
 
-  print("project_id\tstage\tstatus")
+  rows = []
   for stage in sorted(stage_oks):
     status = "complete" if all(stage_oks[stage]) else "incomplete"
-    print(f"{proj_dir.name}\t{stage}\t{status}")
+    rows.append((proj_dir.name, stage, status))
+
+  print(_format_status_table(rows, aligned=sys.stdout.isatty()))
+
+  output_path = Path(output_dir)
+  if not output_path.is_absolute():
+    output_path = proj_dir / output_path
+  os.makedirs(output_path, exist_ok=True)
+  output_f = output_path / "status_summary.tsv"
+  with open(output_f, "w") as f:
+    f.write(_format_status_table(rows, aligned=False) + "\n")
+  print(f"\nstatus written to {output_f}")
 
   return
 
@@ -1237,6 +1262,9 @@ if __name__ == '__main__':
         "all", "mapping", "ambient", "demux", "qc", "hvg", "cell_cycle", "integration", "marker_genes", "label_celltypes", "train_xgboost", "zoom", "shiny"
         ],
     help = "Leave empty to check the whole workflow, or select a specific rule.")
+  status_prsr.add_argument("-o", "--output", type = str, default = ".log",
+    help = "Directory to write status_summary.tsv into (relative to the project "
+           "directory unless given as an absolute path). Default: .log")
 
   # define scprocess directory
   sc_dir    = pathlib.Path(os.path.dirname(os.path.realpath(__file__)))
@@ -1389,7 +1417,7 @@ if __name__ == '__main__':
         snakefile = sc_dir / "rules/shiny.smk"
       else:
         snakefile = sc_dir / "rules/scprocess.smk"
-      get_status(args.configfile, snakefile, rule, sc_dir)
+      get_status(args.configfile, snakefile, rule, sc_dir, output_dir=args.output)
 
     else:
       # if no arguments are provided at all, print the help message
