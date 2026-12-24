@@ -485,11 +485,9 @@ def new_join(sc_dir, name, where_path, create_config, project_configs):
   return
 
 
-# scprocess run
-def run_scprocess(configfile, snakefile, rule, extraargs, doindex, dryrun, zoom_name=None):
-  print('doing some checks on inputs')
-
-  # housekeeping
+# shared preamble for run_scprocess and get_status: load/validate config, resolve
+# scdata_dir/setup_cfg, and compute the batch/sample parameters they both need
+def _prepare_snakemake_run(configfile, rule, extraargs, zoom_name=None):
   config_path   = pathlib.Path(configfile).resolve()
   scprocess_dir = pathlib.Path(__file__).resolve().parent
 
@@ -504,26 +502,8 @@ def run_scprocess(configfile, snakefile, rule, extraargs, doindex, dryrun, zoom_
     raise FileNotFoundError("schema file not found")
   config        = scprocess_utils.check_config(config, schema_f, scdata_dir, scprocess_dir)
 
-  # define master log file
   proj_dir = Path(config['project']['proj_dir'])
-  log_dir  = proj_dir / ".log/scprocess"
-  log_f, log_header = _get_main_log(config_path, log_dir, dryrun)
-  # Write the header to the file immediately
-  with open(log_f, "w") as f:
-    f.write(log_header)
 
-  # change cluster logs directory if executor is slurm
-  if 'profile_dir' in setup_cfg['user']: 
-    profile_f = setup_cfg['user']['profile_dir'] / 'config.yaml'
-    with open(profile_f, "r") as f:
-      profile = yaml.safe_load(f)
-    
-    if profile['executor'] == 'slurm': 
-      cluster_log_dir = proj_dir / '.log/cluster'
-
-      extraargs.append('--slurm-logdir')
-      extraargs.append(str(cluster_log_dir))
-   
   # get lists of parameters
   LIB_PARAMS, LIB_VAR = scprocess_utils.get_lib_parameters(config, scdata_dir)
   LIBS                = list(LIB_PARAMS.keys())
@@ -544,6 +524,36 @@ def run_scprocess(configfile, snakefile, rule, extraargs, doindex, dryrun, zoom_
     zoom_schema_f = scprocess_dir / "resources/schemas/zoom.schema.json"
     zoom_params   = scprocess_utils.get_zoom_parameters(config, zoom_schema_f, scdata_dir)
     scprocess_utils.get_zooms_to_run(zoom_params, zoom_name)
+
+  return config, config_path, proj_dir, scdata_dir, setup_cfg, extraargs, BATCHES
+
+
+# scprocess run
+def run_scprocess(configfile, snakefile, rule, extraargs, doindex, dryrun, zoom_name=None):
+  print('doing some checks on inputs')
+
+  config, config_path, proj_dir, scdata_dir, setup_cfg, extraargs, BATCHES = \
+    _prepare_snakemake_run(configfile, rule, extraargs, zoom_name)
+  scprocess_dir = pathlib.Path(__file__).resolve().parent
+
+  # define master log file
+  log_dir  = proj_dir / ".log/scprocess"
+  log_f, log_header = _get_main_log(config_path, log_dir, dryrun)
+  # Write the header to the file immediately
+  with open(log_f, "w") as f:
+    f.write(log_header)
+
+  # change cluster logs directory if executor is slurm
+  if 'profile_dir' in setup_cfg['user']:
+    profile_f = setup_cfg['user']['profile_dir'] / 'config.yaml'
+    with open(profile_f, "r") as f:
+      profile = yaml.safe_load(f)
+
+    if profile['executor'] == 'slurm':
+      cluster_log_dir = proj_dir / '.log/cluster'
+
+      extraargs.append('--slurm-logdir')
+      extraargs.append(str(cluster_log_dir))
 
   # print which files will be processed
   print("starting scprocess")
@@ -579,6 +589,98 @@ def run_scprocess(configfile, snakefile, rule, extraargs, doindex, dryrun, zoom_
   # render index if requested
   if doindex:
     _render_index(scprocess_dir, config, setup_cfg, config_path)
+
+  return
+
+
+def _parse_snakemake_summary(summary_text):
+  """Parse snakemake --summary's tab-separated stdout into (filename, status) pairs."""
+  lines = [ln for ln in summary_text.splitlines() if ln.strip() != ""]
+
+  header_idx = next(
+    (i for i, ln in enumerate(lines) if "output_file" in ln.lower() or "filename" in ln.lower()),
+    None)
+  if header_idx is None:
+    return []
+
+  header   = lines[header_idx].split("\t")
+  col_idx  = {name.strip().lower(): i for i, name in enumerate(header)}
+  file_idx = col_idx.get("output_file", col_idx.get("filename"))
+  status_idx = col_idx.get("status")
+  if file_idx is None or status_idx is None:
+    return []
+
+  rows = []
+  for ln in lines[header_idx + 1:]:
+    parts = ln.split("\t")
+    if len(parts) <= max(file_idx, status_idx):
+      continue
+    rows.append((parts[file_idx].strip(), parts[status_idx].strip()))
+  return rows
+
+
+def _get_stage_for_file(filename, proj_dir, short_tag):
+  """Map an output file path to a pipeline stage, or None if it isn't part of one."""
+  try:
+    rel = pathlib.Path(filename).resolve().relative_to(proj_dir.resolve())
+  except ValueError:
+    return None
+
+  parts = rel.parts
+  if not parts:
+    return None
+
+  top = parts[0]
+  if top == "output" and len(parts) > 1:
+    return parts[1].rsplit(f"{short_tag}_", 1)[-1]
+  elif top == "analysis":
+    return "rmds"
+  elif top == "code":
+    return "code"
+  elif top == "public":
+    return "htmls"
+  return None
+
+
+# scprocess status
+def get_status(configfile, snakefile, rule, sc_dir, zoom_name=None):
+  """Report per-stage completeness as long-format TSV (project_id, stage, status)"""
+  config, config_path, proj_dir, scdata_dir, setup_cfg, extraargs, BATCHES = \
+    _prepare_snakemake_run(configfile, rule, [], zoom_name)
+
+  short_tag = config['project']['short_tag']
+
+  cmd_list = ["snakemake",
+    "--snakefile", str(snakefile),
+    "--configfile", str(config_path),
+    "--config", f"scprocess_dir={str(sc_dir)}",
+    *([f"zoom_name={zoom_name}"] if zoom_name is not None else []),
+    "--rerun-triggers", "mtime", "params", "--rerun-incomplete",
+    "--software-deployment-method", "conda",
+    "--summary",
+    *(rule if isinstance(rule, list) else [rule])]
+
+  conda_prefix = scprocess_utils.get_conda_prefix(setup_cfg)
+  result = subprocess.run(cmd_list, capture_output=True, text=True,
+    env=_clean_conda_env(conda_prefix), cwd=proj_dir)
+
+  if result.returncode != 0:
+    print(result.stderr, file=sys.stderr)
+    sys.exit(result.returncode)
+
+  stage_oks = {}
+  for filename, status in _parse_snakemake_summary(result.stdout):
+    if status == "removed temp file":
+      continue
+    stage = _get_stage_for_file(filename, proj_dir, short_tag)
+    if stage is None:
+      continue
+    stage_oks.setdefault(stage, []).append(status == "ok")
+
+  print("project_id\tstage\tstatus")
+  for stage in sorted(stage_oks):
+    status = "complete" if all(stage_oks[stage]) else "incomplete"
+    print(f"{proj_dir.name}\t{stage}\t{status}")
 
   return
 
@@ -791,6 +893,31 @@ def _get_scprocess_git_identity():
   ).decode("utf-8").strip()
 
   return git_version, git_commit
+
+
+def _confirm_dirty_checkout(git_version):
+  """Ask for confirmation before running the pipeline from an uncommitted checkout.
+
+  git describe's --dirty suffix means the outputs this run produces won't be
+  reproducible from any committed commit, so make sure that's intentional.
+  """
+  if "-dirty" not in git_version:
+    return
+
+  if not sys.stdin.isatty():
+    raise RuntimeError(
+      f"Your local scprocess repository has changes that were not committed "
+      f"(GIT VERSION: {git_version}), and stdin is not interactive to confirm. "
+      f"Commit your changes before running the pipeline."
+    )
+
+  answer = input(
+    "Your local scprocess repository has changes that were not committed, "
+    "are you sure you want to run the pipeline? [y/N] "
+  ).strip().lower()
+  if answer not in ("y", "yes"):
+    print("Aborting: uncommitted changes not confirmed.")
+    sys.exit(1)
 
 
 def _find_env_path_from_yaml(scprocess_dir, setup_cfg, source_yaml):
@@ -1100,6 +1227,17 @@ if __name__ == '__main__':
   join_prsr.add_argument("-E", "--extraargs", action = "store", nargs = 1, type = str,
     help = "Extra Snakemake arguments (quoted, using = syntax, e.g. -E=\"--quiet\").")
 
+  # subparser for the 'status' subcommand
+  status_prsr = subparsers.add_parser('status',
+    help="report per-stage completeness (long format) without writing a new run log")
+  status_prsr.add_argument("configfile", type = str,
+    help = "YAML file specifying the project to check.")
+  status_prsr.add_argument("-r", "--rule", type = str, default = "all",
+    choices = [
+        "all", "mapping", "ambient", "demux", "qc", "hvg", "cell_cycle", "integration", "marker_genes", "label_celltypes", "train_xgboost", "zoom", "shiny"
+        ],
+    help = "Leave empty to check the whole workflow, or select a specific rule.")
+
   # define scprocess directory
   sc_dir    = pathlib.Path(os.path.dirname(os.path.realpath(__file__)))
 
@@ -1166,6 +1304,11 @@ if __name__ == '__main__':
       else:
         snakefile = sc_dir / "rules/scprocess.smk"
 
+      # confirm before actually executing the pipeline from an uncommitted checkout
+      if not args.dry_run and not args.unlock:
+        git_version, _ = _get_scprocess_git_identity()
+        _confirm_dirty_checkout(git_version)
+
       # sort out extra arguments
       extraargs   = []
       noindex     = args.noindex
@@ -1207,6 +1350,11 @@ if __name__ == '__main__':
 
     # run join workflow
     elif args.subcommand == 'join':
+      # confirm before actually executing the pipeline from an uncommitted checkout
+      if not args.dry_run and not args.unlock:
+        git_version, _ = _get_scprocess_git_identity()
+        _confirm_dirty_checkout(git_version)
+
       extraargs = []
       if args.unlock:
         extraargs.append("--unlock")
@@ -1231,6 +1379,17 @@ if __name__ == '__main__':
         run_join(args.configfile, sc_dir, extraargs, args.dry_run, rule=targets[0])
       else:
         run_join(args.configfile, sc_dir, extraargs, args.dry_run, rule=args.rule)
+
+    # report per-stage completeness
+    elif args.subcommand == "status":
+      rule = args.rule or "all"
+      if rule == "zoom":
+        snakefile = sc_dir / "rules/zoom.smk"
+      elif rule == "shiny":
+        snakefile = sc_dir / "rules/shiny.smk"
+      else:
+        snakefile = sc_dir / "rules/scprocess.smk"
+      get_status(args.configfile, snakefile, rule, sc_dir)
 
     else:
       # if no arguments are provided at all, print the help message
