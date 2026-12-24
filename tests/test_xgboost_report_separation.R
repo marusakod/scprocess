@@ -53,6 +53,12 @@ join_lines = substitute_template('join', 'resources/rmd_templates/join.Rmd.templ
   dummy_args(join_names, list(mkr_adjust_project_id = 'FALSE',
     sample_meta_f = sample_meta_f, metadata_vars = 'var1')))
 
+# the join report compares labels with each labeller's high-resolution clusters
+# and names the clusters on the UMAP instead of using a legend
+stopifnot(any(grepl('hi_res_cl_ls[[ii]]', join_lines, fixed = TRUE)),
+  !any(grepl('Clusters (resolution', join_lines, fixed = TRUE)),
+  any(grepl('label_clusters = TRUE, show_legend = FALSE', join_lines, fixed = TRUE)))
+
 # zoom and join reports: fully substituted, with no classifier content
 for (lines in list(zoom_lines, join_lines)) {
   stopifnot(!any(grepl('${', lines, fixed = TRUE)),
