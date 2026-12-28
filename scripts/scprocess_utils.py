@@ -813,7 +813,7 @@ def _check_mapping_parameters(config, scdata_dir):
     config['mapping_af']['probe_bcs_f']    = probe_bcs_f
     config['mapping_af']['af_mito_str']    = mito_str
     config['mapping_af']['gene_info_f']    = gene_info_f
-    config['mapping_af']['geometry']       = '1{b[16]u[12]x[0-3]hamming(f[TTGCTAGGACCG],1)s[10]x:}2{r:}' if tenx_chemistry == 'flexv2' else ''
+    config['mapping_af']['geometry'] = ''
 
   else:
     ref_txome = config['project']['ref_txome']
@@ -1831,8 +1831,14 @@ def _get_lib_parameters_one_lib(lib_name, config, RNA_FQS, HTO_FQS, scdata_dir, 
     # chemistry and whitelist are determined by the probe set
     flex_version    = config['mapping_af']['tenx_chemistry']
     tenx_chemistry  = flex_version
-    af_chemistry    = '10x-flexv1-gex-3p' if flex_version == 'flexv1' else '10x-flexv2-gex-3p'
-    expected_ori    = 'fw'  # flex is always forward orientation
+    sample_bc_read  = config['project'].get('flex_sample_barcode_read', 'read1')
+    if flex_version == 'flexv1':
+      af_chemistry = '10x-flexv1-gex-3p'
+    elif sample_bc_read == 'read2':
+      af_chemistry = '10x-flexv2-gex-3p-config-b'
+    else:
+      af_chemistry = '10x-flexv2-gex-3p'
+    expected_ori    = 'fw'
     wl_row          = wl_df.filter(pl.col('chemistry') == flex_version)
     gex_whitelist_f = scdata_dir / 'cellranger_ref' / wl_row['gex_barcodes_f'].item()
 

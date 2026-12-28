@@ -56,7 +56,7 @@ if IS_FLEX:
 
       GEOM_ARG=""
       if [[ "{params.geometry}" != "" ]]; then
-        GEOM_ARG="--geometry '{params.geometry}'"
+        GEOM_ARG="--geometry {params.geometry}"
       fi
 
       python3 {scprocess_dir}/scripts/mapping.py map_flex_fastqs_to_counts {wildcards.lib} \

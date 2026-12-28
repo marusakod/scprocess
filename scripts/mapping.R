@@ -66,6 +66,14 @@ save_alevin_h5_ambient_params <- function(run, fry_dir, h5_f, cb_yaml_f, knee_da
 
   # for flex: filter pool matrix to this sample's barcodes by probe_id prefix
   if (!is.null(probe_id)) {
+    # deduplicate barcodes before loadFry (unassigned reads can produce duplicates)
+    rows_f = file.path(fry_dir, "alevin", "quants_mat_rows.txt")
+    rows   = readLines(rows_f)
+    if (anyDuplicated(rows)) {
+      message("making ", sum(duplicated(rows)), " duplicate barcodes unique in quants_mat_rows.txt")
+      rows = make.unique(rows, sep = "_dup")
+      writeLines(rows, rows_f)
+    }
     sce = loadFry(fry_dir, outputFormat = list(S = c("S"), U = c("U"), A = c("A")))
     mat = assayNames(sce) %>% lapply(function(n) {
       m           = assay(sce, n)
