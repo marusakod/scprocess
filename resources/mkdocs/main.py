@@ -8,3 +8,4 @@ def define_env(env):
     env.variables['scshiny'] = '<span class="software-name">scprocess shiny</span>'
     env.variables['scjoin']    = '<span class="software-name">scprocess join</span>'
     env.variables['scnewjoin'] = '<span class="software-name">scprocess newjoin</span>'
+    env.variables['scstatus'] = '<span class="software-name">scprocess status</span>'

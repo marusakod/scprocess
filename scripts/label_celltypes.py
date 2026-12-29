@@ -155,7 +155,7 @@ def _run_celltypist_one_batch(sel_batch, batch_var, model_name, model, adata_f):
   adata.var_names = adata.var['symbol'].to_list()
 
   # normalize
-  sc.pp.normalize_total(adata)
+  sc.pp.normalize_total(adata, target_sum=1e4)
   sc.pp.log1p(adata)
 
   # make predictions
