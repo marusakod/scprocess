@@ -112,8 +112,8 @@ Processing multiplexed samples requires a different format for the sample metada
 ![multiplexing](assets/images/scprocess_multiplexing_black_bg.png#only-dark)
 
 ---
-<div class="img-caption">Schematic representation of HTO-based and Flex-based sample multiplexing for single-cell sequencing. Individual samples (with corresponding names in the <code>sample_id</code> column) are labelled with antibodies carrying different HTOs (with corresponding labels in the <code>hto_id</code> column) or probes with different barcode sequences. These labeled samples are then combined into pools (with corresponding names in the <code>pool_id</code> column). HTO labels or probe barcodes can be shared across different pools. </div>
-
+<div class="img-caption">Schematic representation of HTO-based, Flex-based an on-chip sample multiplexing for single-cell sequencing. Individual samples (with corresponding names in the <code>sample_id</code> column) can be labelled with antibodies carrying different HTOs (with corresponding labels in the <code>hto_id</code> column) or probes with different barcode sequences. These labeled samples are then combined into pools (with corresponding names in the <code>pool_id</code> column). Alternatively, up to four samples can be multiplexed on the microfluidic chip. The name of the chip partition corresponding to each sample is stored in the <code>ocm_id</code> column.
+</div>
 
 
 ### Options for integrating multiplexed samples

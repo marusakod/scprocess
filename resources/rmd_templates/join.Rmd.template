@@ -395,11 +395,13 @@ for (i in seq_along(guesses_ls)) {
 cat("### Raw labels versus clusters and projects{.tabset}\n\n")
 cat("Labels that are assigned to less than 20% of cells in any cluster are combined into a single `Other` class.\n\n")
 
-comparison_vars = c(paste0('RNA_snn_res.', sel_res), 'project_id')
-comparison_titles = c(paste('Clusters (resolution', paste0(sel_res, ')')), 'Projects')
-for (jj in seq_along(comparison_vars)) {
+# clusters are compared at each labeller's high-resolution clustering (the one
+# its labels were aggregated over), not the marker-gene resolution
+comparison_titles = c('Clusters', 'Projects')
+for (jj in seq_along(comparison_titles)) {
   cat('####', comparison_titles[[jj]], '{.tabset}\n\n')
   for (ii in seq_along(label_f_ls)) {
+    comparison_var = if (comparison_titles[[jj]] == 'Projects') 'project_id' else hi_res_cl_ls[[ii]]
     cat('#####', labeller_ls[[ii]], ',', model_ls[[ii]], '{.tabset}\n\n')
     views = get_label_views(guesses_ls[[ii]], styles_ls[[ii]])
     # a Labels/Grouped labels sub-tab is only inserted when there is a coarse
@@ -408,14 +410,15 @@ for (jj in seq_along(comparison_vars)) {
     for (view_name in names(views)) {
       cat_label_view_tab(view_name, views, level = 5)
       confuse_dt = prepare_join_label_comparison(views[[view_name]]$labels_dt, int_dt,
-        comparison_vars[[jj]], min_cl2_p = min_cl2_p)
+        comparison_var, min_cl2_p = min_cl2_p)
       for (normalization in c('column', 'row')) {
         view_title = if (normalization == 'row') 'Within cell types (rows sum to 1)'
-          else if (comparison_vars[[jj]] == 'project_id') 'Within projects (columns sum to 1)'
+          else if (comparison_var == 'project_id') 'Within projects (columns sum to 1)'
           else 'Within clusters (columns sum to 1)'
         cat(strrep('#', view_level + 1), ' ', view_title, '\n\n', sep = '')
         draw(plot_join_label_comparison(confuse_dt, model_ls[[ii]],
-          comparison_titles[[jj]], normalization, lbl_threshold), merge_legend = TRUE)
+          if (comparison_var == 'project_id') 'Projects' else comparison_var,
+          normalization, lbl_threshold), merge_legend = TRUE)
         cat('\n\n')
       }
     }
@@ -434,7 +437,8 @@ for (ii in seq_along(label_f_ls)) {
   int_tmp = int_dt[, .(cell_id, UMAP1, UMAP2,
     hi_res_cl = get(this_hi_res_cl) %>% fct_infreq)]
   g_cl = plot_umap_labels(int_dt,
-    int_tmp[, .(cell_id, cluster = hi_res_cl)], "high resolution\ncluster")
+    int_tmp[, .(cell_id, cluster = hi_res_cl)], "high resolution\ncluster",
+    label_clusters = TRUE, show_legend = FALSE)
 
   views = get_label_views(guesses_ls[[ii]], styles_ls[[ii]])
   cat_label_views_heading(paste0(this_labeller, ', ', this_model), views, level = 4)
