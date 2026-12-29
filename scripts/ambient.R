@@ -102,19 +102,24 @@ get_cell_mat_and_barcodes <- function(out_mat_f, out_bcs_f, out_dcx_f = NULL, se
   return(NULL)
 }
 
-call_cells_and_empties <- function(af_mat, knee_dt, ncores = 4, n_iters = 100000, fdr_thr = 0.001,
+call_cells_and_empties <- function(af_mat, knee_dt, ncores = 4, n_iters = 10000,
   call_method = c('barcodeRanks', 'emptyDrops', 'emptyDropsCellRanger')) {
 
   # get empty droplets and their indices
   empty_bcs   = knee_dt %>%
     .[in_empty_plateau == TRUE, barcode]
   empty_idx = which(colnames(af_mat) %in% empty_bcs)
+  empty_ranks_range = knee_dt %>%
+    .[barcode %in% empty_bcs, rank] %>% range()
 
   if (call_method == 'barcodeRanks') {
     exp_cells = knee_dt$expected_cells %>% unique
     cell_bcs =  knee_dt$barcode[1: exp_cells]
+
   } else if (call_method == 'emptyDropsCellRanger') {
     exp_cells = knee_dt$expected_cells %>% unique
+
+    # get sum of s+u+a counts (instead of this maybe try removing genes with v low expression)
     af_mat_sum = .sum_SUA(af_mat)
     bpparam = MulticoreParam(workers = ncores, progressbar = TRUE)
 
@@ -123,8 +128,10 @@ call_cells_and_empties <- function(af_mat, knee_dt, ncores = 4, n_iters = 100000
       n.expected.cells = exp_cells,
       max.percentile   = 0.95,
       max.min.ratio    = 5,
-      niters           = 10000,
-      BPPARAM          = bpparam
+      niters           = n_iters,
+      BPPARAM          = bpparam,
+      ind.min          = as.integer(min(empty_ranks_range)),
+      ind.max          = as.integer(max(empty_ranks_range))
     )
 
     cell_bcs = edrops_res %>% as.data.table(keep.rownames = 'barcode') %>%
@@ -132,10 +139,9 @@ call_cells_and_empties <- function(af_mat, knee_dt, ncores = 4, n_iters = 100000
   } else {
     # get retain (threshold for the total umi count above which all barcodes are assumed to contain cells)
     knee_1 = knee_dt$knee1 %>% unique
-    # get sum of s+u+a counts (instead of this maybe try removing genes with v low expression)
+
     # doing this because otherwise takes too long
     af_mat_sum =.sum_SUA(af_mat)
-
     bpparam = MulticoreParam(workers = ncores, progressbar = TRUE)
 
     # call cells
@@ -149,7 +155,7 @@ call_cells_and_empties <- function(af_mat, knee_dt, ncores = 4, n_iters = 100000
 
     # get cell barcodes
     cell_bcs = edrops_res %>% as.data.table(keep.rownames = 'barcode') %>%
-      .[FDR <= fdr_thr, barcode]
+      .[!is.na(FDR) & FDR <= 0.001, barcode]
   }
 
   # return a list with cell and empty barcodes 
